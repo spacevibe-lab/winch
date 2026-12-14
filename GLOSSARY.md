@@ -1,45 +1,69 @@
 # Winch
 
-Winch is a local macOS app that shows what Claude Code and Codex are equipped with, what they are allowed to do, and what they did. Terms below follow decisions D39, D43 and D46 in the [identity decisions](docs/specs/2026-11-06-spacevibe-linear-identity-decisions.md).
+Winch is a local macOS app that shows what coding agents such as Claude Code and Codex are equipped with, what they are allowed to do, and what they did. Terms below follow decisions D39, D43 and D46 in the [identity decisions](docs/specs/2026-11-06-spacevibe-linear-identity-decisions.md) where PD2 and PD13 leave them standing, and PD2, PD6, PD9, PD12 and PD13 in the [product record rewrite](docs/specs/2026-12-14-product-rewrite.md).
 
 ## Language
 
 ### Parts of the app
 
 **Core**:
-The Go engine in `core/` (binary `winch`). Reads the CLIs' files, counts usage, watches sessions and makes every write. Names the engine only, never the whole app.
+The Go engine in `core/` (binary `winch`). Reads the agents' files, counts usage, watches sessions and makes every write. Names the engine only, never the whole app.
 _Avoid_: backend, helper, daemon; engine in UI labels (docs may call the core "the engine")
 
 **Shell**:
 The Electron app in `app/`: the main process that starts and talks to the core, the preload bridge, and the renderer that draws what the core reports and asks it for changes. Holds no engine logic.
 _Avoid_: frontend, client (the shell's `CoreConnection` is one class inside it)
 
-### Tools and pages
+### Agents and pages
 
-**CLI**:
-Claude Code or Codex (Gemini CLI only where it is shown). Never called an agent.
-_Avoid_: agent, tool, provider
+**Agent**:
+A coding tool Winch reads, such as Claude Code, Codex or Cursor CLI. Winch supports the ten of the [multi-CLI spec](docs/specs/2026-11-19-multi-cli.md) (MC4); today the core reads Claude Code and Codex. A product name that holds "CLI" (Cursor CLI, Antigravity CLI) keeps it (PD2).
+_Avoid_: CLI as the general word, tool, provider; agent for a subagent
+
+**Found**, **tracked**, **pinned**:
+Found: Winch detected the agent on this Mac. Tracked: Winch reads its folders; only a found agent can be tracked. Pinned: one of at most five tracked agents, in the person's order, that the main pages show and count (PD2).
 
 **Agents**:
-The name of the page that holds Skills, Subagents, Hooks and Rules. Names the page only, never an item.
-_Avoid_: Loadout (old page name; it survives only in the core's wire methods `loadout.*`), using "agent" for a CLI or a subagent
+The setup page that lists every agent and sets which are tracked and pinned. Skills, Subagents, Hooks and Rules are pages of their own. Names the page only, never an item.
+_Avoid_: Loadout (old page name; it survives only in the core's wire methods `loadout.*`)
+
+**Inbox**:
+The home page: what changed or needs a decision, in job order (PD13).
+
+**Usage page**:
+Token and estimated cost history by day, model, agent and project (PD6). The usage of one item is its count in [Usage](#usage) below.
+
+**Storage**:
+The page that shows the disk space agents' session logs and caches take and moves old ones to the Trash, with Undo (PD12). The shell's sidebar still says Clean until the page is rebuilt (EL-R5); the core's subsystem keeps the name `clean`.
+_Avoid_: Clean (for the page)
+
+**Clean up**:
+The fourth job: find equipment that never ran and remove it (PD5, PD12).
+_Avoid_: Storage (a page, not the job)
 
 ### Items
 
+**Equipment**:
+What an agent is equipped with: skills, subagents, hooks and MCP servers. Rules are permissions, not equipment, though the sidebar group of that name also holds Rules.
+
 **Skill**:
-A reusable instruction bundle a CLI can invoke.
+A reusable instruction bundle an agent can invoke.
 _Avoid_: item, plugin
 
 **Subagent**:
-A delegated worker a CLI can spawn, defined by its own file.
+A delegated worker an agent can spawn, defined by its own file.
 _Avoid_: agent
 
 **Hook**:
-A command a CLI runs on a lifecycle event. Winch shows and writes hooks, never runs them.
+A command an agent runs on a lifecycle event. Winch shows and writes hooks, never runs them.
 _Avoid_: trigger, script
 
+**MCP server**:
+A server an agent starts or connects to for more tools, defined in the agent's configuration. Winch shows and writes MCP servers and never runs them; secret values in their environment are never shown, also when a server is copied to another agent (PD9).
+_Avoid_: plugin, integration, connector
+
 **Rule**:
-One permission entry (allow, ask or deny) in a CLI's settings.
+One permission entry (allow, ask or deny) in an agent's settings.
 _Avoid_: policy, permission (for the entry itself)
 
 **Instructions**:
@@ -60,10 +84,10 @@ An item that appears in no scanned log. A state to act on. A newly added item ca
 _Avoid_: unused, dead, pending, not counted yet (in labels)
 
 **Unmeasurable**:
-Winch cannot know it from what the CLI or model provides: Codex hooks, a session whose state is unreadable, a model with no price. Never shown as 0 or guessed.
+Winch cannot know it from what the agent or model provides: Codex hooks, a session whose state is unreadable, a model with no price. Never shown as 0 or guessed.
 
 **Missing**:
-Not installed in that CLI. About installation, not usage.
+Not available to that agent: it cannot read the item from its own folder or from another agent's folder it loads (PD13). About installation, not usage.
 _Avoid_: absent, not found
 
 **Runs**:
@@ -71,7 +95,7 @@ How many times a hook fired. Used for hooks only.
 _Avoid_: uses, executions
 
 **Sessions**:
-How many CLI sessions used a skill or subagent. One session counts once however often it was used.
+How many agent sessions used a skill or subagent. One session counts once however often it was used.
 _Avoid_: runs (for skills and subagents)
 
 **Estimated cost**:
@@ -80,16 +104,16 @@ _Avoid_: spend, bill
 
 **Window**:
 One usage-limit period of a subscription (for example 5-hour or weekly), shown as percentage left.
-_Avoid_: quota, session (a session is a CLI run)
+_Avoid_: quota, session (a session is an agent run)
 
 ### Activity
 
 **Session**:
-One run of a CLI, from start to end. Activity lists the running ones; `Sessions` counts the ones that used an item.
+One run of an agent, from start to end. Activity lists the running ones; `Sessions` counts the ones that used an item.
 _Avoid_: conversation, process (a process is what Stop signals)
 
 **Session state**:
-Running, waiting (for approval), idle, ended or unmeasurable. Waiting and a long tool run can look the same in a CLI's log, which is why a state can be unmeasurable.
+Running, waiting (for approval), idle, ended or unmeasurable. Waiting and a long tool run can look the same in an agent's log, which is why a state can be unmeasurable.
 _Avoid_: status
 
 **Stop**:
@@ -99,8 +123,8 @@ _Avoid_: kill, terminate (in labels)
 ### Changes
 
 **Journal**:
-Winch's record of every write to a CLI's configuration, holding the old bytes as a restorable copy so the write can be undone. An entry and its copy are kept for 200 changes or 30 days, whichever ends first.
-_Avoid_: history, log (a log is what a CLI writes)
+Winch's record of every write to an agent's configuration, holding the old bytes as a restorable copy so the write can be undone. An entry and its copy are kept for 200 changes or 30 days, whichever ends first.
+_Avoid_: history, log (a log is what an agent writes)
 
 **Undo**:
 Restores what one Journal entry replaced. Offered from the toast after a write, and for the rest of the session from the `Z` key and Edit › Undo: each runs the newest write not yet undone, up to 20. It never reaches a write from an earlier session. One Undo runs at a time; a key press while one runs does nothing. Dismissing a failed command in Activity is not a write: its Undo stays on its own toast.

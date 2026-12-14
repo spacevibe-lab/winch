@@ -46,6 +46,7 @@ A spec owns requirements and acceptance; a plan owns tasks, progress, verificati
 | Landing page | [spec](specs/2026-11-05-spacevibe-landing.md) | none | built 2026-11-22, backlog round built 2026-11-23 and approved by eye on its review 2026-11-24; LP-A6 beside the app and the deploy gates open |
 | Internals pages | none | [plan](plans/2026-11-07-spacevibe-internals-docs.md) | active: the owner's check open |
 | Agents settings panels | [spec](specs/2026-11-05-spacevibe-agents.md) | [plan](plans/2026-11-05-spacevibe-agents.md) | on hold, partly superseded, not built |
+| Product record rewrite (PRODUCT.md, GLOSSARY.md) | [spec](specs/2026-12-14-product-rewrite.md) | none | decided 2026-12-14; the docs are rewritten, the app and core work it implies is not built |
 
 Frozen and historical records were removed from the tree on 2026-11-22 and live in git history (last present at `a5b36cc`): the 2026-11-03 design-language spec (superseded by v5, D73) and the plans Electron, SwiftUI, design language v2 to v4, Limits, site landing, launch, review fixes, Swift review fixes and docs normalization. A link to one of them from a remaining record is plain text marked "record removed".
 
@@ -106,6 +107,7 @@ Short ids repeat across documents. Cite an id together with its document unless 
 | `PT<n>`, `PT-R<n>`, `PT-A<n>` | [dark mock port spec](specs/2026-12-05-dark-mock-to-swiftui.md); it cites the scratch mock ledger as "mock D<n>" |
 | `BL-<DOMAIN>-<n>` (before 2026-11-23: `BL<n>`, `M<n>`) | [backlog](BACKLOG.md) |
 | `MC<n>`, `MC-R<n>`, `MC-T<n>`, `MC-P<n>`, `W-T<n>` | the [multi-CLI spec](specs/2026-11-19-multi-cli.md) and its plan |
+| `PD<n>`, `PD-R<n>` | [product record rewrite](specs/2026-12-14-product-rewrite.md) |
 | `L<n>` | three owners: the landing spec's ledger, the launch plan's tasks, the Limits plan's tasks |
 | `C1` to `C3` | three owners: v5 conflicts, go-core conflicts, the review-fixes plan's owner calls |
 | `X1` | three owners: the UI v5 cut-over, the go-core cross-platform task, the workspace rule "one session, one repo" |

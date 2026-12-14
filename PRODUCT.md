@@ -2,38 +2,58 @@
 
 Register: product
 
-## Product purpose
-A local macOS tool to control Claude Code and Codex CLI: what each agent is equipped with, what it is allowed to do, and what it did. It shows every skill, subagent and hook with how often each one actually ran according to local logs, and lets a developer add or remove one in seconds. Most people pile these up from GitHub and never learn which ones fire or what runs on each event. It also keeps a local token and cost history for both CLIs, so no separate tracker is needed. And it shows how much of each subscription's usage limit is left, from local Claude Code status-line snapshots and Codex session logs; Gemini CLI keeps none, and the app says so instead of guessing.
+Decisions behind this record: PD1 to PD13 in the [product record rewrite](docs/specs/2026-12-14-product-rewrite.md).
+
+## Purpose
+Winch is one local control panel for every coding agent on a Mac (PD1): what equipment each agent has (skills, subagents, hooks, MCP servers), what it is allowed to do (permission rules), what it did and how much of its usage limit is left. Every number comes from the agents' own files and session logs on the Mac. Where an agent does not record something, Winch says it cannot be measured instead of guessing.
+
+## Agents
+An agent is a coding tool Winch reads, such as Claude Code, Codex or Cursor CLI ([GLOSSARY.md](GLOSSARY.md)). Winch supports the ten agents of the [multi-CLI spec](docs/specs/2026-11-19-multi-cli.md) (MC4, PD2). An agent is found when Winch detects it on the Mac, tracked when Winch reads its folders, and pinned when it is one of at most five tracked agents, in the person's order, that the main pages show and count (PD2). A tracked agent that is not pinned appears only on the Agents page. An agent has an item when it can read it, from its own folder or from another agent's folder it also loads (PD13).
+
+Today the core reads only Claude Code and Codex. The other eight come in the order of the multi-CLI spec.
 
 ## Users
-A developer or vibe coder who runs Claude Code and Codex daily and has collected dozens of skills, agents and hooks. They open it when installing something new, when a session feels slow or noisy, or when cleaning up. Desk, beside an editor and terminal. As of 2026-11-19 the owner is the only user and judges the interface by eye.
+A developer or vibe coder who uses two or more coding agents every day and installs skills, subagents, hooks and MCP servers from GitHub without knowing which ones ever run (PD3). Winch is open source; the owner is its first user and judges the interface by eye. Because other people install it, the first launch and every empty page must explain themselves.
 
-## Mechanism
-One inventory across both CLIs, joined to usage counted from local session logs: installed but never invoked, invoked often, present in one CLI and missing in the other, and exactly which hook commands fire on each event.
+They open the main window when there is a job (PD4): after installing something, when a session feels slow or noisy, or when tidying up. The daily glance at limits and running sessions belongs to the [session glance widget](docs/specs/2026-11-19-session-glance-widget.md), not to the main window.
 
-## Brand personality
-Direct, tidy, a little opinionated. It says plainly what is unused and what cannot be measured.
+## Jobs
+In priority order; a higher job wins a conflict (PD5).
+
+1. **Control.** Which hook fires on which event, which permission is open, which MCP server can reach what.
+2. **Balance.** Keep the pinned agents equipped alike: see what one agent lacks and add it.
+3. **Watch.** Usage limit left, sessions running, and the token and cost history.
+4. **Clean up.** Find the skills, subagents, hooks and MCP servers that never ran, and remove them.
+
+Pages by job: Control is Hooks, Rules and MCP servers; Balance is Skills and Subagents, with MCP servers; Watch is Limits, Usage (PD6) and Activity; Clean up is the never-ran view of each equipment page, plus Storage (old session logs and caches). Inbox, the home page, lists what changed or needs a decision, in job order. Agents is the setup page for found, tracked and pinned agents. This map and the Inbox order are PD13.
+
+## Adding and removing
+Equipment is added in three ways: copied from another agent, imported from a folder on the Mac, or installed from a GitHub link the person pastes. For a GitHub link the core downloads that repository or folder once over HTTPS, without git, and shows the files it will install, any bundled scripts and every hook command before it installs anything. Nothing runs. Every add and remove is one step with Undo (PD7, PD8).
+
+Winch has no catalog: it never browses or searches GitHub (PD13).
+
+## Voice
+Neutral (PD10). Winch reports facts and figures and leaves the decision to the person. It names what never ran and what cannot be measured, without advice and without alarm. Example lines: "9 of 34 skills never ran", "acme-api allows any curl command without asking".
+
+## Principles
+- **Usage is evidence.** An item ran or never ran. A fresh install carries the note "added recently" instead of a state. What an agent does not log is unmeasurable, never zero ([Never ran](GLOSSARY.md#usage)).
+- **Cost is an estimate** at API-equivalent rates and says so. A model with no price is unmeasurable, never 0.
+- **Nothing is executed.** A hook, a bundled script or an MCP server command is shown and written, never run by Winch.
+- **Fixes appear on demand.** A row reports state. Its fix (Remove, Copy, Change to Ask) shows when the person hovers or clicks that row, never as a standing call to action (PD11). Every write has Undo. Stop in Activity is the one write without Undo, and its confirmation names the pid and the consequence.
+- **One word, one meaning.** Terms are fixed in [GLOSSARY.md](GLOSSARY.md); never a generic "item" in a label.
+- **Colour, one meaning** (FE-C2, FE-C4). Green, amber and red are only for state: fine, needs attention, danger. Agent identity colours and the blue accent use other hue families.
+- **One primary datum per card.** It is 20px and answers the card's question. Everything else is 13px or smaller. A number shows once, where it answers a question. Comparisons are read on bars (D56, D61, D71).
+- The owner's front-end rules apply (`~/.claude/rules/frontend.md`, skill `kyant-ui-rules`). Where they differ from this file or the [design language](docs/DESIGN-LANGUAGE.md), this repository wins.
 
 ## Anti-references
-Generic AI dashboards, neon on black, gradients, decorative card grids of icon + title + text (a tile that carries live data and its actions is not one, D56), marketplace storefronts, terminal costumes, settings-page sprawl.
+Generic AI dashboards, neon on black, gradients, decorative card grids of icon, title and text (a tile that carries live data and its actions is not one, D56), marketplace storefronts, terminal costumes, settings-page sprawl.
 
-## Design principles
-- Usage is evidence: an item either ran or never ran; a fresh install says so in a note, and what a CLI does not log reads as not measurable, never as zero. The core still reports a fresh install as `pending` and the shell turns that into the note ([Never ran](GLOSSARY.md#usage)).
-- Each card leads with one datum that answers its question, and where the question is a comparison the rows are compared by eye on bars (D56, D61, D71); severity is tinted in context.
-- Every control performs a real action, and adding or removing is one step with a visible way back.
-- Cost is an estimate and says so; a model with no price reads as not measured, never as 0.
-- Nothing is executed: a hook is shown and written, never run by the app.
-
-## UX principles
-Rules under the look. The global ones are the owner's FE-rules (`~/.claude/rules/frontend.md` and the skill `kyant-ui-rules`); where a line below or the [design language](docs/DESIGN-LANGUAGE.md) differs from them, this repo wins. Winch's own lines:
-- **Jobs, in priority order; a higher one wins a conflict.** 1. Clean up: find what is never used and remove it. 2. Balance the two CLIs: add what one lacks. 3. Control: which hook fires on which event, which permission is open. 4. Watch: usage left, sessions running.
-- **Vocabulary, one word one meaning.** The terms are fixed in [GLOSSARY.md](GLOSSARY.md); never a generic "item" in a label.
-- **Colour, one meaning** (FE-C2, FE-C4). Green, amber and red are reserved for state (fine, needs attention, danger). Category colours (Skills, Subagents, Hooks, Rules), CLI identity (Claude clay, Codex mono) and the accent (blue) use other hue families and never reuse a state colour.
-- **Primary datum is big, the rest is quiet** (FE-T3). Each card has one primary datum (a window's percentage left, a count, the answer sentence) at 20px; everything else is 13px or smaller. A number shows once, in the place where it answers a question, never repeated in another card.
-- **Flow: detection and action sit together** (FE-I1, FE-I4). A problem shown in a row (never ran, dead) offers its fix in the same row within one hover or click (the warning popover with `Remove`). Every write has Undo; `Stop` in Activity is the one write without undo and names the pid and the consequence in a confirmation.
-
-## Accessibility and constraints
-Keyboard navigation, visible focus, WCAG AA, reduced motion. Works offline, no account, no telemetry. Writes go only to the parts of Claude Code's and Codex's configuration the app manages (skills, subagents, hooks, Claude Code's permission rules and its status line entry; [where each write lands](docs/internals/mutations.md#where-each-write-lands)), plus the app's own data folder. Clean is the one exception (CL2): it moves old session logs and allowlisted caches of Claude Code and Codex to the macOS Trash, never while that CLI's sessions hold them, and Undo moves them back ([what moves where](docs/internals/clean.md#what-moves-where)); nothing is deleted. MCP servers, the model, `CLAUDE.md` and `AGENTS.md` are never written; each write to agent configuration keeps a restorable copy. Plugin-owned items and managed settings are read-only. Secret values in settings are never read into the UI or logged; in the commands Winch shows, recognisable credentials are masked.
+## Boundaries
+- **Writes.** Winch writes only skills, subagents, hooks, MCP servers, Claude Code's permission rules and its status line entry, plus its own data folder (PD9; [where each write lands](docs/internals/mutations.md#where-each-write-lands)). Each write to agent configuration keeps a restorable copy. Model settings, `CLAUDE.md` and `AGENTS.md` are never written (PD13). Plugin-owned items and managed settings are read-only.
+- **Storage** (PD12) is the one write outside agent configuration (CL2). It moves old session logs and allowlisted caches to the macOS Trash, never while that agent's sessions hold them, and Undo moves them back ([what moves where](docs/internals/clean.md#what-moves-where)). Nothing is deleted.
+- **Secrets.** Secret values in settings and MCP server environments are never shown in the UI or logged. A copied MCP server carries its environment to the other agent without displaying it. In the commands Winch shows, recognisable credentials are masked.
+- **Network.** Winch opens no listener. It makes two kinds of request only: the update check and download from the GitHub releases (once a day, can be turned off in Settings, installing takes a click), and the download of a GitHub link the person pasted (PD8). No account, no telemetry, no analytics. Everything else works offline.
+- **Access.** Keyboard navigation, visible focus, WCAG AA, reduced motion.
 
 ## Distribution
-Public site and downloads: `winch.spacevibe.dev` (the page is built in `site/`). The app is a macOS desktop app built in Electron over the Go core, with Windows and Linux to follow (EL4 in the [Electron shell spec](docs/specs/2026-12-12-electron-shell.md)); it opens no network listener. Its only network requests will check for and download updates from the GitHub releases, once a day and without asking unless turned off in Settings, with installing taking a click; that update path is not built yet, so today the app makes no request. No user data passes through the site.
+Public page and downloads: `winch.spacevibe.dev`, built in `site/`. Winch is a macOS desktop app in Electron over the Go core; Windows and Linux follow (EL4 in the [Electron shell spec](docs/specs/2026-12-12-electron-shell.md)). The update path is not built yet, so today the app makes no request. No user data passes through the site.
