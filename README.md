@@ -4,7 +4,7 @@
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![macOS 13+](https://img.shields.io/badge/macOS-13+-black?logo=apple)](#build-from-source)
 
-A macOS desktop app that shows and edits what Claude Code and Codex CLI are equipped with: every skill, subagent, hook and rule, joined to how often each one actually ran according to local logs. It answers three questions a pile of installed extras never does: what is never used, what one CLI has and the other lacks, and which hook command fires on which event. The full product record is [PRODUCT.md](PRODUCT.md).
+A macOS desktop app that shows and edits what your coding agents are equipped with: every skill, subagent, hook, MCP server and permission rule, joined to how often each one actually ran according to local logs. It answers what a pile of installed extras never tells you: which hook fires on which event and which permission is open, what one agent has and another lacks, how much usage is left, and what never ran. Today it reads Claude Code and Codex; eight more agents are planned ([multi-CLI spec](docs/specs/2026-11-19-multi-cli.md)). The full product record is [PRODUCT.md](PRODUCT.md).
 
 **Status: pre-release.** No public build exists yet. `v0.1.0` shipped under a former product name and is deprecated; it does not update to Winch ([B3, B9](AGENTS.md)). The app is being rebuilt in Electron over the unchanged Go core ([spec](docs/specs/2026-12-12-electron-shell.md)); Windows and Linux follow after macOS.
 
@@ -12,16 +12,16 @@ A macOS desktop app that shows and edits what Claude Code and Codex CLI are equi
 
 Today the app is its frame only: the sidebar with every page and a page header that says whether the engine runs. No page shows data yet. The pages come back one by one in this order: Skills, Inbox, Clean, Limits, Activity, Subagents, Hooks, Rules, Agents, Settings, then the session widget ([EL-R5](docs/specs/2026-12-12-electron-shell.md)). When they are back, the app will:
 
-- list Skills, Subagents, Hooks and Rules for both CLIs in one inventory, each row with its usage, and add or remove one in one step with Undo;
+- list Skills, Subagents, Hooks and Rules for Claude Code and Codex in one inventory, each row with its usage, and add or remove one in one step with Undo;
 - show the Claude Code and Codex sessions running now, with `Stop` for one of them;
 - show how much of each subscription usage limit window is left, from local data only;
 - move old session logs and caches to the Trash with Clean, with Undo.
 
 ## What it does not do
 
-- It opens no network listener and today makes no network request; once updates are built, checking for and downloading them will be its only requests ([S-R5](AGENTS.md)). No account, no telemetry.
+- It opens no network listener and today makes no network request. Once built, its only requests will be checking for and downloading updates, and downloading a GitHub link you paste to install equipment ([S-R5](AGENTS.md)). No account, no telemetry.
 - It never executes a hook or a recorded command ([S-R4](AGENTS.md)).
-- It writes only to the skills, subagents, hooks, permission rules and status line entry of the two CLIs' configuration and to its own data folder ([where each write lands](docs/internals/mutations.md#where-each-write-lands)); it never writes MCP servers, the model, `CLAUDE.md` or `AGENTS.md`, and never reads secret values into the UI or a log ([S-R3](AGENTS.md), [PRODUCT.md](PRODUCT.md)).
+- Today it writes only to the skills, subagents, hooks, permission rules and status line entry of Claude Code's and Codex's configuration and to its own data folder ([where each write lands](docs/internals/mutations.md#where-each-write-lands)); MCP servers are planned ([PRODUCT.md](PRODUCT.md)). It never writes the model, `CLAUDE.md` or `AGENTS.md`, and never reads secret values into the UI or a log ([S-R3](AGENTS.md)).
 
 ## Build from source
 
