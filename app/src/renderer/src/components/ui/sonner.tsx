@@ -27,13 +27,15 @@ const Toaster = ({ ...props }: ToasterProps) => {
         {
           "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
-          "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
+          "--normal-border": "var(--input)",
+          "--border-radius": "var(--radius-xl)",
         } as React.CSSProperties
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast: "cn-toast font-sans! text-sm!",
+          // The Undo of every write is an outline button (EP-R3).
+          actionButton: "h-7! rounded-lg! border! border-solid! border-input! bg-card! px-2.5! text-sm! font-medium! text-foreground! hover:bg-raised!",
         },
       }}
       {...props}

@@ -42,6 +42,11 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 | Line | Source |
 | --- | --- |
 | Paths and commands use the system monospace font, not the mocks' JetBrains Mono, because Inter is the only bundled typeface. | AGENTS.md |
+| Skills: a project skill leaves an agent's slot blank, and is not counted as missing, where Winch does not read that agent's project folders; plugin and project skills carry a lock and offer no Copy or Remove. The Skills mock drew them as missing with a Copy, which the core refuses. | SA2, `loadout.copyTo` |
+| Skills: "Pinned agents" is not drawn as a control yet: the core reads two agents and nothing can be pinned. Every agent on the Mac shows. | EP-R1 |
+| Skills: the broken-link tile is not drawn, because the core does not report one. | EP-R1 |
+| Skills: Remove opens a dialog that asks which agents lose the skill, all ticked. | the mock's "Remove…" |
+| Skills: both sortable headers sort on click; a folder that could not be read shows "?" on its tile and a line above the list. | agent's choice |
 | Inbox is built after the pages it summarizes. | agent's choice, 2026-12-15 |
 | MCP servers comes last of the five, because the core reads no MCP server yet. | agent's choice |
 
@@ -70,4 +75,5 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 
 ## Status
 
-- 2026-12-22: spec written with the frame (MXR-216), branch `feat/stitch-frame`. Next: Skills (MXR-217).
+- 2026-12-22: spec written with the frame (MXR-216), branch `feat/stitch-frame`. Merged as PR #21.
+- 2026-12-22: Skills (MXR-217), branch `feat/skills-page`: list, filters, sorting, copy, remove and Undo on the core's data; end-to-end tests check the files on disk. Open: the owner's eye. Next: Subagents (MXR-218).

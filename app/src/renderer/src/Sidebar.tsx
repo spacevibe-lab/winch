@@ -10,6 +10,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
+import type { LoadoutState } from './loadout'
 import { NAV_GROUPS, SETTINGS_PAGE, type PageDef, type PageKey } from './pages'
 
 function NavItem({ page, active, onSelect }: { page: PageDef; active: boolean; onSelect: (key: PageKey) => void }) {
@@ -24,8 +25,24 @@ function NavItem({ page, active, onSelect }: { page: PageDef; active: boolean; o
   )
 }
 
+type Scan = Pick<LoadoutState, 'scannedAt' | 'scanning' | 'scanError'>
+
+function scanText({ scannedAt, scanning, scanError }: Scan, now: Date): string {
+  if (scanning) return 'Scanning logs…'
+  if (scanError) return 'Logs could not be scanned'
+  if (scannedAt === null) return 'Logs not scanned yet'
+  const minutes = Math.floor((now.getTime() - scannedAt) / 60_000)
+  if (minutes < 1) return 'Logs scanned just now'
+  return minutes < 60 ? `Logs scanned ${minutes} min ago` : `Logs scanned ${Math.floor(minutes / 60)} h ago`
+}
+
 // The window's sidebar: traffic-light row, brand row, pages grouped by job, Settings pinned to the bottom.
-export function AppSidebar({ active, onSelect }: { active: PageKey; onSelect: (key: PageKey) => void }) {
+export function AppSidebar({ active, onSelect, scan, now }: {
+  active: PageKey
+  onSelect: (key: PageKey) => void
+  scan: Scan
+  now: Date
+}) {
   return (
     <Sidebar collapsible="none" className="gap-3 border-r border-sidebar-border p-3">
       <SidebarHeader className="gap-0 p-0">
@@ -53,6 +70,7 @@ export function AppSidebar({ active, onSelect }: { active: PageKey; onSelect: (k
         <SidebarMenu>
           <NavItem page={SETTINGS_PAGE} active={active === 'settings'} onSelect={onSelect} />
         </SidebarMenu>
+        <div className="px-2 text-xs text-muted-foreground">{scanText(scan, now)}</div>
       </SidebarFooter>
     </Sidebar>
   )

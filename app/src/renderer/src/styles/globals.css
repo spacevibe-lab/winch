@@ -48,6 +48,9 @@
   --raised: #1a1b1b; /* outline button hovered */
   --press: #1e1e1e; /* outline button pressed */
   --hover-line: rgb(255 255 255 / 20%); /* outline button border on hover or press */
+  --tile: rgb(255 255 255 / 10%); /* an agent that has the item */
+  --tile-hover: rgb(255 255 255 / 16%);
+  --tile-line: rgb(255 255 255 / 38%); /* the dashed edge of an agent without it */
   --primary-hover: #2f60d9;
   --primary-press: #2954c0;
   --primary-text: #b4cbff; /* cobalt text on black */
@@ -91,6 +94,9 @@
   --color-raised: var(--raised);
   --color-press: var(--press);
   --color-hover-line: var(--hover-line);
+  --color-tile: var(--tile);
+  --color-tile-hover: var(--tile-hover);
+  --color-tile-line: var(--tile-line);
   --color-primary-hover: var(--primary-hover);
   --color-primary-press: var(--primary-press);
   --color-primary-text: var(--primary-text);

@@ -1,0 +1,104 @@
+import { Copy, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { AgentTile } from './AgentTile'
+import { holds, type ItemRow, type Slot } from './item-rows'
+
+function Folder({ path }: { path: string }) {
+  return <span className="font-mono text-xs">{path}</span>
+}
+
+function SlotLine({ slot, max, busy, short, onCopy }: { slot: Slot; max: number; busy: boolean; short: (p: string) => string; onCopy: () => void }) {
+  const { agent, cell } = slot
+  return (
+    <li className="flex min-h-13 items-center gap-3 border-b py-2 last:border-b-0" data-agent={agent.id}>
+      <AgentTile slot={slot} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="font-medium">{agent.name}</span>
+        <span className="text-xs break-words text-muted-foreground">
+          {slot.state === 'via' && 'Reads '}
+          {holds(slot) && slot.folder && <Folder path={short(slot.folder)} />}
+          {slot.state === 'missing' && (slot.copyTo ? <>Missing · a copy goes to <Folder path={short(slot.copyTo)} /></> : 'Missing')}
+          {slot.state === 'unknown' && 'Its folder could not be read'}
+          {slot.state === 'notRead' && 'Winch does not read its project folders'}
+        </span>
+      </span>
+      {slot.copyTo && (
+        <Button variant="outline" disabled={busy} onClick={onCopy} aria-label={`Copy to ${agent.name}`}>
+          <Copy strokeWidth={1.75} />
+          Copy
+        </Button>
+      )}
+      {holds(slot) && cell.state === 'counted' && (
+        <span className="flex items-center gap-2">
+          <span className="h-1 w-14 overflow-hidden rounded-full bg-meter-track" aria-hidden>
+            <span className="block h-full rounded-full bg-meter" style={{ width: `${max ? (cell.sessions / max) * 100 : 0}%` }} />
+          </span>
+          <span className="min-w-6 text-right tabular-nums">{cell.sessions}</span>
+        </span>
+      )}
+      {holds(slot) && cell.state === 'unmeasurable' && <span className="text-xs text-muted-foreground">Unmeasurable</span>}
+      {holds(slot) && cell.state === 'scanning' && <span className="text-xs text-muted-foreground">Scanning…</span>}
+    </li>
+  )
+}
+
+// The selected row's panel: docked on the right of a wide page, laid over the list on a narrow one.
+export function DetailPanel({ row, noun, since, busy, short, onClose, onCopy, onRemove }: {
+  row: ItemRow
+  noun: string
+  since: string | null
+  busy: boolean
+  short: (path: string) => string
+  onClose: () => void
+  onCopy: (agentId: string) => void
+  onRemove: () => void
+}) {
+  const max = Math.max(0, ...row.slots.map((s) => (s.cell.state === 'counted' ? s.cell.sessions : 0)))
+  const canRemove = row.slots.some((s) => s.removable)
+  const origin = row.readOnly === 'plugin' ? `From the ${row.owner} plugin` : row.project ? `Project ${noun} · ${short(row.project)}` : `Global ${noun}`
+  return (
+    <aside
+      aria-label={row.name}
+      className="absolute inset-y-0 right-0 z-30 flex w-full max-w-90 flex-col border-l bg-background @[920px]:static @[920px]:z-auto @[920px]:w-90 @[920px]:shrink-0"
+      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    >
+      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b pr-3 pl-5">
+        <h2 className="truncate font-medium">{row.name}</h2>
+        <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
+          <X strokeWidth={1.75} />
+        </Button>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
+        <div className="flex flex-col gap-1">
+          <p className="break-words">{row.description || 'No description'}</p>
+          <p className="text-xs break-words text-muted-foreground">{origin}</p>
+        </div>
+        <section className="flex flex-col gap-2">
+          <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+            <h3 className="text-2xs font-medium">Agents</h3>
+            {since && <span className="text-xs">Sessions since {since}</span>}
+          </div>
+          <ul className="flex flex-col">
+            {row.slots.map((slot) => (
+              <SlotLine key={slot.agent.id} slot={slot} max={max} busy={busy} short={short} onCopy={() => onCopy(slot.agent.id)} />
+            ))}
+          </ul>
+        </section>
+      </div>
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
+        <span className="text-xs text-muted-foreground">
+          {canRemove
+            ? 'You can undo this.'
+            : row.readOnly === 'project'
+              ? 'Read-only: it belongs to a project.'
+              : 'Read-only: it belongs to a plugin.'}
+        </span>
+        {canRemove && (
+          <Button variant="outline" disabled={busy} onClick={onRemove}>
+            Remove…
+          </Button>
+        )}
+      </div>
+    </aside>
+  )
+}

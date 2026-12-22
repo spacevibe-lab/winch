@@ -10,7 +10,7 @@ A macOS desktop app that shows and edits what your coding agents are equipped wi
 
 ## What is in the app
 
-Today the app is its frame only: the sidebar with every page and a page header that says whether the engine runs. No page shows data yet. The pages come back one by one in this order: Skills, Subagents, Hooks, Rules, MCP servers, then the others ([EP2](docs/specs/2026-12-22-equipment-pages.md)). When they are back, the app will:
+Today the app shows Skills: which agent has each one, when it last ran, and Copy and Remove with Undo. The other pages are in the sidebar but show no data yet. The pages come back one by one in this order: Subagents, Hooks, Rules, MCP servers, then the others ([EP2](docs/specs/2026-12-22-equipment-pages.md)). When they are back, the app will:
 
 - list Skills, Subagents, Hooks and Rules for Claude Code and Codex in one inventory, each row with its usage, and add or remove one in one step with Undo;
 - show the Claude Code and Codex sessions running now, with `Stop` for one of them;
