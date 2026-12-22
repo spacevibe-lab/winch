@@ -254,6 +254,18 @@ describe('subagents', () => {
     const [row] = agentRows([file('rev', 'claude', 'a-old.md', { description: 'Old' }), file('rev', 'claude')])
     expect(row).toMatchObject({ writeId: 'claude:agent:local:rev.md', copyFrom: '/h/.claude/agents/rev.md' })
   })
+
+  const removal = (items: InventoryItem[], agent = 0) => agentRows(items).find((r) => r.name === 'rev')!.slots[agent].toggle
+  it('says that only Undo brings a version back, because a copy is made from the other agent\'s', () => {
+    const why = (name: string) => `only Undo brings this version back, a new copy is made from ${name}'s`
+    expect(removal([file('rev', 'claude'), file('rev', 'codex')])).toEqual({ does: 'remove', why: why('Codex') })
+    expect(removal([file('rev', 'claude'), file('rev', 'codex')], 1)).toEqual({ does: 'remove', why: why('Claude Code') })
+  })
+  it('asks when one click removes two files that share the name', () => {
+    const items = [file('rev', 'claude'), file('rev', 'claude', 'a-old.md'), file('rev', 'codex')]
+    expect(removal(items)).toEqual({ does: 'ask', agents: ['claude'], why: '2 copies go' })
+    expect(removal(items, 1)).toMatchObject({ does: 'remove' })
+  })
 })
 
 describe('shortPath', () => {
@@ -303,6 +315,25 @@ describe('what a click on a logo does', () => {
   it('asks when another skill of the same agent stands on it', () => {
     const qa = item('qa', 'claude', cells, { owner: 'link', trail: ['/h/.claude/skills/qa', '/h/.claude/skills/foo/qa/SKILL.md'] })
     expect(toggles([claude(), qa, codex()]).claude).toEqual({ does: 'ask', agents: ['claude'], why: 'qa goes too' })
+  })
+
+  it('does not ask when one folder is read under two paths', () => {
+    const real = '/h/.agents/skills/foo'
+    const own = codex({ trail: [real, `${real}/SKILL.md`], realPath: real })
+    const shared = codex({ id: 'codex:skill:agents:foo', folder: '/h/.agents/skills', path: real, realPath: real, removable: false })
+    const folders = [FOLDERS[0], { ...FOLDERS[1], realPath: '/h/.agents/skills' }, FOLDERS[2]]
+    const at = (l: LoadoutRows) => rowsOf(l)[0].slots[1].toggle
+    expect(at(loadout([claude(), own], [shared], folders))).toEqual({ does: 'remove' })
+    expect(at(loadout([claude(), codex()], [shared]))).toEqual({ does: 'ask', agents: ['codex'], why: '2 copies go' })
+  })
+
+  it('says what kind goes along when it is not a skill', () => {
+    const rev = item('rev', 'claude', cells, {
+      id: 'claude:agent:local:rev.md', kind: 'agent', key: 'agent::rev', owner: 'link', folder: '/h/.claude/agents',
+      trail: ['/h/.claude/agents/rev.md', '/h/.claude/skills/foo/rev.md'],
+    })
+    const l = loadout([claude(), rev, codex()], [], [...FOLDERS, { ...folder('/h/.claude/agents', 'claude'), kind: 'agent' }])
+    expect(rowsOf(l)[0].slots[0].toggle).toEqual({ does: 'ask', agents: ['claude'], why: 'the subagent rev goes too' })
   })
 
   it('is no control on a plugin or project skill', () => {

@@ -1,6 +1,7 @@
 package mutate
 
 import (
+	"context"
 	"io/fs"
 	"maps"
 	"os"
@@ -239,6 +240,50 @@ func TestRemoveFromOneCLIThenBothAndUndo(t *testing.T) {
 	if msg := wantErr(t, err, coreerr.StatusConflict); msg != "Codex does not have rev, so nothing was removed." {
 		t.Fatal(msg)
 	}
+}
+
+// The files change outside Winch: a removal that is not the one the person was shown is refused, also when only the name
+// in the file is another one.
+func TestRemoveFromRefusesWhatWasNotShown(t *testing.T) {
+	h, r := twoCLIHome(t)
+	path := h.path(".claude/skills/foo")
+	id := memberID(t, r, path)
+	shown := RemovalExpect{Name: "foo", Paths: []string{path}, StillHave: []string{"codex"}}
+	remove := func(expect RemovalExpect) (RemoveFromResult, error) {
+		return removeFrom(context.Background(), r, id, []string{"claude"}, &expect)
+	}
+	before := tree(t, h.root)
+	for _, other := range []RemovalExpect{
+		{Name: "bar", Paths: shown.Paths, StillHave: shown.StillHave},
+		{Name: "foo", Paths: []string{path, h.path(".claude/skills/bar")}, StillHave: shown.StillHave},
+		{Name: "foo", Paths: shown.Paths, StillHave: []string{}},
+	} {
+		_, err := remove(other)
+		if msg := wantErr(t, err, coreerr.StatusConflict); !strings.HasPrefix(msg, other.Name+" changed since the list was read") {
+			t.Errorf("%+v: %s", other, msg)
+		}
+	}
+	wantSameTree(t, before, tree(t, h.root))
+	must(remove(shown))
+	if exists(path) {
+		t.Error("the removal that was shown did not happen")
+	}
+}
+
+// Off, then on: the copy stands where the removed file was, so its Undo has to come first, and the refusal says so.
+func TestUndoOfARemovalAfterACopyBack(t *testing.T) {
+	h, r := twoCLIHome(t)
+	before := tree(t, h.root)
+	removed := must(RemoveFrom(r, memberID(t, r, h.path(".claude/skills/foo")), []string{"claude"}))
+	copied := must(CopyTo(r, memberID(t, r, h.path(".codex/skills/foo")), []string{"claude"}))
+	_, err := Undo(r, removed.Entry.ID)
+	want := h.path(".claude/skills/foo") + " already exists again, so it was left alone. If a later change put it there, undo that one first."
+	if msg := wantErr(t, err, coreerr.StatusConflict); msg != want {
+		t.Errorf("message %q", msg)
+	}
+	must(Undo(r, copied.Entry.ID))
+	must(Undo(r, removed.Entry.ID))
+	wantSameTree(t, before, tree(t, h.root))
 }
 
 // Codex reads ~/.agents/skills beside its own folder: turning Codex off removes both copies (RD-R11 "removes every file

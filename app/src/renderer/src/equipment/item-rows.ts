@@ -1,6 +1,7 @@
 // Turns `loadout.rows` into the rows of an equipment page. Pure: who has an item, who reads it through another agent's
 // folder, where a copy goes and who loses it on a removal follow the readers map (docs/internals/inventory.md).
 import type { InventoryItem, ItemCell, ItemKind, LoadoutRows, RegistryAgent } from '../../../shared/wire'
+import { KIND_WORDS } from './kind-words'
 
 export type SlotState =
   | 'has'
@@ -9,11 +10,11 @@ export type SlotState =
   | 'unknown' // some of the agent's files could not be read, so it may have the item
   | 'notRead' // a project item: Winch does not read this agent's project folders
 
-// What a click on an agent's logo does. `ask` opens the Remove dialog with `agents` ticked, because more goes than the
-// one logo says; `none` is not a control, and says why.
+// What a click on an agent's logo does. `remove` acts at once, and `why` says what to know first; `ask` opens the Remove
+// dialog with `agents` ticked, because more goes than the one logo says; `none` is not a control, and says why.
 export type Toggle =
   | { does: 'copy' }
-  | { does: 'remove' }
+  | { does: 'remove'; why?: string }
   | { does: 'ask'; agents: string[]; why: string }
   | { does: 'none'; why: string }
 
@@ -33,6 +34,7 @@ export interface Slot {
 export interface Member {
   id: string
   key: string
+  kind: ItemKind
   name: string
   path: string
   trail: string[] // what it stands on, its own place first: removing one of these, or a folder around it, breaks it
@@ -113,6 +115,7 @@ export function allCopies(loadout: LoadoutRows): Copies {
   const members = [...loadout.items, ...loadout.extraItems].map((item): Member => ({
     id: item.id,
     key: item.key,
+    kind: item.kind,
     name: item.name,
     path: item.path,
     trail: item.trail ?? [item.realPath],
@@ -214,7 +217,11 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   if (row.slots.filter(holds).length === 1) {
     return ask(row.slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it')
   }
-  return { does: 'remove' }
+  if (plan.places > 1) return ask(`${plan.places} copies go`)
+  if (row.members[0].kind === 'skill') return { does: 'remove' }
+  // The two agents' files of a subagent differ, and a copy is made of the one that is left.
+  const left = row.slots.filter((s) => holds(s) && s.agent.id !== slot.agent.id).map((s) => s.agent.name)
+  return { does: 'remove', why: `only Undo brings this version back, a new copy is made from ${left.length === 1 ? left[0] : 'another agent'}'s` }
 }
 
 const names = new Intl.ListFormat('en', { type: 'conjunction' })
@@ -284,10 +291,11 @@ export function sortRows(rows: ItemRow[], sort: Sort, now: Date): ItemRow[] {
 
 export interface RemovalPlan {
   agents: string[] // the agents asked for, and every agent that reads one of the same files
-  paths: string[] // every folder, file and link that goes
+  paths: string[] // every folder, file and link that goes, as each agent reads it
+  places: number // how many that is on disk: a linked skills folder gives one place two paths
   lost: string[] // agents that no longer have the item
   stillHave: string[] // agents that keep it
-  also: string[] // names of the other rows that lose a copy, because it stands on one that goes
+  also: string[] // the other rows that lose a copy, because it stands on one that goes: by name, with the kind when it is another
   blocked: string | null // why the core would refuse
 }
 
@@ -296,6 +304,7 @@ export interface RemovalPlan {
 // agent that reads one of them has to be named. `removal-plan.test.ts` holds it to the core's answers.
 export function planRemoval(row: PlainRow, copies: Copies, agentIds: string[]): RemovalPlan {
   const agents = new Set(agentIds)
+  const named = (m: Member) => (m.kind === row.members[0].kind ? m.name : `the ${KIND_WORDS[m.kind].one} ${m.name}`)
   for (;;) {
     const chosen = row.members.filter((m) => m.readers.some((r) => agents.has(r)))
     const taken = new Set(chosen)
@@ -307,9 +316,10 @@ export function planRemoval(row: PlainRow, copies: Copies, agentIds: string[]): 
     const plan = (blocked: string | null): RemovalPlan => ({
       agents: [...agents],
       paths: [...new Set(going.map((m) => m.path))],
+      places: new Set(going.map((m) => m.trail[0])).size,
       lost,
       stillHave: row.slots.filter((s) => holds(s) && !lost.includes(s.agent.id)).map((s) => s.agent.id),
-      also: [...new Set(going.filter((m) => m.key !== row.key).map((m) => m.name))],
+      also: [...new Set(going.filter((m) => m.key !== row.key).map(named))],
       blocked,
     })
     const kept = going.find((m) => !m.writable)
@@ -318,7 +328,7 @@ export function planRemoval(row: PlainRow, copies: Copies, agentIds: string[]): 
     const more = going.flatMap((m) => m.readers).filter((r) => !agents.has(r))
     if (more.length === 0) return plan(null)
     const other = more.find((r) => !row.members.some((m) => m.readers.includes(r)))
-    if (other) return plan(`another agent reads it as ${going.find((m) => m.readers.includes(other))!.name}`)
+    if (other) return plan(`another agent reads it as ${named(going.find((m) => m.readers.includes(other))!)}`)
     for (const r of more) agents.add(r)
   }
 }

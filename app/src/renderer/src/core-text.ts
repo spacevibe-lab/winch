@@ -3,7 +3,8 @@
 export function coreText(text: string): string {
   return text
     .replace(/^(Copied|Removed) agent /, '$1 subagent ')
-    .replace(/^(This|The) agent /, '$1 subagent ')
+    .replace(/^This agent (?=file is larger |has no instructions )/, 'This subagent ')
+    .replace(/^The agent (?=")/, 'The subagent ')
     .replace(/ already has an agent named /, ' already has a subagent named ')
     .replace(/(, so (?:its |this )?(?:plugin )?(?:skills, )?)agent(s? (?:and hooks |cannot be |is not |are not ))/, '$1subagent$2')
 }

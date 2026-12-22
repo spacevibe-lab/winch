@@ -261,7 +261,7 @@ func TestCopiedSkillIsFresh(t *testing.T) {
 func TestAgentRoundTrip(t *testing.T) {
 	h := newCopy(t)
 	instructions := "Say \"hi\" \\ always.\nSecond line."
-	description := "Reads \"quotes\" and \\ slashes"
+	description := "Reads \"quotes\" and \\ slashes.\n\nUse  it\nlate."
 	must(AddAgent(h.r, []usage.CLI{inventory.Claude}, "round", description, instructions))
 	toCodex := must(CopyToOther(h.r, h.item("round", inventory.KindAgent, inventory.Claude).ID))
 	if toCodex.Label != "Copied agent round to Codex" {

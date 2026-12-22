@@ -20,9 +20,9 @@ func TestFrontmatter(t *testing.T) {
 		{"plain, double-quoted and single-quoted values",
 			"---\nname: ponytail\ndescription: \"Say \\\"hi\\\" \\u00e9\"\ntitle: 'it''s fine'\nmodel: sonnet\n---\nbody",
 			map[string]string{"name": "ponytail", "description": "Say \"hi\" é", "title": "it's fine", "model": "sonnet"}},
-		{"a folded > block joins its lines with spaces",
+		{"a folded > block joins its lines with spaces, and keeps an empty line as a line break (Swift gave two spaces)",
 			"---\nname: keep\ndescription: >\n  folded\n  text\n\n  more\nnext: x\n---\nbody",
-			map[string]string{"name": "keep", "description": "folded text  more", "next": "x"}},
+			map[string]string{"name": "keep", "description": "folded text\nmore", "next": "x"}},
 		{"a literal | block keeps newlines; strip and keep markers are accepted",
 			"---\na: |\n  one\n  two\nb: >-\n  x\n  y\nc: |+\n  z\n---\n",
 			map[string]string{"a": "one\ntwo", "b": "x y", "c": "z"}},
@@ -63,13 +63,58 @@ func TestFrontmatterContinuedValues(t *testing.T) {
 		{"starts on the next line", "d:\n  Reviews code for security and\n  says what to fix first.", "Reviews code for security and says what to fix first."},
 		{"starts on the next line, quoted", "d:\n  \"Use when: asked\n  twice\"", "Use when: asked twice"},
 		{"wrapped with backslashes, as PyYAML writes it", "d: \"Use it \\u2014 checks style\\\n  \\ and says \\\"fix\\\".\"", "Use it \u2014 checks style and says \"fix\"."},
-		{"goes on after a blank line", "d: one\n\n  two", "one two"},
+		{"an empty line is a line break", "d: one\n\n  two\n  three\n\n\n  four\n", "one\ntwo three\n\nfour"},
+		{"an empty line in double quotes", "d: \"one\n\n  two\"", "one\ntwo"},
+		{"an empty line in single quotes", "d: 'one\n\n  two'", "one\ntwo"},
+		{"an empty line in a folded block", "d: >-\n  one\n\n\n  two", "one\n\ntwo"},
 		{"an indented key drops what came before it", "d: one\n  two\n  Context: x", "one"},
 		{"a comment is not part of the value", "d: one\n  # note", "one"},
 		{"a quote that never closes keeps its line", "d: \"one\n  two\nnext: x", "on"},
+		{"a comment after a plain value", "d: one # note: x", "one"},
+		{"a comment after the last line", "d: one\n  two\t# note: x\n\n  # more", "one two"},
+		{"a # before more text, which YAML refuses", "d: one # two\n  three #4\n  five", "one # two three #4 five"},
+		{"a # after a second colon, which YAML refuses", "d: Example: \"fix issue #12 now\", then stop", "Example: \"fix issue #12 now\", then stop"},
+		{"a # after a second colon and on a later line", "d: Use when: asked\n  for #12", "Use when: asked for #12"},
+		{"a # after a sign YAML refuses at the start", "d: [WIP] fix #12", "[WIP] fix #12"},
+		{"a # after a dash, which YAML refuses", "d: - fix #12", "- fix #12"},
+		{"a # after a > that is no marker", "d: >100 stars # yes", ">100 stars # yes"},
+		{"a # after quotes inside quotes", "d: \"Fix \"foo\" #12 and \"bar\"\"", "Fix \"foo\" #12 and \"bar\""},
+		{"a # inside a word is text", "d: C#, F# and issue#12", "C#, F# and issue#12"},
+		{"a comment after a quoted value", "d: \"one # two\" # note", "one # two"},
+		{"a comment after a quoted value on a later line", "d: 'one\n  # two' # note", "one # two"},
+		{"a comment after a block marker", "d: >- # note\n  one\n  # two", "one # two"},
+		{"only a comment, then the value", "d: # note\n  one\n  two", "one two"},
+		{"starts after an empty line and a comment", "d:\n\n  # note\n  one\n  two", "one two"},
+		{"a block marker on its own line", "d:\n  >-\n  one\n  two", "one two"},
+		{"a literal marker on its own line", "d:\n  |\n  one\n  two", "one\ntwo"},
+		{"a map whose key ends with a tab", "d:\n  short:\tx", ""},
+		{"an indented key that ends with a tab", "d: one\n  model:\topus", "one"},
+		{"an indented key that ends its line", "d: one\n  tools:", "one"},
+		{"a list that starts with an empty item", "d:\n  -\n  - Read", ""},
+		{"doubled single quotes at the end of a line", "d: 'Use for ''code''\n  and docs'", "Use for 'code' and docs"},
+		{"escaped quotes at the end of a line", "d: \"Say \\\"hi\\\"\n  now\"", "Say \"hi\" now"},
+		{"an escaped backslash at the end of a line", "d: \"Path C:\\\\\n  now\"", "Path C:\\ now"},
+		{"an escaped space at the end of a line", "d: \"one\\ \n  two\"", "one  two"},
+		{"quotes on lines of their own", "d: \"\n  one\n  \"", " one "},
+		{"the escapes of YAML", "d: \"caf\\xe9 \\U0001F680 a\\_b \\x22q\\x22 \\e\"", "caf\u00e9 \U0001F680 a\u00a0b \"q\" \x1b"},
+		{"a tab in double quotes", "d: \"one\ttwo \\xe9\"", "one\ttwo \u00e9"},
+		{"an escape YAML does not have", "d: \"one \\q two\"", "one \\q two"},
+		{"careless quotes at the end of a line", "d: 'Use 'foo'\n  and don't\n  stop'\n  # more", "Use 'foo' and don't stop"},
+		{"careless quotes that end the value", "d: 'Use\n  'foo' or 'bar''", "Use 'foo' or 'bar'"},
+		{"careless double quotes at the end of a line", "d: \"Use \"foo\"\n  and stop\"", "Use \"foo\" and stop"},
+		{"quotes inside quotes, which YAML refuses", "d: \"Use when \"foo\" is\n  asked\"", "Use when \"foo\" is asked"},
 	} {
 		if got := ParseFrontmatter("---\n" + c.header + "\n---\n")["d"]; got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The lines a value does not take are still read.
+func TestFrontmatterKeepsTheNextKey(t *testing.T) {
+	for _, value := range []string{"\"one", "'one", "\"one\n  two", "one # note\n  two", "\n\n", "\n# note", "# note", "\"one\"\n", ">-", "\n  >-\n  one\n", "\n  - one"} {
+		if got := ParseFrontmatter("---\nd: " + value + "\nname: x\n---\n")["name"]; got != "x" {
+			t.Errorf("after %q the name is %q", value, got)
 		}
 	}
 }
@@ -116,14 +161,19 @@ func TestFrontmatterEdges(t *testing.T) {
 	}
 }
 
-// A header may be as large as the read cap, so a long value must not take quadratic time.
+// A header may be as large as the read cap, so a long value must not take quadratic time: it takes about 10 ms, and about
+// 800 ms when every line is joined to all before it. Only the fastest of a few runs counts, for a busy machine.
 func TestFrontmatterLongValue(t *testing.T) {
 	lines := strings.Repeat("  a\n", maxTextBytes/8)
-	for _, open := range []string{"d: a\n", "d: \"a\n", "d: 'a\n"} {
-		start := time.Now()
-		ParseFrontmatter("---\n" + open + lines + "next: x\n---\n")
-		if took := time.Since(start); took > 2*time.Second {
-			t.Errorf("%q took %s", open, took)
+	for _, open := range []string{"d: a\n", "d: \"a\n", "d: 'a\n", "d: >\n"} {
+		fastest := time.Hour
+		for run := 0; run < 5 && fastest > 200*time.Millisecond; run++ {
+			start := time.Now()
+			ParseFrontmatter("---\n" + open + lines + "next: x\n---\n")
+			fastest = min(fastest, time.Since(start))
+		}
+		if fastest > 200*time.Millisecond {
+			t.Errorf("%q took %s", open, fastest)
 		}
 	}
 }

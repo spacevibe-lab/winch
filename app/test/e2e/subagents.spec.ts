@@ -168,6 +168,49 @@ test('a click on a lit logo removes at once, and Undo brings back the fields a c
   expect(readFileSync(file)).toEqual(before)
 })
 
+test('says before "off" that a new copy is the other version, and a refused Undo says what to undo first', async () => {
+  const files = [claudeFile('security-reviewer'), codexFile('security-reviewer')]
+  const before = files.map((f) => readFileSync(f, 'utf8'))
+  await open()
+  const off = row('security-reviewer').getByRole('button', { name: 'Remove security-reviewer from Claude Code' })
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  await off.hover()
+  await expect(page.getByText("Remove from Claude Code · only Undo brings this version back, a new copy is made from Codex's")).toBeVisible()
+  await shot('off-hover')
+  await off.click()
+  await row('security-reviewer').getByRole('button', { name: 'Copy security-reviewer to Claude Code' }).click()
+  await expect(off).toBeVisible()
+  expect(readFileSync(files[0], 'utf8')).not.toBe(before[0])
+
+  await toast('Copied subagent security-reviewer').hover() // the older toast is under it until the pointer is there
+  await toast('Removed subagent security-reviewer').getByRole('button', { name: 'Undo' }).click()
+  const refused = toast('Not undone: Removed subagent security-reviewer from Claude Code')
+  await expect(refused).toContainText('If a later change put it there, undo that one first.')
+  await shot('undo-refused')
+  await refused.hover()
+  await toast('Copied subagent security-reviewer').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('security-reviewer').getByRole('button', { name: 'Copy security-reviewer to Claude Code' })).toBeVisible()
+  await toast('Undone: Copied subagent security-reviewer').hover()
+  await refused.getByRole('button', { name: 'Undo' }).click()
+  await expect(off).toBeVisible()
+  expect(files.map((f) => readFileSync(f, 'utf8'))).toEqual(before)
+})
+
+test('asks before one click removes two files that share a name', async () => {
+  const old = claudeFile('a-security-old')
+  writeFileSync(old, '---\nname: security-reviewer\ndescription: An older one\n---\n\nOld.\n')
+  await open()
+  await row('security-reviewer').getByRole('button', { name: 'Remove security-reviewer from Claude Code…' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog.getByRole('list', { name: 'Removes' }).getByRole('listitem')).toHaveCount(2)
+  await expect(dialog.getByRole('checkbox', { name: 'Claude Code' })).toBeChecked()
+  await shot('two-files')
+  expect([old, claudeFile('security-reviewer')].map(existsSync)).toEqual([true, true])
+  await dialog.getByRole('button', { name: 'Remove' }).click()
+  await expect(toast('Removed subagent security-reviewer from Claude Code')).toBeVisible()
+  expect([old, claudeFile('security-reviewer'), codexFile('security-reviewer')].map(existsSync)).toEqual([false, false, true])
+})
+
 test('asks before the last agent loses a subagent', async () => {
   await open()
   await row('architect').getByRole('button', { name: 'Remove architect from Claude Code…' }).click()
