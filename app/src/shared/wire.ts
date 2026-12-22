@@ -29,11 +29,13 @@ export interface InventoryItem {
   cliCells: Record<string, ItemCell>
   folder: string
   realPath: string
+  trail?: string[] // when a link is met on the way to its file: its own place, the other links, the file
 }
 
 export interface Folder {
   path: string
   realPath: string
+  trail?: string[] // when a link is met on the way: every such link, then the folder
   kind: ItemKind | 'hook'
   readBy: string[]
   ownedBy: string

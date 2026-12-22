@@ -1,6 +1,7 @@
-import { Link2 } from 'lucide-react'
+import { Link2, Minus, Plus } from 'lucide-react'
 import { cn } from 'cn'
 import { AgentMark } from '@/components/agent-mark'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { holds, type Slot } from './item-rows'
 
 export function slotTitle(slot: Slot): string {
@@ -18,25 +19,95 @@ export function slotTitle(slot: Slot): string {
   }
 }
 
-// One agent on a row or in the detail panel: filled when it has the item, dashed when not, empty when Winch cannot say.
+// One agent's logo: in its own colour when it has the item, grey when not, empty when Winch cannot say. The frame, filled
+// or dashed, means a click does something; "?" keeps a dashed one.
 export function AgentTile({ slot, className }: { slot: Slot; className?: string }) {
   if (slot.state === 'notRead') return <span className={cn('size-6', className)} role="img" aria-label={slotTitle(slot)} />
+  const has = holds(slot)
+  const framed = slot.toggle.does !== 'none' || slot.state === 'unknown'
   return (
     <span
       role="img"
       aria-label={slotTitle(slot)}
       className={cn(
         'relative grid size-6 shrink-0 place-items-center rounded-md',
-        holds(slot) ? 'bg-tile text-foreground' : 'border border-dashed border-tile-line text-muted-foreground/60',
+        has ? 'text-foreground' : 'text-muted-foreground/60',
+        framed && (has ? 'bg-tile' : 'border border-dashed border-tile-line'),
         className,
       )}
     >
-      {slot.state === 'unknown' ? <span aria-hidden>?</span> : <AgentMark id={slot.agent.id} name={slot.agent.name} />}
+      {slot.state === 'unknown' ? <span aria-hidden>?</span> : <AgentMark id={slot.agent.id} name={slot.agent.name} plain={!has} />}
       {slot.state === 'via' && (
         <span className="absolute -right-0.5 -bottom-0.5 grid size-3 place-items-center rounded-full bg-card text-foreground ring-1 ring-hover-line">
           <Link2 className="size-2" strokeWidth={2.25} aria-hidden />
         </span>
       )}
     </span>
+  )
+}
+
+const list = new Intl.ListFormat('en', { type: 'conjunction' })
+
+function hint({ toggle, alsoReads }: Slot): string | null {
+  if (toggle.does === 'ask') return toggle.why
+  if (toggle.does === 'copy' && alsoReads.length > 0) return `${list.format(alsoReads)} ${alsoReads.length === 1 ? 'reads' : 'read'} it too`
+  return null
+}
+
+// The logo as a switch, the one control every equipment page uses: a click gives the item to the agent or takes it away.
+// It turns into "+" or "−" under the pointer. `tabbable` is false in a list, where the detail panel is the keyboard path.
+export function AgentToggle({ slot, item, busy, tabbable = false, onToggle }: {
+  slot: Slot
+  item: string
+  busy: boolean
+  tabbable?: boolean
+  onToggle: (slot: Slot) => void
+}) {
+  const { agent, toggle } = slot
+  if (slot.state === 'notRead') return <AgentTile slot={slot} />
+  if (toggle.does === 'none') {
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span className="size-6 shrink-0" />}>
+          <AgentTile slot={slot} />
+        </TooltipTrigger>
+        <TooltipContent>{toggle.why[0].toUpperCase() + toggle.why.slice(1)}</TooltipContent>
+      </Tooltip>
+    )
+  }
+  const copies = toggle.does === 'copy'
+  const Sign = copies ? Plus : Minus
+  const more = hint(slot)
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            tabIndex={tabbable ? 0 : -1}
+            disabled={busy}
+            aria-label={copies ? `Copy ${item} to ${agent.name}` : `Remove ${item} from ${agent.name}${toggle.does === 'ask' ? '…' : ''}`}
+            className="group/toggle relative size-6 shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={(e) => {
+              e.stopPropagation()
+              // The second click of a double click would take back what the first one did, or land on another row.
+              if (e.detail < 2) onToggle(slot)
+            }}
+          />
+        }
+      >
+        <AgentTile slot={slot} className="group-hover/toggle:hidden" />
+        <span className="hidden size-6 place-items-center rounded-md bg-tile-hover text-foreground group-hover/toggle:grid">
+          <Sign className="size-3.5" strokeWidth={1.75} aria-hidden />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>
+        <span>
+          {copies ? 'Copy to' : 'Remove from'} {agent.name}
+          {toggle.does === 'ask' && '…'}
+          {more && <span className="text-muted-foreground"> · {more}</span>}
+        </span>
+      </TooltipContent>
+    </Tooltip>
   )
 }
