@@ -185,9 +185,10 @@ func (tx *Tx) alsoReaders(m inventory.Members, kind inventory.Kind, targets []us
 	return out
 }
 
-// RemovalExpect is what the person was shown before a removal: every path that goes and the CLIs that keep the item. The
-// files change outside Winch, so a removal that would do anything else is refused (409) instead of done unasked.
+// RemovalExpect is what the person was shown before a removal: the item's name, every path that goes and the CLIs that keep
+// the item. The files change outside Winch, so a removal of anything else is refused (409) instead of done unasked.
 type RemovalExpect struct {
+	Name      string   `json:"name"`
 	Paths     []string `json:"paths"`
 	StillHave []string `json:"stillHave"`
 }
@@ -266,8 +267,8 @@ func (tx *Tx) removeFrom(id string, cliIDs []string, expect *RemovalExpect) (Rem
 		paths = append(paths, member.Path)
 	}
 	lost, kept := lostAndKept(m, row, gone)
-	if expect != nil && !(sameSet(expect.Paths, paths) && sameSet(expect.StillHave, kept)) {
-		return RemoveFromResult{}, fail(bare+" changed since the list was read, so nothing was removed. Look at it again first.", coreerr.StatusConflict)
+	if expect != nil && !(expect.Name == item.Name && sameSet(expect.Paths, paths) && sameSet(expect.StillHave, kept)) {
+		return RemoveFromResult{}, fail(expect.Name+" changed since the list was read, so nothing was removed. Look at it again first.", coreerr.StatusConflict)
 	}
 	ops, err := tx.removeMembers(going)
 	if err != nil {

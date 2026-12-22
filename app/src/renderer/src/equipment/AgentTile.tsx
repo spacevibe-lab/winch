@@ -49,8 +49,7 @@ export function AgentTile({ slot, className }: { slot: Slot; className?: string 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
 function hint({ toggle, alsoReads, copyDrops }: Slot): string | null {
-  if (toggle.does === 'ask') return toggle.why
-  if (toggle.does !== 'copy') return null
+  if (toggle.does !== 'copy') return toggle.why ?? null
   const also = alsoReads.length > 0 && `${list.format(alsoReads)} ${alsoReads.length === 1 ? 'reads' : 'read'} it too`
   return [also, copyDrops && 'some fields are dropped'].filter(Boolean).join(' · ') || null
 }

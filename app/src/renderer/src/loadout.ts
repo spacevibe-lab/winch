@@ -141,8 +141,9 @@ export function useLoadout(): Loadout {
   )
 
   const offerUndo = useCallback(
-    (entry: JournalEntryRef, text: string) => {
+    (entry: JournalEntryRef, text: string, description?: string) => {
       toast(text, {
+        description,
         duration: UNDO_MS,
         action: {
           label: 'Undo',
@@ -150,18 +151,23 @@ export function useLoadout(): Loadout {
             // A second click on a toast that is closing must not undo twice.
             if (undone.current.has(entry.id)) return event.preventDefault()
             undone.current.add(entry.id)
+            let refused = ''
             void exclusive(async () => {
               try {
                 await window.winch.call('journal.undo', { id: entry.id })
               } catch (error) {
-                if (!(await isUndone(entry.id))) throw error
+                if (!(await isUndone(entry.id))) {
+                  refused = messageOf(error)
+                  return
+                }
               }
               toast(`Undone: ${entry.label}`)
-            }).then((ok) => {
-              if (ok) return
-              // The entry can still be undone once the cause is gone, so the offer comes back beside the error.
+            }).then(() => {
+              if (!refused) return
+              // The entry can still be undone once the cause is gone, so the offer comes back, with the reason: a second
+              // toast would cover it.
               undone.current.delete(entry.id)
-              offerUndo(entry, `Not undone: ${entry.label}`)
+              offerUndo(entry, `Not undone: ${entry.label}`, refused)
             })
           },
         },

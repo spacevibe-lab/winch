@@ -64,7 +64,9 @@ export function RemoveDialog({ row, asked: clicked, copies, busy, short, onClose
                     {agent.name}
                     {(own.blocked || others.length > 0) && (
                       <span className="text-xs text-muted-foreground">
-                        {own.blocked ? `Cannot be removed: ${own.blocked}` : `Shared with ${list.format(others.map(nameOf))}, so it goes from both`}
+                        {own.blocked
+                          ? `Cannot be removed: ${own.blocked}`
+                          : `${list.format(others.map(nameOf))} ${others.length === 1 ? 'reads' : 'read'} a file that goes, so it goes from ${others.length === 1 ? 'both' : 'all of them'}`}
                       </span>
                     )}
                   </span>

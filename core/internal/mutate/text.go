@@ -29,14 +29,14 @@ func quote(text string) string {
 // (G-fix.17), so it is written as \u007f. Every other control character is already escaped by JSON.stringify.
 func tomlQuote(text string) string { return strings.ReplaceAll(quote(text), "\x7f", `\u007f`) }
 
-// yamlValue is the description value of a generated header: one line, quoted.
+// yamlValue is the description of a new skill: one line, quoted.
 func yamlValue(text string) string { return quote(textjs.Squash(text)) }
 
 // agentText is a new agent file in the format of its CLI: markdown with a header for Claude Code, TOML for Codex.
 func agentText(cli usage.CLI, name, description, instructions string) string {
 	body := textjs.Trim(instructions)
 	if cli == inventory.Claude {
-		return "---\nname: " + name + "\ndescription: " + yamlValue(description) + "\n---\n\n" + body + "\n"
+		return "---\nname: " + name + "\ndescription: " + quote(textjs.Trim(description)) + "\n---\n\n" + body + "\n"
 	}
 	return "name = " + tomlQuote(name) + "\ndescription = " + tomlQuote(description) + "\ndeveloper_instructions = " + tomlQuote(body) + "\n"
 }

@@ -1,6 +1,7 @@
 // Turns `loadout.rows` into the rows of an equipment page. Pure: who has an item, who reads it through another agent's
 // folder, where a copy goes and who loses it on a removal follow the readers map (docs/internals/inventory.md).
-import type { InventoryItem, ItemCell, ItemKind, LoadoutRows, RegistryAgent } from '../../../shared/wire'
+import type { Folder, InventoryItem, ItemCell, ItemKind, LoadoutRows, RegistryAgent } from '../../../shared/wire'
+import { KIND_WORDS } from './kind-words'
 
 export type SlotState =
   | 'has'
@@ -9,11 +10,11 @@ export type SlotState =
   | 'unknown' // some of the agent's files could not be read, so it may have the item
   | 'notRead' // a project item: Winch does not read this agent's project folders
 
-// What a click on an agent's logo does. `ask` opens the Remove dialog with `agents` ticked, because more goes than the
-// one logo says; `none` is not a control, and says why.
+// What a click on an agent's logo does. `remove` acts at once, and `why` says what to know first; `ask` opens the Remove
+// dialog with `agents` ticked, because more goes than the one logo says; `none` is not a control, and says why.
 export type Toggle =
   | { does: 'copy' }
-  | { does: 'remove' }
+  | { does: 'remove'; why?: string }
   | { does: 'ask'; agents: string[]; why: string }
   | { does: 'none'; why: string }
 
@@ -33,6 +34,7 @@ export interface Slot {
 export interface Member {
   id: string
   key: string
+  kind: ItemKind
   name: string
   path: string
   trail: string[] // what it stands on, its own place first: removing one of these, or a folder around it, breaks it
@@ -113,6 +115,7 @@ export function allCopies(loadout: LoadoutRows): Copies {
   const members = [...loadout.items, ...loadout.extraItems].map((item): Member => ({
     id: item.id,
     key: item.key,
+    kind: item.kind,
     name: item.name,
     path: item.path,
     trail: item.trail ?? [item.realPath],
@@ -145,15 +148,29 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
   const folders = loadout.folders.filter((f) => f.kind === kind)
   const items = new Map([...loadout.items, ...loadout.extraItems].map((i) => [i.id, i]))
   const copies = allCopies(loadout)
+  // Two copies can share a name; the one whose folder has that name too is the likelier original.
+  const sourceOf = (members: Member[]): Member | undefined => {
+    const writable = members.filter((m) => m.writable)
+    return writable.find((m) => items.get(m.id)!.entry.replace(kind === 'agent' ? /\.(md|toml)$/ : '', '') === m.name) ?? writable[0]
+  }
+  // Why the core would refuse to copy the item to that agent, or what it would write that the agent ignores. `gone` is a
+  // path that is free by then.
+  const refusal = (from: InventoryItem, agent: RegistryAgent, target: Folder, gone?: string): string | null => {
+    const name = kind === 'skill' ? from.entry : from.name
+    if (!WRITABLE_NAME.test(name)) return 'cannot be copied: its name may hold only lowercase letters, numbers and dashes'
+    const format = kind === 'agent' ? SUBAGENT_FILE[agent.id] : undefined
+    // Codex ignores a subagent file with a blank description, and the core would write one (codex-rs/agent-roles).
+    if (format && !from.description.trim()) return 'cannot be copied: it has no description'
+    const entry = format ? `${name}.${format.ext}` : name
+    const taken = [...items.values()].find((i) => i.folder === target.path && i.entry.toLowerCase() === entry && i.path !== gone)
+    return taken ? `cannot be copied: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` : null
+  }
   const byKey = Map.groupBy(copies.members.filter((m) => items.get(m.id)!.kind === kind), (m) => m.key)
 
   return [...byKey].map(([key, members]) => {
-    // Two copies can share a name; the one whose folder has that name too is the likelier original.
-    const writable = members.filter((m) => m.writable)
-    const source = writable.find((m) => items.get(m.id)!.entry.replace(kind === 'agent' ? /\.(md|toml)$/ : '', '') === m.name) ?? writable[0]
+    const source = sourceOf(members)
     const first = items.get((source ?? members[0]).id)!
     const readOnly = source ? null : first.scope === 'project' ? 'project' : 'plugin'
-    const copyName = kind === 'skill' ? first.entry : first.name
     const lacks = (id: string) => !members.some((m) => m.readers.includes(id))
 
     const slots = agents.map((agent): Omit<Slot, 'toggle'> => {
@@ -170,17 +187,10 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       if (first.scope === 'project') return { ...base, state: 'notRead' }
       const target = folders.find((f) => f.ownedBy === agent.id && f.copyTarget)
       if (readOnly || !target) return { ...base, state: 'missing' }
-      if (!WRITABLE_NAME.test(copyName)) {
-        return { ...base, state: 'missing', copyBlocked: 'cannot be copied: its name may hold only lowercase letters, numbers and dashes' }
-      }
-      const format = kind === 'agent' ? SUBAGENT_FILE[agent.id] : undefined
-      // Codex ignores a subagent file with a blank description, and the core would write one (codex-rs/agent-roles).
-      if (format && !first.description.trim()) return { ...base, state: 'missing', copyBlocked: 'cannot be copied: it has no description' }
-      const entry = format ? `${copyName}.${format.ext}` : copyName
-      const taken = [...items.values()].find((i) => i.folder === target.path && i.entry.toLowerCase() === entry)
-      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` }
+      const copyBlocked = refusal(first, agent, target)
+      if (copyBlocked) return { ...base, state: 'missing', copyBlocked }
       const alsoReads = agents.filter((a) => a.id !== agent.id && target.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
-      return { ...base, state: 'missing', copyTo: target.path, alsoReads, copyDrops: format?.drops ?? null }
+      return { ...base, state: 'missing', copyTo: target.path, alsoReads, copyDrops: kind === 'agent' ? (SUBAGENT_FILE[agent.id]?.drops ?? null) : null }
     })
 
     const row: Omit<ItemRow, 'slots'> = {
@@ -191,10 +201,24 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       owner: first.owner,
       readOnly,
       writeId: source?.id ?? null,
-      copyFrom: writable.length > 1 ? source.path : null,
+      copyFrom: source && members.filter((m) => m.writable).length > 1 ? source.path : null,
       members,
     }
-    return { ...row, slots: slots.map((slot) => ({ ...slot, toggle: toggleOf({ ...row, slots }, slot, copies) })) }
+    // Off and on again does not give a subagent's own file back: the copy is made of the file another agent still has.
+    const onAgain = ({ agent }: PlainSlot): string => {
+      const from = sourceOf(members.filter((m) => !m.readers.includes(agent.id)))
+      const target = folders.find((f) => f.ownedBy === agent.id && f.copyTarget)
+      const gone = members.find((m) => m.readers.includes(agent.id))?.path
+      if (!from || !target || refusal(items.get(from.id)!, agent, target, gone)) return 'only Undo brings it back'
+      return `turning it on again copies ${agents.find((a) => from.readers.includes(a.id))?.name ?? 'another agent'}'s version`
+    }
+    return {
+      ...row,
+      slots: slots.map((slot) => {
+        const toggle = toggleOf({ ...row, slots }, slot, copies)
+        return { ...slot, toggle: kind === 'agent' && toggle.does === 'remove' ? { ...toggle, why: onAgain(slot) } : toggle }
+      }),
+    }
   })
 }
 
@@ -214,6 +238,7 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   if (row.slots.filter(holds).length === 1) {
     return ask(row.slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it')
   }
+  if (plan.paths.length > 1) return ask(`${plan.paths.length} copies go`)
   return { does: 'remove' }
 }
 
@@ -287,7 +312,7 @@ export interface RemovalPlan {
   paths: string[] // every folder, file and link that goes
   lost: string[] // agents that no longer have the item
   stillHave: string[] // agents that keep it
-  also: string[] // names of the other rows that lose a copy, because it stands on one that goes
+  also: string[] // the other rows that lose a copy, because it stands on one that goes: by name, with the kind when it is another
   blocked: string | null // why the core would refuse
 }
 
@@ -296,6 +321,7 @@ export interface RemovalPlan {
 // agent that reads one of them has to be named. `removal-plan.test.ts` holds it to the core's answers.
 export function planRemoval(row: PlainRow, copies: Copies, agentIds: string[]): RemovalPlan {
   const agents = new Set(agentIds)
+  const named = (m: Member) => (m.kind === row.members[0].kind ? m.name : `the ${KIND_WORDS[m.kind].one} ${m.name}`)
   for (;;) {
     const chosen = row.members.filter((m) => m.readers.some((r) => agents.has(r)))
     const taken = new Set(chosen)
@@ -309,7 +335,7 @@ export function planRemoval(row: PlainRow, copies: Copies, agentIds: string[]): 
       paths: [...new Set(going.map((m) => m.path))],
       lost,
       stillHave: row.slots.filter((s) => holds(s) && !lost.includes(s.agent.id)).map((s) => s.agent.id),
-      also: [...new Set(going.filter((m) => m.key !== row.key).map((m) => m.name))],
+      also: [...new Set(going.filter((m) => m.key !== row.key).map(named))],
       blocked,
     })
     const kept = going.find((m) => !m.writable)
@@ -318,7 +344,7 @@ export function planRemoval(row: PlainRow, copies: Copies, agentIds: string[]): 
     const more = going.flatMap((m) => m.readers).filter((r) => !agents.has(r))
     if (more.length === 0) return plan(null)
     const other = more.find((r) => !row.members.some((m) => m.readers.includes(r)))
-    if (other) return plan(`another agent reads it as ${going.find((m) => m.readers.includes(other))!.name}`)
+    if (other) return plan(`another agent reads it as ${named(going.find((m) => m.readers.includes(other))!)}`)
     for (const r of more) agents.add(r)
   }
 }

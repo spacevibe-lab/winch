@@ -233,7 +233,7 @@ func (tx *Tx) undoOp(op Op) (putBack, error) {
 			return nil, err
 		}
 		if pathExists(from) {
-			return nil, fail(from+" already exists again, so it was left alone.", coreerr.StatusConflict)
+			return nil, existsAgain(from)
 		}
 		if !pathExists(to) {
 			return nil, fail("The saved copy of "+from+" is gone, so it was left alone.", coreerr.StatusConflict)
@@ -253,7 +253,7 @@ func (tx *Tx) undoOp(op Op) (putBack, error) {
 			return nil, err
 		}
 		if pathExists(path) {
-			return nil, fail(path+" already exists again, so it was left alone.", coreerr.StatusConflict)
+			return nil, existsAgain(path)
 		}
 		if err := fsx.Symlink(target, path); err != nil {
 			if statusOf(err) == coreerr.StatusConflict {
@@ -327,4 +327,9 @@ func (tx *Tx) undoFileEdit(op Op) (putBack, error) {
 		return nil, err
 	}
 	return func() error { return fsx.AtomicWrite(file, now, mode, fsx.AtomicWriteOptions{}) }, nil
+}
+
+// existsAgain refuses to put a file back where there is one: often a copy made since, whose own Undo clears the place.
+func existsAgain(path string) error {
+	return fail(path+" already exists again, so it was left alone. If a later change put it there, undo that one first.", coreerr.StatusConflict)
 }

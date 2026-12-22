@@ -155,7 +155,7 @@ describe('planRemoval says what loadout.removeFrom does', () => {
         if (plan.agents.length > holders.length) {
           await expect(conn.call('loadout.removeFrom', { id: row.writeId, clis: holders })).rejects.toMatchObject({ status: 409 })
         }
-        const call = conn.call('loadout.removeFrom', { id: row.writeId, clis: plan.agents, expect: { paths: plan.paths, stillHave: plan.stillHave } })
+        const call = conn.call('loadout.removeFrom', { id: row.writeId, clis: plan.agents, expect: { name: row.name, paths: plan.paths, stillHave: plan.stillHave } })
         if (plan.blocked) {
           await expect(call).rejects.toMatchObject({ code: -32000 })
           expect(plan.paths.every(present)).toBe(true)
@@ -184,7 +184,7 @@ it('the core refuses a removal that is no longer the one shown', async () => {
   const { paths, stillHave } = planRemoval(row, allCopies(loadout), ['claude'])
   expect(stillHave).toEqual(['codex'])
   rmSync(codex(), { recursive: true })
-  const call = conn.call('loadout.removeFrom', { id: row.writeId, clis: ['claude'], expect: { paths, stillHave } })
+  const call = conn.call('loadout.removeFrom', { id: row.writeId, clis: ['claude'], expect: { name: row.name, paths, stillHave } })
   await expect(call).rejects.toMatchObject({ status: 409 })
   expect(present(claude())).toBe(true)
 })
