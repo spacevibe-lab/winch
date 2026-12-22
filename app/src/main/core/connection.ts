@@ -10,6 +10,10 @@ const MAX_BACKOFF_MS = 5_000
 
 export const CANCELLED: CoreFailure = { code: -32800, message: 'Cancelled.' }
 
+// A request no live core ever took, or a read that got no answer twice. Unlike RESTARTED, this request changed nothing;
+// the message does not say so, because an earlier write may have.
+export const NO_ANSWER: CoreFailure = { code: -32000, status: 500, message: 'Winch could not start its core. Try again.' }
+
 export interface ConnectionOptions {
   binary: string
   env: NodeJS.ProcessEnv
@@ -31,7 +35,7 @@ export class CoreConnection extends EventEmitter {
   }
 
   async coreIdentity(): Promise<CoreIdentity> {
-    await this.liveSession()
+    await this.reach()
     return this.identity as CoreIdentity
   }
 
@@ -42,7 +46,7 @@ export class CoreConnection extends EventEmitter {
     let resent = false
     for (;;) {
       if (signal?.aborted) throw CANCELLED
-      const session = await this.liveSession()
+      const session = await this.reach()
       if (session.isDead) continue
       const id = this.nextId++
       const reply = session.request(id, method, params)
@@ -56,6 +60,7 @@ export class CoreConnection extends EventEmitter {
           resent = true
           continue
         }
+        if (failure === RESTARTED && isRead) throw NO_ANSWER
         throw failure
       }
     }
@@ -84,6 +89,14 @@ export class CoreConnection extends EventEmitter {
   private track(method: string, params?: Record<string, unknown>): void {
     if (method === 'activity.subscribe') this.activityParams = params ?? {}
     if (method === 'activity.unsubscribe') this.activityParams = null
+  }
+
+  private async reach(): Promise<CoreSession> {
+    try {
+      return await this.liveSession()
+    } catch (failure) {
+      throw failure === RESTARTED ? NO_ANSWER : failure
+    }
   }
 
   private async liveSession(): Promise<CoreSession> {

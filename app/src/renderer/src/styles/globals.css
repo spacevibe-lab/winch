@@ -48,6 +48,10 @@
   --raised: #1a1b1b; /* outline button hovered */
   --press: #1e1e1e; /* outline button pressed */
   --hover-line: rgb(255 255 255 / 20%); /* outline button border on hover or press */
+  --scrim: rgb(0 0 0 / 60%); /* over the page, under a dialog or an overlaid panel */
+  --tile: rgb(255 255 255 / 10%); /* an agent that has the item */
+  --tile-hover: rgb(255 255 255 / 16%);
+  --tile-line: rgb(255 255 255 / 38%); /* the dashed edge of an agent without it */
   --primary-hover: #2f60d9;
   --primary-press: #2954c0;
   --primary-text: #b4cbff; /* cobalt text on black */
@@ -91,6 +95,10 @@
   --color-raised: var(--raised);
   --color-press: var(--press);
   --color-hover-line: var(--hover-line);
+  --color-scrim: var(--scrim);
+  --color-tile: var(--tile);
+  --color-tile-hover: var(--tile-hover);
+  --color-tile-line: var(--tile-line);
   --color-primary-hover: var(--primary-hover);
   --color-primary-press: var(--primary-press);
   --color-primary-text: var(--primary-text);
@@ -134,6 +142,7 @@
   --text-lg--line-height: 22px;
   --text-xl: 20px;
   --text-xl--line-height: 28px;
+  --text-xl--letter-spacing: -0.01em;
   --text-2xl: 20px;
   --text-2xl--line-height: 28px;
 }

@@ -1,6 +1,7 @@
 // Electron main process: one core connection, the window, and the IPC that forwards the renderer's calls.
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { app, BrowserWindow, ipcMain, shell, session } from 'electron'
 import { CoreConnection } from './core/connection'
 import { isCoreMethod, CORE_NOTIFICATIONS, type CoreFailure } from '../shared/methods'
@@ -30,7 +31,7 @@ type Reply = { ok: true; result: unknown } | { ok: false; failure: CoreFailure }
 function toFailure(error: unknown): CoreFailure {
   const f = error as Partial<CoreFailure>
   if (typeof f?.code === 'number' && typeof f.message === 'string') return { code: f.code, status: f.status, message: f.message }
-  return { code: -32603, message: 'Winch could not reach its engine.' }
+  return { code: -32603, message: 'Winch could not reach its core.' }
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -50,7 +51,7 @@ ipcMain.handle('core:call', async (_event, method: unknown, params: unknown): Pr
 
 ipcMain.handle('core:identity', async (): Promise<Reply> => {
   try {
-    return { ok: true, result: await connection.coreIdentity() }
+    return { ok: true, result: { ...(await connection.coreIdentity()), home: homedir() } }
   } catch (error) {
     return { ok: false, failure: toFailure(error) }
   }

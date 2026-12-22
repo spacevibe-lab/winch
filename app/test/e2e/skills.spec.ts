@@ -1,0 +1,253 @@
+// The Skills page of the built app on a synthetic home: what it shows, and that every write reaches the disk and Undo
+// takes it back (EP-R3). WINCH_SHOT_DIR also writes a picture of each state.
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { launchApp } from '../launch'
+
+let home: FixtureHome
+let app: ElectronApplication
+let page: Page
+
+const row = (name: string) => page.locator(`[role="option"][data-name="${name}"]`)
+const panel = (name: string) => page.getByRole('complementary', { name })
+const toast = (text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text })
+const skillFile = (agent: 'claude' | 'codex', name: string) => join(home.dir, `.${agent}`, 'skills', name, 'SKILL.md')
+
+async function shot(name: string) {
+  const dir = process.env.WINCH_SHOT_DIR
+  if (!dir) return
+  mkdirSync(dir, { recursive: true })
+  await page.waitForTimeout(250) // let open and close animations finish
+  await page.screenshot({ path: join(dir, `${name}.png`) })
+}
+
+async function open() {
+  app = await launchApp(home.env)
+  page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 1024 })
+}
+
+test.beforeEach(() => {
+  home = makeFixtureHome()
+})
+
+test.afterEach(async () => {
+  await app.close()
+  home.remove()
+})
+
+test('lists, filters and sorts the skills of both agents', async () => {
+  await open()
+  await expect(page.locator('main h1')).toHaveText('4 of 10 global skills are in every pinned agent')
+  await expect(page.getByText(/^Usage from logs since .+ sessions scanned$/)).toBeVisible()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  await expect(row('review-change')).toContainText('Never ran')
+  await expect(row('skill-creator')).toContainText('Added recently')
+  await shot('list')
+
+  await page.getByRole('button', { name: /^Never ran/ }).click()
+  await expect(row('review-change')).toBeVisible()
+  await expect(row('tdd')).toHaveCount(0)
+  await page.getByRole('textbox', { name: 'Filter skills' }).fill('zzz')
+  await expect(page.getByText('No skill matches this filter.')).toBeVisible()
+  await shot('no-match')
+  await page.getByRole('button', { name: 'Clear Filters' }).click()
+
+  await page.getByRole('button', { name: /^Missing in/ }).click()
+  await shot('missing-menu')
+  await page.getByRole('menuitem', { name: /^Codex/ }).click()
+  await expect(row('tdd')).toBeVisible()
+  await expect(row('explain')).toHaveCount(0)
+  await page.getByRole('button', { name: 'All', exact: true }).click()
+
+  await page.getByRole('button', { name: 'Sort by Last used' }).click()
+  await expect(page.getByRole('option').last()).toContainText(/Never ran|Added recently/)
+})
+
+test('copies from a tile, and Undo takes the copy away', async () => {
+  await open()
+  await row('tdd').getByRole('button', { name: 'Copy tdd to Codex' }).hover()
+  await expect(page.getByText('Copy to Codex', { exact: true })).toBeVisible()
+  await shot('copy-hover')
+  await row('tdd').getByRole('button', { name: 'Copy tdd to Codex' }).click()
+  await expect(row('tdd').getByRole('img', { name: 'Codex: has it' })).toBeVisible()
+  expect(readFileSync(skillFile('codex', 'tdd'))).toEqual(readFileSync(skillFile('claude', 'tdd')))
+  await shot('copied')
+
+  await toast('Copied skill tdd').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('tdd').getByRole('button', { name: 'Copy tdd to Codex' })).toBeVisible()
+  expect(existsSync(skillFile('codex', 'tdd'))).toBe(false)
+})
+
+test('copies from the panel with the keyboard', async () => {
+  await open()
+  await expect(row('tdd')).toBeVisible()
+  await page.getByRole('listbox', { name: 'Skills' }).focus()
+  await page.keyboard.press('Home')
+  await expect(page.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
+  await shot('keyboard')
+  await row('tdd').click()
+  await shot('panel')
+  await panel('tdd').getByRole('button', { name: 'Copy to Codex' }).press('Enter')
+  await expect(toast('Copied skill tdd')).toBeVisible()
+  expect(existsSync(skillFile('codex', 'tdd'))).toBe(true)
+  await shot('panel-toast')
+  await toast('Copied skill tdd').getByRole('button', { name: 'Undo' }).click()
+  await expect(toast('Undone: Copied skill tdd')).toBeVisible()
+  await expect(toast('Undo').filter({ has: page.getByRole('button') })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(panel('tdd')).toHaveCount(0)
+})
+
+test('removes from the picked agents, and Undo puts the files back', async () => {
+  await open()
+  const before = [readFileSync(skillFile('claude', 'explain')), readFileSync(skillFile('codex', 'explain'))]
+  await row('explain').click()
+  await panel('explain').getByRole('button', { name: 'Remove…' }).click()
+  const dialog = page.getByRole('alertdialog')
+  const confirm = dialog.getByRole('button', { name: 'Remove' })
+  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0)
+  await expect(confirm).toBeDisabled()
+  await dialog.getByRole('checkbox', { name: 'Claude Code' }).click()
+  await dialog.getByRole('checkbox', { name: 'Codex' }).click()
+  await expect(dialog).toContainText('Claude Code and Codex will no longer have it.')
+  await expect(dialog.getByRole('list', { name: 'Removes' }).getByRole('listitem')).toHaveText(['~/.claude/skills/explain', '~/.codex/skills/explain'])
+  await shot('remove-dialog')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  expect(existsSync(skillFile('claude', 'explain'))).toBe(true)
+
+  await panel('explain').getByRole('button', { name: 'Remove…' }).click()
+  await dialog.getByRole('checkbox', { name: 'Codex' }).click()
+  await expect(dialog).toContainText('Codex will no longer have it.')
+  await confirm.click()
+  await expect(row('explain').getByRole('button', { name: 'Copy explain to Codex' })).toBeVisible()
+  expect(existsSync(skillFile('codex', 'explain'))).toBe(false)
+  expect(existsSync(skillFile('claude', 'explain'))).toBe(true)
+
+  await toast('Removed skill explain').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('explain').getByRole('img', { name: 'Codex: has it' })).toBeVisible()
+  expect([readFileSync(skillFile('claude', 'explain')), readFileSync(skillFile('codex', 'explain'))]).toEqual(before)
+})
+
+test('removes a file two agents share from both or none', async () => {
+  rmSync(join(home.dir, '.codex', 'skills', 'explain'), { recursive: true })
+  symlinkSync(join(home.dir, '.claude', 'skills', 'explain'), join(home.dir, '.codex', 'skills', 'explain'))
+  await open()
+  await row('explain').click()
+  await panel('explain').getByRole('button', { name: 'Remove…' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('checkbox', { name: /^Claude Code/ }).click()
+  await expect(dialog.getByRole('checkbox', { name: /^Codex/ })).toBeChecked()
+  await shot('remove-shared')
+  await dialog.getByRole('checkbox', { name: /^Claude Code/ }).click()
+  await expect(dialog.getByRole('list', { name: 'Removes' }).getByRole('listitem')).toHaveText(['~/.codex/skills/explain'])
+  await dialog.getByRole('checkbox', { name: /^Claude Code/ }).click()
+  await dialog.getByRole('button', { name: 'Remove' }).click()
+  await expect(row('explain')).toHaveCount(0)
+  await toast('Removed skill explain').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('explain')).toBeVisible()
+  expect(existsSync(skillFile('codex', 'explain'))).toBe(true)
+})
+
+test('never carries an open Remove dialog over to another skill', async () => {
+  await open()
+  await row('tdd').click()
+  await panel('tdd').getByRole('button', { name: 'Remove…' }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  const away = join(home.dir, 'tdd-away')
+  renameSync(join(home.dir, '.claude', 'skills', 'tdd'), away)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(row('tdd')).toHaveCount(0)
+  await row('explain').click()
+  await expect(panel('explain')).toBeVisible()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+})
+
+test('offers Undo again when it fails', async () => {
+  await open()
+  await row('tdd').click()
+  await panel('tdd').getByRole('button', { name: 'Remove…' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click()
+  await expect(toast('Removed skill tdd')).toBeVisible()
+  const folder = join(home.dir, '.claude', 'skills', 'tdd')
+  mkdirSync(folder) // something else took the path
+  await toast('Removed skill tdd').getByRole('button', { name: 'Undo' }).click()
+  await expect(toast('Not undone: Removed skill tdd')).toBeVisible()
+  rmSync(folder, { recursive: true })
+  await toast('Not undone: Removed skill tdd').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('tdd')).toBeVisible()
+  expect(existsSync(skillFile('claude', 'tdd'))).toBe(true)
+})
+
+test('keeps a choice when an agent drops out under the open Remove dialog', async () => {
+  await open()
+  await row('explain').click()
+  await panel('explain').getByRole('button', { name: 'Remove…' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await dialog.getByRole('checkbox', { name: 'Codex' }).click()
+  rmSync(join(home.dir, '.codex', 'skills', 'explain'), { recursive: true })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(dialog.getByRole('checkbox')).toHaveCount(1)
+  await expect(dialog.getByRole('button', { name: 'Remove' })).toBeDisabled()
+  await dialog.getByRole('checkbox', { name: 'Claude Code' }).click()
+  await expect(dialog.getByRole('button', { name: 'Remove' })).toBeEnabled()
+})
+
+test('a double click opens one skill, in a wide and in a narrow window', async () => {
+  await open()
+  for (const width of [1280, 1000]) {
+    await page.setViewportSize({ width, height: 1024 })
+    await row('tdd').dblclick()
+    await expect(panel('tdd')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(panel('tdd')).toHaveCount(0)
+  }
+})
+
+test('says which other name keeps a skill from being removed', async () => {
+  const foo = join(home.dir, '.claude', 'skills', 'foo')
+  mkdirSync(foo)
+  writeFileSync(join(foo, 'SKILL.md'), 'No name here\n')
+  symlinkSync(foo, join(home.dir, '.codex', 'skills', 'bar'))
+  await open()
+  await row('foo').click()
+  await expect(panel('foo')).toContainText('Cannot be removed: another agent reads it as bar')
+})
+
+test('offers no write on plugin and project skills', async () => {
+  await open()
+  for (const [name, why] of [['neon-postgres', 'it belongs to a plugin'], ['bench-checklist', 'it belongs to a project']]) {
+    await row(name).click()
+    await expect(panel(name)).toContainText(why)
+    await expect(panel(name).getByRole('button', { name: /Copy|Remove/ })).toHaveCount(0)
+    await expect(row(name).getByRole('button')).toHaveCount(0)
+    await shot(name)
+  }
+})
+
+test('says a folder could not be read instead of calling its skills missing', async () => {
+  const locked = join(home.dir, '.codex', 'skills')
+  chmodSync(locked, 0o000)
+  try {
+    await open()
+    await expect(row('tdd').getByRole('img', { name: 'Codex: not known, some of its files could not be read' })).toBeVisible()
+    await expect(page.locator('main h1')).toHaveText('11 skills found')
+    await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.codex/skills')
+    await expect(row('tdd').getByRole('button')).toHaveCount(0)
+    await shot('unreadable')
+  } finally {
+    chmodSync(locked, 0o755)
+  }
+})
+
+test('lays the panel over the list in the smallest window', async () => {
+  await open()
+  await page.setViewportSize({ width: 960, height: 600 })
+  await row('tdd').click()
+  const box = await panel('tdd').boundingBox()
+  expect(box!.x + box!.width).toBe(960)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(960)
+  await shot('small')
+})
