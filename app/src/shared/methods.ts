@@ -75,9 +75,14 @@ export interface CoreIdentity {
   methods: string[]
 }
 
+// `home` is the main process's own: the renderer needs it to write paths as `~/…`, and the core does not report it.
+export interface AppIdentity extends CoreIdentity {
+  home: string
+}
+
 // What the preload bridge exposes on `window.winch`.
 export interface WinchBridge {
   call<T = unknown>(method: CoreMethod, params?: Record<string, unknown>): Promise<T>
-  identity(): Promise<CoreIdentity>
+  identity(): Promise<AppIdentity>
   on(name: CoreNotification, listener: (params: unknown) => void): () => void
 }

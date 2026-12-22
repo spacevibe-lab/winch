@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CoreFailure, CoreIdentity } from '@shared/methods'
+import type { AppIdentity, CoreFailure } from '@shared/methods'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -9,7 +9,7 @@ import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { AppSidebar } from './Sidebar'
 
-type CoreState = { kind: 'starting' } | { kind: 'ready'; identity: CoreIdentity } | { kind: 'failed'; message: string }
+type CoreState = { kind: 'starting' } | { kind: 'ready'; identity: AppIdentity } | { kind: 'failed'; message: string }
 
 export function App() {
   const [page, setPage] = useState<PageKey>('skills')
@@ -51,15 +51,15 @@ export function App() {
         <AppSidebar active={page} onSelect={setPage} scan={loadout} now={now} />
         <main className="flex min-w-0 flex-1 flex-col" data-page={page} data-core={core.kind}>
           {page === 'skills' ? (
-            <SkillsPage loadout={loadout} now={now} />
+            <SkillsPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : (
             <>
               <PageHeader page={page} />
               <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-8">
-                <h1 className="text-xl font-medium tracking-[-0.01em]">{current.label} is not built yet</h1>
+                <h1 className="text-xl font-medium">{current.label} is not built yet</h1>
                 <p className="mt-1 text-muted-foreground">
-                  {core.kind === 'starting' && 'Starting the engine…'}
-                  {core.kind === 'ready' && `Engine ${core.identity.core.version} is running.`}
+                  {core.kind === 'starting' && 'Starting the core…'}
+                  {core.kind === 'ready' && `Core ${core.identity.core.version} is running.`}
                   {core.kind === 'failed' && core.message}
                 </p>
               </div>

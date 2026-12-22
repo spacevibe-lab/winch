@@ -5,7 +5,6 @@ import {
   countFilters,
   filterRows,
   lastUsed,
-  losers,
   shortPath,
   sortRows,
 } from '../../src/renderer/src/equipment/item-rows'
@@ -43,6 +42,8 @@ function item(name: string, cli: string, cells: Record<string, ItemCell>, more: 
     cli,
     kind: 'skill',
     name,
+    entry: name,
+    path: `${dir}/${name}`,
     description: `About ${name}`,
     owner: 'user',
     removable: true,
@@ -73,13 +74,13 @@ describe('buildItemRows', () => {
     const [row, ...rest] = rowsOf(loadout([item('explain', 'claude', cells), item('explain', 'codex', cells)]))
     expect(rest).toEqual([])
     expect(row.slots.map((s) => s.state)).toEqual(['has', 'has'])
-    expect(row.slots.map((s) => s.folder)).toEqual(['/h/.claude/skills', '/h/.codex/skills'])
+    expect(row.slots.map((s) => s.folders)).toEqual([['/h/.claude/skills'], ['/h/.codex/skills']])
   })
 
   it('offers a copy where a global skill is missing', () => {
     const [row] = rowsOf(loadout([item('tdd', 'claude', { claude: ran(1, '2026-12-21'), codex: missing })]))
     expect(row.slots[1]).toMatchObject({ state: 'missing', copyTo: '/h/.codex/skills' })
-    expect(row.copyId).toBe('claude:skill:local:tdd')
+    expect(row.writeId).toBe('claude:skill:local:tdd')
   })
 
   it('keeps a plugin skill read-only: missing elsewhere, but no copy and no remove', () => {
@@ -89,9 +90,8 @@ describe('buildItemRows', () => {
       folder: '/h/.claude/plugins/neon/skills',
     })
     const [row] = rowsOf(loadout([neon]))
-    expect(row).toMatchObject({ readOnly: 'plugin', copyId: null })
+    expect(row).toMatchObject({ readOnly: 'plugin', writeId: null })
     expect(row.slots[1]).toMatchObject({ state: 'missing', copyTo: null })
-    expect(row.slots[0].removable).toBe(false)
   })
 
   it('leaves a project skill blank for an agent whose project folder is not read (SA2)', () => {
@@ -102,7 +102,7 @@ describe('buildItemRows', () => {
       folder: '/h/work/acme/.claude/skills',
     })
     const [row] = rowsOf(loadout([bench]))
-    expect(row).toMatchObject({ readOnly: 'project', copyId: null, project: '/h/work/acme' })
+    expect(row).toMatchObject({ readOnly: 'project', writeId: null, project: '/h/work/acme' })
     expect(row.slots[1].state).toBe('notRead')
   })
 
@@ -110,14 +110,14 @@ describe('buildItemRows', () => {
     const shared = item('shared', 'codex', { claude: missing, codex: ran(0, null) }, { removable: false, folder: '/h/.agents/skills' })
     const [row] = rowsOf(loadout([], [shared]))
     expect(row.readOnly).toBeNull()
-    expect(row.slots[1]).toMatchObject({ state: 'has', removable: true })
+    expect(row.slots[1]).toMatchObject({ state: 'has', folders: ['/h/.agents/skills'] })
     expect(row.slots[0].copyTo).toBe('/h/.claude/skills')
   })
 
   it('marks an agent that reads the skill only through another agent\'s folder', () => {
     const folders = [folder('/h/.claude/skills', 'claude', true, ['claude', 'codex']), folder('/h/.codex/skills', 'codex')]
     const [row] = rowsOf(loadout([item('x', 'claude', { claude: ran(1, '2026-12-21'), codex: ran(0, null) })], [], folders))
-    expect(row.slots[1]).toMatchObject({ state: 'via', folder: '/h/.claude/skills' })
+    expect(row.slots[1]).toMatchObject({ state: 'via', folders: ['/h/.claude/skills'] })
   })
 
   it('says unknown, not missing, for a folder that could not be read', () => {
@@ -127,6 +127,10 @@ describe('buildItemRows', () => {
 })
 
 describe('agentsOnMac', () => {
+  it('keeps an agent whose folders could not be read', () => {
+    const l = loadout([item('x', 'claude', { claude: ran(1, '2026-12-21'), codex: { state: 'unknown' } })], [], [FOLDERS[0]])
+    expect(agentsOnMac(l, AGENTS, 'skill').map((a) => a.id)).toEqual(['claude', 'codex'])
+  })
   it('leaves out an agent with no folder on this Mac', () => {
     expect(agentsOnMac(loadout([], [], [FOLDERS[0]]), AGENTS, 'skill').map((a) => a.id)).toEqual(['claude'])
   })
@@ -163,7 +167,7 @@ describe('filters', () => {
   const rows = rowsOf(l)
   it('counts each chip', () => {
     expect(countFilters(rows, NOW)).toEqual({
-      all: 3, inEvery: 1, notInEvery: 2, neverRan: 1, ran: 1, addedRecently: 1, missingIn: { claude: 1, codex: 1 },
+      all: 3, comparable: 3, inEvery: 1, notInEvery: 2, neverRan: 1, ran: 1, addedRecently: 1, missingIn: { claude: 1, codex: 1 },
     })
   })
   it('filters by chip and by text together', () => {
@@ -178,20 +182,44 @@ describe('filters', () => {
   })
 })
 
-describe('losers', () => {
-  it('names the agents that no longer have the skill', () => {
-    const cells = { claude: ran(3, '2026-12-21'), codex: ran(1, '2026-12-20') }
-    const [row] = rowsOf(loadout([item('explain', 'claude', cells), item('explain', 'codex', cells)]))
-    expect(losers(row, ['claude'])).toEqual(['claude'])
-    expect(losers(row, ['claude', 'codex'])).toEqual(['claude', 'codex'])
+describe('two copies under one name', () => {
+  const cells = { claude: ran(1, '2026-12-21'), codex: missing }
+  const draft = item('foo', 'claude', cells, { id: 'draft', entry: 'a-foo-old', path: '/h/.claude/skills/a-foo-old', realPath: '/h/.claude/skills/a-foo-old', description: 'Old' })
+  it('copies the one whose folder has the name, and shows both paths', () => {
+    const [row] = rowsOf(loadout([draft, item('foo', 'claude', cells)]))
+    expect(row).toMatchObject({ writeId: 'claude:skill:local:foo', description: 'About foo', copyFrom: '/h/.claude/skills/foo' })
+    expect(row.slots[0].folders).toEqual(['/h/.claude/skills/a-foo-old', '/h/.claude/skills/foo'])
+  })
+})
+
+describe('copies the core would refuse', () => {
+  const cells = { claude: ran(1, '2026-12-21'), codex: missing }
+  it('says so for a folder name Winch cannot write', () => {
+    const [row] = rowsOf(loadout([item('pdf', 'claude', cells, { entry: 'PDF_Tools' })]))
+    expect(row.slots[1].copyTo).toBeNull()
+    expect(row.slots[1].copyBlocked).toContain('lowercase')
+  })
+  it('says so when the folder is taken by another skill', () => {
+    const other = item('other', 'codex', { claude: missing, codex: ran(1, '2026-12-21') }, { entry: 'foo' })
+    const row = rowsOf(loadout([item('foo', 'claude', cells), other])).find((r) => r.name === 'foo')!
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: a folder named foo already holds other' })
+  })
+})
+
+describe('project skills', () => {
+  it('stay out of the headline count', () => {
+    const both = { claude: ran(1, '2026-12-21'), codex: ran(1, '2026-12-21') }
+    const bench = item('bench', 'claude', { claude: ran(0, null), codex: missing }, { scope: 'project', project: '/h/work/acme', removable: false, folder: '/h/work/acme/.claude/skills' })
+    const counts = countFilters(rowsOf(loadout([item('x', 'claude', both), item('x', 'codex', both), bench])), NOW)
+    expect(counts).toMatchObject({ all: 2, comparable: 1, inEvery: 1, notInEvery: 0 })
   })
 })
 
 describe('shortPath', () => {
   it('shortens only the home folder', () => {
-    const roots = { claude: '/h/.claude', codex: '/h/.codex' }
-    expect(shortPath('/h/.claude/skills', roots)).toBe('~/.claude/skills')
-    expect(shortPath('/hx/.claude', roots)).toBe('/hx/.claude')
-    expect(shortPath('/h/x', { claude: '/etc/claude' })).toBe('/h/x')
+    expect(shortPath('/h/.claude/skills', '/h')).toBe('~/.claude/skills')
+    expect(shortPath('/h/work/.claude/skills', '/h')).toBe('~/work/.claude/skills')
+    expect(shortPath('/hx/.claude', '/h')).toBe('/hx/.claude')
+    expect(shortPath('/h/x', null)).toBe('/h/x')
   })
 })

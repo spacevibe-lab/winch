@@ -1,22 +1,35 @@
 // Turns `loadout.rows` into the rows of an equipment page. Pure: who has an item, who reads it through another agent's
 // folder, where a copy goes and who loses it on a removal follow the readers map (docs/internals/inventory.md).
-import type { InventoryItem, ItemCell, ItemKind, LoadoutRows, RegistryAgent } from '../../../shared/wire'
+import type { ItemCell, ItemKind, LoadoutRows, RegistryAgent } from '../../../shared/wire'
 
 export type SlotState =
   | 'has'
   | 'via' // reads it only through another agent's folder
   | 'missing'
-  | 'unknown' // the agent's folder could not be read
+  | 'unknown' // some of the agent's files could not be read, so it may have the item
   | 'notRead' // a project item: Winch does not read this agent's project folders
 
 export interface Slot {
   agent: RegistryAgent
   state: SlotState
   cell: ItemCell
-  folder: string | null // where the agent reads it
+  folders: string[] // where the agent reads it; the item's own path when it reads more than one copy
   copyTo: string | null // the folder a copy would go into; null when no copy can be made
+  copyBlocked: string | null // why a missing item cannot be copied, when the reason is not `readOnly`
   alsoReads: string[] // names of other agents without the item that read that folder too
-  removable: boolean
+}
+
+// One copy on disk (or one link to it), with the agents that read it.
+export interface Member {
+  id: string
+  key: string
+  name: string
+  path: string
+  realPath: string
+  link: boolean
+  writable: boolean
+  scope: 'global' | 'project'
+  readers: string[]
 }
 
 export interface ItemRow {
@@ -26,8 +39,9 @@ export interface ItemRow {
   project: string | null
   owner: string
   readOnly: 'plugin' | 'project' | null
-  copyId: string | null
-  members: { id: string; readers: string[] }[]
+  writeId: string | null // the member a write names; Copy takes this one
+  copyFrom: string | null // its path, when the row holds more than one copy
+  members: Member[]
   slots: Slot[]
 }
 
@@ -46,53 +60,81 @@ export interface LastUsed {
   label: string
 }
 
-// An agent is on this Mac when the core lists a folder of its own; the registry alone names every agent Winch knows.
+// The core's rule for a name it can write (`validName`, core/internal/mutate/items.go).
+const WRITABLE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+// An agent is on this Mac when the core lists a folder of its own, or says it could not read the agent's folders; the
+// registry alone names every agent Winch knows.
 export function agentsOnMac(loadout: LoadoutRows, registry: RegistryAgent[], kind: ItemKind): RegistryAgent[] {
-  return registry.filter((a) => a.supports[kind] && loadout.folders.some((f) => f.kind === kind && f.ownedBy === a.id && f.copyTarget))
+  return registry.filter(
+    (a) =>
+      a.supports[kind] &&
+      (loadout.folders.some((f) => f.kind === kind && f.ownedBy === a.id && f.copyTarget) ||
+        loadout.items.some((i) => i.kind === kind && i.cliCells[a.id]?.state === 'unknown')),
+  )
 }
 
-export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], kind: ItemKind): ItemRow[] {
-  const agents = agentsOnMac(loadout, registry, kind)
+// Every copy of this kind, in every row: a removal can reach a copy listed under another name.
+export function allMembers(loadout: LoadoutRows, kind: ItemKind): Member[] {
   const folders = loadout.folders.filter((f) => f.kind === kind)
   const shared = new Set(loadout.extraItems.map((i) => i.id))
-  const readersOf = (item: InventoryItem): string[] => {
-    const real = folders.find((f) => f.path === item.folder)?.realPath
-    const same = folders.filter((f) => f.path === item.folder || f.realPath === real)
-    return [...new Set(same.flatMap((f) => f.readBy))]
-  }
-  // `~/.agents/skills` items say removable: false for older callers, yet removeFrom takes them (core-protocol.md).
-  const writable = (item: InventoryItem) => item.removable || shared.has(item.id)
+  return [...loadout.items, ...loadout.extraItems]
+    .filter((item) => item.kind === kind)
+    .map((item) => {
+      const real = folders.find((f) => f.path === item.folder)?.realPath
+      const same = folders.filter((f) => f.path === item.folder || f.realPath === real)
+      return {
+        id: item.id,
+        key: item.key,
+        name: item.name,
+        path: item.path,
+        realPath: item.realPath,
+        link: item.owner === 'link',
+        // `~/.agents/skills` items say removable: false for older callers, yet removeFrom takes them (core-protocol.md).
+        writable: item.removable || shared.has(item.id),
+        scope: item.scope,
+        readers: [...new Set(same.flatMap((f) => f.readBy))],
+      }
+    })
+}
 
-  const byKey = new Map<string, InventoryItem[]>()
-  for (const item of [...loadout.items, ...loadout.extraItems]) {
-    if (item.kind === kind) byKey.set(item.key, [...(byKey.get(item.key) ?? []), item])
-  }
+// The core's cells say `scanning` until a scan has finished, also after one failed, so the caller says which it is.
+export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], kind: ItemKind, scanFailed = false): ItemRow[] {
+  const agents = agentsOnMac(loadout, registry, kind)
+  const folders = loadout.folders.filter((f) => f.kind === kind)
+  const items = new Map([...loadout.items, ...loadout.extraItems].map((i) => [i.id, i]))
+  const byKey = Map.groupBy(allMembers(loadout, kind), (m) => m.key)
 
-  return [...byKey].map(([key, items]) => {
-    const members = items.map((item) => ({ item, readers: readersOf(item) }))
-    const first = items.find(writable) ?? items[0]
-    const readOnly = items.some(writable) ? null : first.scope === 'project' ? 'project' : 'plugin'
+  return [...byKey].map(([key, members]) => {
+    // Two copies can share a name; the one whose folder has that name too is the likelier original.
+    const writable = members.filter((m) => m.writable)
+    const source = writable.find((m) => items.get(m.id)!.entry === m.name) ?? writable[0]
+    const first = items.get((source ?? members[0]).id)!
+    const readOnly = source ? null : first.scope === 'project' ? 'project' : 'plugin'
+    const copyName = kind === 'skill' ? first.entry : first.name
     const lacks = (id: string) => !members.some((m) => m.readers.includes(id))
 
     const slots = agents.map((agent): Slot => {
-      const cell = first.cliCells[agent.id] ?? { state: 'missing' }
+      const reported = first.cliCells[agent.id] ?? { state: 'missing' }
+      const cell: ItemCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
       const read = members.filter((m) => m.readers.includes(agent.id))
-      const base = { agent, cell, folder: null, copyTo: null, alsoReads: [], removable: false }
+      const base = { agent, cell, folders: [], copyTo: null, copyBlocked: null, alsoReads: [] }
       if (read.length > 0) {
-        const ownerOf = (m: (typeof read)[number]) => folders.find((f) => f.path === m.item.folder)?.ownedBy
-        const own = read.find((m) => ownerOf(m) === agent.id)
-        return {
-          ...base,
-          state: own ? 'has' : 'via',
-          folder: (own ?? read[0]).item.folder,
-          removable: read.every((m) => writable(m.item)),
-        }
+        const folderOf = (m: Member) => items.get(m.id)!.folder
+        const own = read.some((m) => folders.find((f) => f.path === folderOf(m))?.ownedBy === agent.id)
+        return { ...base, state: own ? 'has' : 'via', folders: read.length === 1 ? [folderOf(read[0])] : read.map((m) => m.path) }
       }
       if (cell.state === 'unknown') return { ...base, state: 'unknown' }
       if (first.scope === 'project') return { ...base, state: 'notRead' }
-      const target = readOnly ? undefined : folders.find((f) => f.ownedBy === agent.id && f.copyTarget)
-      const alsoReads = agents.filter((a) => a.id !== agent.id && target?.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
-      return { ...base, state: 'missing', copyTo: target?.path ?? null, alsoReads }
+      const target = folders.find((f) => f.ownedBy === agent.id && f.copyTarget)
+      if (readOnly || !target) return { ...base, state: 'missing' }
+      if (!WRITABLE_NAME.test(copyName)) {
+        return { ...base, state: 'missing', copyBlocked: 'cannot be copied: its name may hold only lowercase letters, numbers and dashes' }
+      }
+      const taken = [...items.values()].find((i) => i.folder === target.path && (kind === 'skill' ? i.entry : i.name) === copyName)
+      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a folder named ${copyName} already holds ${taken.name}` }
+      const alsoReads = agents.filter((a) => a.id !== agent.id && target.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
+      return { ...base, state: 'missing', copyTo: target.path, alsoReads }
     })
 
     return {
@@ -102,8 +144,9 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       project: first.project,
       owner: first.owner,
       readOnly,
-      copyId: readOnly ? null : first.id,
-      members: members.map((m) => ({ id: m.item.id, readers: m.readers })),
+      writeId: source?.id ?? null,
+      copyFrom: writable.length > 1 ? source.path : null,
+      members,
       slots,
     }
   })
@@ -146,7 +189,9 @@ export function countFilters(rows: ItemRow[], now: Date) {
   const count = (filter: Filter) => rows.filter((r) => matches(r, filter, now)).length
   return {
     all: rows.length,
-    inEvery: rows.filter((r) => r.slots.every(holds)).length,
+    // A project's item belongs to that project's agent alone, so it says nothing about how alike the agents are.
+    comparable: rows.filter((r) => !r.project).length,
+    inEvery: rows.filter((r) => !r.project && r.slots.every(holds)).length,
     notInEvery: count({ kind: 'notInEvery' }),
     neverRan: count({ kind: 'neverRan' }),
     ran: count({ kind: 'ran' }),
@@ -170,17 +215,40 @@ export function sortRows(rows: ItemRow[], sort: Sort, now: Date): ItemRow[] {
   return rows.toSorted((a, b) => sign * day.get(a.key)!.localeCompare(day.get(b.key)!) || byName(a, b))
 }
 
-// Who no longer has the item once every file the named agents read is gone.
-export function losers(row: ItemRow, agentIds: string[]): string[] {
-  const stays = row.members.filter((m) => !m.readers.some((r) => agentIds.includes(r)))
-  return row.slots.filter((s) => holds(s) && !stays.some((m) => m.readers.includes(s.agent.id))).map((s) => s.agent.id)
+export interface RemovalPlan {
+  agents: string[] // the agents asked for, and every agent that reads one of the same files
+  paths: string[] // every folder, file and link that goes
+  lost: string[] // agents that no longer have the item
+  blocked: string | null // why the core would refuse
 }
 
-// The core reports no home folder; an agent's default root (`<home>/.claude`) gives it.
-export function shortPath(path: string, roots: Record<string, string>): string {
-  for (const [id, root] of Object.entries(roots)) {
-    const home = root.endsWith(`/.${id}`) ? root.slice(0, -id.length - 2) : ''
-    if (home && path.startsWith(`${home}/`)) return `~${path.slice(home.length)}`
+// What `loadout.removeFrom` does for these agents, worked out as the core does (member-removal.go): removing a link
+// takes only the link; removing anything else takes the file, so every copy in any row with the same real path goes
+// too, and every agent that reads one of them has to be named. `removal-plan.test.ts` holds it to the core's answers.
+export function planRemoval(row: ItemRow, everyMember: Member[], agentIds: string[]): RemovalPlan {
+  const agents = new Set(agentIds)
+  for (;;) {
+    const chosen = row.members.filter((m) => m.readers.some((r) => agents.has(r)))
+    const reals = new Set(chosen.filter((m) => !m.link).map((m) => m.realPath))
+    const going = everyMember.filter((m) => reals.has(m.realPath) || chosen.some((c) => c.id === m.id))
+    const plan = (blocked: string | null): RemovalPlan => ({
+      agents: [...agents],
+      paths: [...new Set(going.map((m) => m.path))],
+      lost: row.slots
+        .filter((s) => holds(s) && row.members.every((m) => !m.readers.includes(s.agent.id) || going.some((g) => g.id === m.id)))
+        .map((s) => s.agent.id),
+      blocked,
+    })
+    const kept = going.find((m) => !m.writable)
+    if (kept) return plan(kept.scope === 'project' ? 'a project uses it too' : 'a plugin provides it')
+    const more = going.flatMap((m) => m.readers).filter((r) => !agents.has(r))
+    if (more.length === 0) return plan(null)
+    const other = more.find((r) => !row.members.some((m) => m.readers.includes(r)))
+    if (other) return plan(`another agent reads it as ${going.find((m) => m.readers.includes(other))!.name}`)
+    for (const r of more) agents.add(r)
   }
-  return path
+}
+
+export function shortPath(path: string, home: string | null): string {
+  return home && path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path
 }

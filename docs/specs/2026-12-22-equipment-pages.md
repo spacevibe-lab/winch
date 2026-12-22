@@ -45,7 +45,10 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 | Skills: a project skill leaves an agent's slot blank, and is not counted as missing, where Winch does not read that agent's project folders; plugin and project skills carry a lock and offer no Copy or Remove. The Skills mock drew them as missing with a Copy, which the core refuses. | SA2, `loadout.copyTo` |
 | Skills: "Pinned agents" is not drawn as a control yet: the core reads two agents and nothing can be pinned. Every agent on the Mac shows. | EP-R1 |
 | Skills: the broken-link tile is not drawn, because the core does not report one. | EP-R1 |
-| Skills: Remove opens a dialog that asks which agents lose the skill, all ticked. | the mock's "Remove…" |
+| Skills: Remove opens a dialog that asks which agents lose the skill, with nothing ticked when there is more than one, and lists every path that goes. Agents that read one shared file are ticked together. | RD-R11, MC10 |
+| Skills: the headline counts global skills only, because a project's skill cannot be in every agent. | agent's choice |
+| Skills: Undo is offered for 10 seconds, and offered again when it fails. | agent's choice |
+| Skills: a copy the core would refuse (a folder name it cannot write, or one already taken) is not offered, and the panel says why. | `loadout.copyTo` |
 | Skills: both sortable headers sort on click; a folder that could not be read shows "?" on its tile and a line above the list. | agent's choice |
 | Inbox is built after the pages it summarizes. | agent's choice, 2026-12-15 |
 | MCP servers comes last of the five, because the core reads no MCP server yet. | agent's choice |
@@ -76,4 +79,4 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 ## Status
 
 - 2026-12-22: spec written with the frame (MXR-216), branch `feat/stitch-frame`. Merged as PR #21.
-- 2026-12-22: Skills (MXR-217), branch `feat/skills-page`: list, filters, sorting, copy, remove and Undo on the core's data; end-to-end tests check the files on disk. Open: the owner's eye. Next: Subagents (MXR-218).
+- 2026-12-22: Skills (MXR-217), branch `feat/skills-page`: list, filters, sorting, copy, remove and Undo on the core's data; end-to-end tests check the files on disk, and `removal-plan.test.ts` holds the Remove dialog to the core's answers on 11 shared, linked and doubled layouts. `build-review` ran and its confirmed findings are fixed, except one: when one of an agent's two skills folders cannot be read, the dialog can say the agent loses a skill whose copy there stays. Open: the owner's eye. Next: Subagents (MXR-218).

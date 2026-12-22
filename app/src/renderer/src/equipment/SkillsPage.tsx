@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, Lock, Search } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { AgentTile } from './AgentTile'
 import { DetailPanel } from './DetailPanel'
 import { ItemList } from './ItemList'
 import { RemoveDialog } from './RemoveDialog'
-import { buildItemRows, countFilters, filterRows, shortPath, sortRows, type Filter, type ItemRow, type SlotState, type Sort } from './item-rows'
+import { allMembers, buildItemRows, countFilters, filterRows, holds, planRemoval, shortPath, sortRows, type Filter, type ItemRow, type SlotState, type Sort } from './item-rows'
 
 const skills = (n: number) => `${n} ${n === 1 ? 'skill' : 'skills'}`
 const dayText = (day: string) => new Date(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -18,7 +18,7 @@ const dayText = (day: string) => new Date(day).toLocaleDateString('en-US', { mon
 function Note({ title, text, action }: { title: string; text?: string; action?: { label: string; run: () => void } }) {
   return (
     <div className="flex flex-col items-start gap-1">
-      <h1 className="text-xl font-medium tracking-[-0.01em]">{title}</h1>
+      <h1 className="text-xl font-medium">{title}</h1>
       {text && <p className="text-muted-foreground">{text}</p>}
       {action && (
         <Button variant="outline" className="mt-3" onClick={action.run}>
@@ -35,7 +35,7 @@ function Legend({ rows }: { rows: ItemRow[] }) {
     ['has', 'has it'],
     ['via', "reads another agent's folder"],
     ['missing', 'missing'],
-    ['unknown', 'folder could not be read'],
+    ['unknown', 'not known, files could not be read'],
   ]
   return (
     <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
@@ -62,28 +62,36 @@ function Legend({ rows }: { rows: ItemRow[] }) {
   )
 }
 
-export function SkillsPage({ loadout, now }: { loadout: Loadout; now: Date }) {
+export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date; home: string | null }) {
   const [filter, setFilter] = useState<Filter>({ kind: 'all' })
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' })
   const [selected, setSelected] = useState<string | null>(null)
-  const [removing, setRemoving] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null) // the row the dialog was opened for
 
-  const all = useMemo(() => (loadout.rows ? buildItemRows(loadout.rows, loadout.registry, 'skill') : []), [loadout.rows, loadout.registry])
+  const scanFailed = loadout.scanError !== null && !loadout.scanning
+  const all = useMemo(
+    () => (loadout.rows ? buildItemRows(loadout.rows, loadout.registry, 'skill', scanFailed) : []),
+    [loadout.rows, loadout.registry, scanFailed],
+  )
   const counts = useMemo(() => countFilters(all, now), [all, now])
   const rows = useMemo(() => sortRows(filterRows(all, filter, query, now), sort, now), [all, filter, query, sort, now])
+  const everyMember = useMemo(() => (loadout.rows ? allMembers(loadout.rows, 'skill') : []), [loadout.rows])
   const row = rows.find((r) => r.key === selected) ?? null
+  // The row can leave the list under an open dialog; the dialog must not come back later, or for another skill.
+  const dialogRow = row && row.key === removing ? row : null
+  useEffect(() => {
+    if (removing && !dialogRow) setRemoving(null)
+  }, [removing, dialogRow])
   const agents = all[0]?.slots.map((s) => s.agent) ?? []
   const unknown = all.some((r) => r.slots.some((s) => s.state === 'unknown'))
 
-  const roots = loadout.rows?.roots ?? {}
-  const short = (path: string) => shortPath(path, roots)
+  const short = (path: string) => shortPath(path, home)
   // The core's sentences hold absolute paths, so each path in a sentence is shortened on its own.
   const shortText = (text: string) => text.replace(/\/[^\s,;:"']+/g, short)
   const problems = [
     ...(loadout.rows ? [...loadout.rows.problems, ...loadout.rows.extraProblems] : []),
     ...(loadout.usage?.problems ?? []),
-    ...(loadout.scanError ? [`The session logs could not be scanned. ${loadout.scanError}`] : []),
   ]
 
   const windows = Object.values(loadout.usage?.windows ?? {})
@@ -91,18 +99,17 @@ export function SkillsPage({ loadout, now }: { loadout: Loadout; now: Date }) {
   const since = oldest ? dayText(oldest) : null
   const sessions = Object.values(loadout.usage?.sessions ?? {}).reduce((a, b) => a + b, 0)
   const subtitle = !loadout.usage
-    ? loadout.scanError ? 'Usage is not known' : 'Scanning session logs…'
+    ? loadout.scanError ? 'Usage is not known: the session logs could not be scanned' : 'Scanning session logs…'
     : since ? `Usage from logs since ${since} · ${sessions} ${sessions === 1 ? 'session' : 'sessions'} scanned` : 'No session logs found'
 
   const missingAgent =
     (filter.kind === 'missingIn' && agents.find((a) => a.id === filter.agent)) ||
     agents.toSorted((a, b) => counts.missingIn[b.id] - counts.missingIn[a.id])[0]
   const chip = (kind: Exclude<Filter['kind'], 'missingIn'>) => ({ pressed: filter.kind === kind, onClick: () => setFilter({ kind }) })
-  const copy = (r: ItemRow, agentId: string) => void loadout.write('loadout.copyTo', { id: r.copyId, targets: [agentId] })
+  const copy = (r: ItemRow, agentId: string) => void loadout.write('loadout.copyTo', { id: r.writeId, targets: [agentId] })
   const remove = async (r: ItemRow, agentIds: string[]) => {
-    const id = r.copyId
-    setRemoving(false)
-    await loadout.write('loadout.removeFrom', { id, clis: agentIds })
+    setRemoving(null)
+    await loadout.write('loadout.removeFrom', { id: r.writeId, clis: agentIds })
   }
 
   return (
@@ -126,20 +133,28 @@ export function SkillsPage({ loadout, now }: { loadout: Loadout; now: Date }) {
           ) : (
             <div className="flex flex-col gap-5">
               {all.length === 0 ? (
-                <Note title="No skills yet" text="Skills in your agents' skills folders show here." />
+                problems.length > 0 ? <Note title="No skills could be read" /> : <Note title="No skills yet" text="Skills in your agents' skills folders show here." />
               ) : (
                 <div className="flex flex-col gap-1 tabular-nums">
-                  <h1 className="text-xl font-medium tracking-[-0.01em]">
+                  <h1 className="text-xl font-medium">
                     {agents.length === 1
                       ? `${skills(all.length)} in ${agents[0].name}`
                       : unknown
                         ? `${skills(all.length)} found` // no claim about every agent while one could not be read
-                        : `${counts.inEvery} of ${skills(all.length)} ${counts.inEvery === 1 ? 'is' : 'are'} in every pinned agent`}
+                        : `${counts.inEvery} of ${counts.comparable} ${counts.comparable < all.length ? 'global ' : ''}${counts.comparable === 1 ? 'skill' : 'skills'} ${counts.inEvery === 1 ? 'is' : 'are'} in every pinned agent`}
                   </h1>
                   <p className="text-muted-foreground">{subtitle}</p>
                 </div>
               )}
               {loadout.loadError && <p className="text-destructive-text">This list may be out of date. {loadout.loadError}</p>}
+              {loadout.scanError && !loadout.scanning && (
+                <div className="flex items-center gap-3">
+                  <p className="text-destructive-text">{loadout.scanError}</p>
+                  <Button variant="outline" onClick={() => void loadout.rescan()}>
+                    Scan Again
+                  </Button>
+                </div>
+              )}
               {problems.length > 0 && (
                 <ul className="flex max-h-32 flex-col gap-1 overflow-y-auto rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground" aria-label="Could not be read">
                   {problems.map((p) => (
@@ -213,18 +228,28 @@ export function SkillsPage({ loadout, now }: { loadout: Loadout; now: Date }) {
         </div>
         {row && (
           <>
-            <div className="absolute inset-0 z-20 bg-black/60 @[920px]:hidden" aria-hidden onClick={() => setSelected(null)} />
+            <div className="absolute inset-0 z-20 bg-scrim @[920px]:hidden" aria-hidden onClick={() => setSelected(null)} />
             <DetailPanel
               row={row}
+              canRemove={row.writeId !== null && row.slots.some((s) => holds(s) && !planRemoval(row, everyMember, [s.agent.id]).blocked)}
               noun="skill"
               since={since}
               busy={loadout.busy}
               short={short}
               onClose={() => setSelected(null)}
               onCopy={(agentId) => copy(row, agentId)}
-              onRemove={() => setRemoving(true)}
+              onRemove={() => setRemoving(row.key)}
             />
-            {removing && <RemoveDialog row={row} busy={loadout.busy} onClose={() => setRemoving(false)} onRemove={(ids) => void remove(row, ids)} />}
+            {dialogRow && (
+              <RemoveDialog
+                row={dialogRow}
+                everyMember={everyMember}
+                busy={loadout.busy}
+                short={short}
+                onClose={() => setRemoving(null)}
+                onRemove={(ids) => void remove(dialogRow, ids)}
+              />
+            )}
           </>
         )}
       </div>

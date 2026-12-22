@@ -18,7 +18,9 @@ export interface InventoryItem {
   cli: string
   kind: ItemKind
   name: string
+  entry: string // the folder's name for a skill, which can differ from `name`
   description: string
+  path: string
   owner: string // "user", "link" or a plugin name
   removable: boolean
   scope: 'global' | 'project'

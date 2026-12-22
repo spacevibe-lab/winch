@@ -12,7 +12,7 @@ export function slotTitle(slot: Slot): string {
     case 'missing':
       return `${slot.agent.name}: missing`
     case 'unknown':
-      return `${slot.agent.name}: its folder could not be read`
+      return `${slot.agent.name}: not known, some of its files could not be read`
     case 'notRead':
       return `${slot.agent.name}: Winch does not read its project folders`
   }
