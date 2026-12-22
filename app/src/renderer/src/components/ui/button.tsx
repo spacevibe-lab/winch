@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-body font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -13,24 +13,22 @@ const buttonVariants = cva(
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-raised active:bg-press aria-expanded:bg-raised",
         ghost:
-          "text-fg-2 hover:bg-accent hover:text-foreground active:bg-press aria-expanded:bg-accent aria-expanded:text-foreground",
+          "text-muted-foreground hover:bg-accent hover:text-foreground active:bg-press aria-expanded:bg-accent aria-expanded:text-foreground",
         destructive:
           "bg-destructive/15 text-destructive hover:bg-destructive/25 active:bg-destructive/30 focus-visible:ring-destructive/40",
         link: "text-primary-text underline-offset-4 hover:underline",
       },
       size: {
-        // 40: header button (`.btn`), radius 10, body text.
-        lg: "h-10 gap-2 px-4 text-body has-data-[icon=inline-end]:pr-3 has-data-[icon=inline-start]:pl-3",
-        // 32: `.btn.sm`, the default everywhere else, radius 8, small text.
+        // 28, the size of every button in the page mocks; 32 for a dialog's footer; 24 inside a row.
         default:
-          "h-8 gap-1.5 rounded-md px-3 text-small has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5",
-        sm: "h-8 gap-1.5 rounded-md px-3 text-small has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5",
-        // 24: mini-add, close control; radius 6, caption text.
-        xs: "h-6 gap-1 rounded-sm px-2 text-caption [&_svg:not([class*='size-'])]:size-3",
-        icon: "size-8 rounded-md",
-        "icon-xs": "size-6 rounded-sm [&_svg:not([class*='size-'])]:size-3.5",
-        "icon-sm": "size-6 rounded-sm [&_svg:not([class*='size-'])]:size-3.5",
-        "icon-lg": "size-10",
+          "h-7 gap-1.5 px-2.5",
+        sm: "h-7 gap-1.5 px-2.5",
+        lg: "h-8 gap-2 px-3",
+        xs: "h-6 gap-1 rounded-md px-2 text-xs [&_svg:not([class*='size-'])]:size-3",
+        icon: "size-7",
+        "icon-xs": "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3.5",
+        "icon-sm": "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3.5",
+        "icon-lg": "size-8",
       },
     },
     defaultVariants: {

@@ -17,7 +17,7 @@ How the Electron app in [`app/`](../../app) talks to the core and where its stat
 
 ## What the renderer holds today
 
-[`App.tsx`](../../app/src/renderer/src/App.tsx) holds the open page and the core state (`starting`, `ready` with the identity, or `failed` with the sentence) in React state; ⌘1 to ⌘9 open the pages in sidebar order. [`pages.ts`](../../app/src/renderer/src/pages.ts) lists the page keys, labels, Lucide icons and the sidebar's groups. No page reads data yet: Skills, Inbox, Clean, Limits, Activity, Subagents, Hooks, Rules, Agents and Settings, the overlays and Undo toasts, and the glance widget are rebuilt one by one in the spec's order (EL-R5), each bringing its own reads and writes. Every write a page adds goes through the core and its journal; the renderer never edits a file.
+[`App.tsx`](../../app/src/renderer/src/App.tsx) holds the open page and the core state (`starting`, `ready` with the identity, or `failed` with the sentence) in React state; ⌘1 to ⌘9 open the pages in sidebar order. [`pages.ts`](../../app/src/renderer/src/pages.ts) lists the page keys, labels, Lucide icons and the sidebar's groups. No page reads data yet: the pages, the overlays and Undo toasts, and the glance widget are rebuilt one by one, in the order of EP2 in the [equipment pages spec](../specs/2026-12-22-equipment-pages.md), each bringing its own reads and writes. Every write a page adds goes through the core and its journal; the renderer never edits a file.
 
 ## Verification
 

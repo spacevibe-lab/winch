@@ -34,7 +34,7 @@ The home page: what changed or needs a decision, in job order (PD13).
 Token and estimated cost history by day, model, agent and project (PD6). The usage of one item is its count in [Usage](#usage) below.
 
 **Storage**:
-The page that shows the disk space agents' session logs and caches take and moves old ones to the Trash, with Undo (PD12). The shell's sidebar still says Clean until the page is rebuilt (EL-R5); the core's subsystem keeps the name `clean`.
+The page that shows the disk space agents' session logs and caches take and moves old ones to the Trash, with Undo (PD12). The core's subsystem keeps the name `clean`.
 _Avoid_: Clean (for the page)
 
 **Clean up**:
@@ -44,7 +44,7 @@ _Avoid_: Storage (a page, not the job)
 ### Items
 
 **Equipment**:
-What an agent is equipped with: skills, subagents, hooks and MCP servers. Rules are permissions, not equipment, though the sidebar group of that name also holds Rules.
+What an agent is equipped with: skills, subagents, hooks and MCP servers. Rules are permissions, not equipment.
 
 **Skill**:
 A reusable instruction bundle an agent can invoke.
