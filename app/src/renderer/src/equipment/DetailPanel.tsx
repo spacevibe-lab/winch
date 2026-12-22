@@ -2,18 +2,27 @@ import { useEffect, useRef } from 'react'
 import { Copy, X } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
-import { AgentTile } from './AgentTile'
+import { AgentToggle } from './AgentTile'
 import { holds, type ItemRow, type Slot } from './item-rows'
 
 function Folder({ path }: { path: string }) {
   return <span className="font-mono text-xs">{path}</span>
 }
 
-function SlotLine({ slot, copyFrom, max, busy, short, onCopy }: { slot: Slot; copyFrom: string | null; max: number; busy: boolean; short: (p: string) => string; onCopy: () => void }) {
+function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
+  slot: Slot
+  item: string
+  copyFrom: string | null
+  max: number
+  busy: boolean
+  short: (p: string) => string
+  onToggle: (slot: Slot) => void
+}) {
   const { agent, cell } = slot
   return (
     <li className={cn('flex min-h-13 items-center gap-3 border-b py-2 last:border-b-0', slot.copyDrops && 'items-start')} data-agent={agent.id}>
-      <AgentTile slot={slot} />
+      {/* A missing agent's line has its own Copy button, so the logo is not a second stop for the Tab key. */}
+      <AgentToggle slot={slot} item={item} busy={busy} tabbable={!slot.copyTo} onToggle={onToggle} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="font-medium">{agent.name}</span>
         <span className="text-xs break-words text-muted-foreground">
@@ -28,7 +37,7 @@ function SlotLine({ slot, copyFrom, max, busy, short, onCopy }: { slot: Slot; co
         </span>
       </span>
       {slot.copyTo && (
-        <Button variant="outline" className="self-center" disabled={busy} onClick={onCopy} aria-label={`Copy to ${agent.name}`}>
+        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Copy to ${agent.name}`}>
           <Copy strokeWidth={1.75} />
           Copy
         </Button>
@@ -48,7 +57,7 @@ function SlotLine({ slot, copyFrom, max, busy, short, onCopy }: { slot: Slot; co
 }
 
 // The selected row's panel: docked on the right of a wide page, laid over the list on a narrow one.
-export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onClose, onCopy, onRemove }: {
+export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onClose, onToggle, onRemove }: {
   row: ItemRow
   removeBlocked: string | null // why Remove is not offered; null when it is
   noun: string
@@ -56,7 +65,7 @@ export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onCl
   busy: boolean
   short: (path: string) => string
   onClose: () => void
-  onCopy: (agentId: string) => void
+  onToggle: (slot: Slot) => void
   onRemove: () => void
 }) {
   const max = Math.max(0, ...row.slots.map((s) => (s.cell.state === 'counted' ? s.cell.sessions : 0)))
@@ -98,7 +107,7 @@ export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onCl
           </div>
           <ul className="flex flex-col">
             {row.slots.map((slot) => (
-              <SlotLine key={slot.agent.id} slot={slot} copyFrom={row.copyFrom} max={max} busy={busy} short={short} onCopy={() => onCopy(slot.agent.id)} />
+              <SlotLine key={slot.agent.id} slot={slot} item={row.name} copyFrom={row.copyFrom} max={max} busy={busy} short={short} onToggle={onToggle} />
             ))}
           </ul>
         </section>

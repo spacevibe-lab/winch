@@ -10,26 +10,27 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
-import { holds, planRemoval, type ItemRow, type Member } from './item-rows'
+import { holds, planRemoval, type Copies, type ItemRow } from './item-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-// Asks which agents lose the item and names every path that goes. With more than one agent it opens with nothing ticked
-// (RD-R11). Agents that read one shared file are ticked together, because the core removes that file from all or none.
-export function RemoveDialog({ row, everyMember, busy, short, onClose, onRemove }: {
+// Asks which agents lose the item and names every path that goes. Opened from Remove… with more than one agent, nothing
+// is ticked (RD-R11); opened from a logo, `asked` holds the agents that click is about. Agents that read one shared file are ticked together, because the core removes that file from all or none.
+export function RemoveDialog({ row, asked: clicked, copies, busy, short, onClose, onRemove }: {
   row: ItemRow
-  everyMember: Member[]
+  asked: string[]
+  copies: Copies
   busy: boolean
   short: (path: string) => string
   onClose: () => void
   onRemove: (agentIds: string[]) => void
 }) {
-  const plans = new Map(row.slots.filter(holds).map((s) => [s.agent.id, planRemoval(row, everyMember, [s.agent.id])]))
+  const plans = new Map(row.slots.filter(holds).map((s) => [s.agent.id, planRemoval(row, copies, [s.agent.id])]))
   const choices = row.slots.filter((s) => plans.has(s.agent.id))
-  const [ticked, setTicked] = useState<string[]>(() => (choices.length === 1 ? choices.map((s) => s.agent.id) : []))
+  const [ticked, setTicked] = useState<string[]>(() => (choices.length === 1 ? choices.map((s) => s.agent.id) : clicked))
   // The list can refresh under the open dialog, so a tick counts only while its agent still has the item.
   const asked = ticked.filter((id) => plans.has(id) && !plans.get(id)!.blocked)
-  const plan = planRemoval(row, everyMember, asked)
+  const plan = planRemoval(row, copies, asked)
   const nameOf = (id: string) => row.slots.find((s) => s.agent.id === id)?.agent.name ?? id
   const ready = asked.length > 0 && !plan.blocked
 
@@ -63,7 +64,7 @@ export function RemoveDialog({ row, everyMember, busy, short, onClose, onRemove 
                     {agent.name}
                     {(own.blocked || others.length > 0) && (
                       <span className="text-xs text-muted-foreground">
-                        {own.blocked ? `Cannot be removed: ${own.blocked}` : `Same file as ${list.format(others.map(nameOf))}, so it goes from both`}
+                        {own.blocked ? `Cannot be removed: ${own.blocked}` : `Shared with ${list.format(others.map(nameOf))}, so it goes from both`}
                       </span>
                     )}
                   </span>

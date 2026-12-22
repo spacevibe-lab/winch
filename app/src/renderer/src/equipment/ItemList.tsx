@@ -1,12 +1,10 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
-import { ArrowDown, ArrowUp, ChevronRight, Lock, Plus } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronRight, Lock } from 'lucide-react'
 import { cn } from 'cn'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { AgentTile } from './AgentTile'
+import { AgentToggle } from './AgentTile'
 import { lastUsed, type ItemRow, type Slot, type Sort } from './item-rows'
 import type { KindWords } from './kind-words'
 
-const list = new Intl.ListFormat('en', { type: 'conjunction' })
 const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block', end: 'w-3.5 shrink-0' }
 
 function SortHeader({ label, by, sort, onSort }: { label: string; by: Sort['by']; sort: Sort; onSort: (s: Sort) => void }) {
@@ -26,47 +24,7 @@ function SortHeader({ label, by, sort, onSort }: { label: string; by: Sort['by']
   )
 }
 
-// A missing tile that can take a copy turns into "+" under the pointer. The keyboard path is Copy in the detail panel.
-function CopyTile({ row, slot, busy, onCopy }: { row: ItemRow; slot: Slot; busy: boolean; onCopy: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            tabIndex={-1}
-            disabled={busy}
-            aria-label={`Copy ${row.name} to ${slot.agent.name}`}
-            className="group/copy relative size-6"
-            onClick={(e) => {
-              e.stopPropagation()
-              onCopy()
-            }}
-          />
-        }
-      >
-        <AgentTile slot={slot} className="group-hover/copy:hidden" />
-        <span className="hidden size-6 place-items-center rounded-md bg-tile-hover text-foreground group-hover/copy:grid">
-          <Plus className="size-3.5" strokeWidth={1.75} aria-hidden />
-        </span>
-      </TooltipTrigger>
-      <TooltipContent>
-        <span>
-          Copy to {slot.agent.name}
-          {slot.alsoReads.length > 0 && (
-            <span className="text-muted-foreground">
-              {' '}
-              · {list.format(slot.alsoReads)} {slot.alsoReads.length === 1 ? 'reads' : 'read'} it too
-            </span>
-          )}
-          {slot.copyDrops && <span className="text-muted-foreground"> · some fields are dropped</span>}
-        </span>
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-export function ItemList({ words, rows, selected, sort, now, busy, onSort, onSelect, onCopy }: {
+export function ItemList({ words, rows, selected, sort, now, busy, onSort, onSelect, onToggle }: {
   words: KindWords
   rows: ItemRow[]
   selected: string | null
@@ -75,7 +33,7 @@ export function ItemList({ words, rows, selected, sort, now, busy, onSort, onSel
   busy: boolean
   onSort: (s: Sort) => void
   onSelect: (key: string | null) => void
-  onCopy: (row: ItemRow, agentId: string) => void
+  onToggle: (row: ItemRow, slot: Slot) => void
 }) {
   const listRef = useRef<HTMLUListElement>(null)
   const at = rows.findIndex((r) => r.key === selected)
@@ -138,13 +96,9 @@ export function ItemList({ words, rows, selected, sort, now, busy, onSort, onSel
             </span>
             <span className={cn(COLUMN.used, 'whitespace-nowrap text-muted-foreground')}>{lastUsed(row, now).label}</span>
             <span className="flex shrink-0 items-center gap-1" style={strip}>
-              {row.slots.map((slot) =>
-                slot.copyTo ? (
-                  <CopyTile key={slot.agent.id} row={row} slot={slot} busy={busy} onCopy={() => onCopy(row, slot.agent.id)} />
-                ) : (
-                  <AgentTile key={slot.agent.id} slot={slot} />
-                ),
-              )}
+              {row.slots.map((slot) => (
+                <AgentToggle key={slot.agent.id} slot={slot} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
+              ))}
             </span>
             <ChevronRight className={cn(COLUMN.end, 'text-muted-foreground/70')} strokeWidth={1.75} aria-hidden />
           </li>

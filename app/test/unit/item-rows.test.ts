@@ -264,3 +264,51 @@ describe('shortPath', () => {
     expect(shortPath('/h/x', null)).toBe('/h/x')
   })
 })
+
+describe('what a click on a logo does', () => {
+  const cells = { claude: ran(1, '2026-12-20'), codex: ran(1, '2026-12-20') }
+  const claude = (more: Partial<InventoryItem> = {}) => item('foo', 'claude', cells, more)
+  const codex = (more: Partial<InventoryItem> = {}) => item('foo', 'codex', cells, more)
+  const toggles = (items: InventoryItem[]) => Object.fromEntries(rowsOf(loadout(items))[0].slots.map((s) => [s.agent.id, s.toggle]))
+
+  it('removes at once while another agent keeps its own copy', () => {
+    expect(toggles([claude(), codex()])).toEqual({ claude: { does: 'remove' }, codex: { does: 'remove' } })
+  })
+
+  it('copies to an agent without it, and asks before the last one loses it', () => {
+    expect(toggles([item('foo', 'claude', { claude: ran(1, null), codex: missing })])).toEqual({
+      claude: { does: 'ask', agents: ['claude'], why: 'no other agent has it' },
+      codex: { does: 'copy' },
+    })
+  })
+
+  it('asks when the file goes from the other agent too, not when only a link goes', () => {
+    const linked = codex({ owner: 'link', realPath: '/h/.claude/skills/foo', trail: ['/h/.codex/skills/foo', '/h/.claude/skills/foo/SKILL.md'] })
+    expect(toggles([claude(), linked])).toEqual({
+      claude: { does: 'ask', agents: ['claude', 'codex'], why: 'Codex loses it too' },
+      codex: { does: 'remove' },
+    })
+  })
+
+  it('asks when the other agent reads it through this agent\'s link', () => {
+    const real = '/h/dotfiles/foo'
+    const first = claude({ owner: 'link', realPath: real, trail: ['/h/.claude/skills/foo', `${real}/SKILL.md`] })
+    const through = codex({ owner: 'link', realPath: real, trail: ['/h/.codex/skills/foo', '/h/.claude/skills/foo', `${real}/SKILL.md`] })
+    expect(toggles([first, through])).toEqual({
+      claude: { does: 'ask', agents: ['claude', 'codex'], why: 'Codex loses it too' },
+      codex: { does: 'remove' },
+    })
+  })
+
+  it('asks when another skill of the same agent stands on it', () => {
+    const qa = item('qa', 'claude', cells, { owner: 'link', trail: ['/h/.claude/skills/qa', '/h/.claude/skills/foo/qa/SKILL.md'] })
+    expect(toggles([claude(), qa, codex()]).claude).toEqual({ does: 'ask', agents: ['claude'], why: 'qa goes too' })
+  })
+
+  it('is no control on a plugin or project skill', () => {
+    const plugin = claude({ owner: 'neon', removable: false, folder: '/h/.claude/plugins/neon/skills' })
+    expect(toggles([plugin]).claude).toEqual({ does: 'none', why: 'Read-only: it belongs to a plugin' })
+    const project = claude({ removable: false, scope: 'project', project: '/h/work/acme', folder: '/h/work/acme/.claude/skills' })
+    expect(toggles([project]).claude).toEqual({ does: 'none', why: 'Read-only: it belongs to a project' })
+  })
+})

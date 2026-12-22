@@ -185,21 +185,35 @@ func (tx *Tx) alsoReaders(m inventory.Members, kind inventory.Kind, targets []us
 	return out
 }
 
-// RemoveFrom takes a Skill or Subagent away from each CLI (Go API of loadout.removeFrom).
-func RemoveFrom(r roots.Roots, id string, clis []string) (RemoveFromResult, error) {
-	return removeFrom(context.Background(), r, id, clis)
+// RemovalExpect is what the person was shown before a removal: every path that goes and the CLIs that keep the item. The
+// files change outside Winch, so a removal that would do anything else is refused (409) instead of done unasked.
+type RemovalExpect struct {
+	Paths     []string `json:"paths"`
+	StillHave []string `json:"stillHave"`
 }
 
-func removeFrom(ctx context.Context, r roots.Roots, id string, clis []string) (RemoveFromResult, error) {
-	return lockedContext(ctx, r, func(tx *Tx) (RemoveFromResult, error) { return tx.removeFrom(id, clis) })
+func sameSet(a, b []string) bool {
+	has := func(in []string) func(string) bool { return func(s string) bool { return !slices.Contains(in, s) } }
+	return !slices.ContainsFunc(a, has(b)) && !slices.ContainsFunc(b, has(a))
+}
+
+// RemoveFrom takes a Skill or Subagent away from each CLI (Go API of loadout.removeFrom).
+func RemoveFrom(r roots.Roots, id string, clis []string) (RemoveFromResult, error) {
+	return removeFrom(context.Background(), r, id, clis, nil)
+}
+
+func removeFrom(ctx context.Context, r roots.Roots, id string, clis []string, expect *RemovalExpect) (RemoveFromResult, error) {
+	return lockedContext(ctx, r, func(tx *Tx) (RemoveFromResult, error) { return tx.removeFrom(id, clis, expect) })
 }
 
 // removeFrom removes every file each named CLI reads the item from (RD-R11), and refuses, before anything changes:
 //   - a plugin or project item (403), or a plugin copy among the files that would go (403);
 //   - a named CLI that does not have the item (409);
 //   - a file that a CLI the call did not name also reads (409, naming every reader): a shared file goes only when the
-//     caller passes every reader of it.
-func (tx *Tx) removeFrom(id string, cliIDs []string) (RemoveFromResult, error) {
+//     caller passes every reader of it;
+//   - one that would take a whole skills or agents folder along (409);
+//   - a removal that is not the one in expect, when it is given (409).
+func (tx *Tx) removeFrom(id string, cliIDs []string, expect *RemovalExpect) (RemoveFromResult, error) {
 	if err := tx.PrepareMutation(); err != nil {
 		return RemoveFromResult{}, err
 	}
@@ -232,25 +246,33 @@ func (tx *Tx) removeFrom(id string, cliIDs []string) (RemoveFromResult, error) {
 			return RemoveFromResult{}, err
 		}
 	}
+	if err := requireNoFolderOn(m, going); err != nil {
+		return RemoveFromResult{}, err
+	}
 	named := make([]string, len(clis))
 	for i, cli := range clis {
 		named[i] = string(cli)
 	}
-	for _, file := range byFile(going) {
-		readers := readersOf(m, file)
+	for _, member := range chosen {
+		readers := readersOf(m, expandRemoval(m.Items, []inventory.Item{member}))
 		if slices.ContainsFunc(readers, func(id string) bool { return !slices.Contains(named, id) }) {
 			return RemoveFromResult{}, sharedFileRefusal(bare, readers, "it can only be removed from all of them at once.")
 		}
+	}
+	gone := map[string]bool{}
+	var paths []string
+	for _, member := range going {
+		gone[member.ID] = true
+		paths = append(paths, member.Path)
+	}
+	lost, kept := lostAndKept(m, row, gone)
+	if expect != nil && !(sameSet(expect.Paths, paths) && sameSet(expect.StillHave, kept)) {
+		return RemoveFromResult{}, fail(bare+" changed since the list was read, so nothing was removed. Look at it again first.", coreerr.StatusConflict)
 	}
 	ops, err := tx.removeMembers(going)
 	if err != nil {
 		return RemoveFromResult{}, err
 	}
-	gone := map[string]bool{}
-	for _, member := range going {
-		gone[member.ID] = true
-	}
-	lost, kept := lostAndKept(m, row, gone)
 	entry, err := tx.RecordMutation("Removed "+string(item.Kind)+" "+bare+" from "+idLabels(lost), ops)
 	if err != nil {
 		return RemoveFromResult{}, err

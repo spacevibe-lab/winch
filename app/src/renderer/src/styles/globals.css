@@ -52,6 +52,8 @@
   --tile: rgb(255 255 255 / 10%); /* an agent that has the item */
   --tile-hover: rgb(255 255 255 / 16%);
   --tile-line: rgb(255 255 255 / 38%); /* the dashed edge of an agent without it */
+  --agent-claude: #d97757; /* each agent's own colour, for its mark only, never a state (Resources/Brand) */
+  --agent-codex: #ffffff;
   --primary-hover: #2f60d9;
   --primary-press: #2954c0;
   --primary-text: #b4cbff; /* cobalt text on black */
@@ -99,6 +101,8 @@
   --color-tile: var(--tile);
   --color-tile-hover: var(--tile-hover);
   --color-tile-line: var(--tile-line);
+  --color-agent-claude: var(--agent-claude);
+  --color-agent-codex: var(--agent-codex);
   --color-primary-hover: var(--primary-hover);
   --color-primary-press: var(--primary-press);
   --color-primary-text: var(--primary-text);

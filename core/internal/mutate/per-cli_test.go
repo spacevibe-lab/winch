@@ -432,3 +432,33 @@ func TestRemoveFromSeesALinkInAnotherRow(t *testing.T) {
 		t.Fatal("the file went")
 	}
 }
+
+// A link that leads through another CLI's link would dangle without it, so the two go together or not at all.
+func TestRemoveFromSeesALinkThroughALink(t *testing.T) {
+	h, r := twoCLIHome(t)
+	h.write("dotfiles/chain/SKILL.md", skillMd("chain", "one file"))
+	claude := h.symlink(h.path("dotfiles/chain"), ".claude/skills/chain")
+	codex := h.symlink("../../.claude/skills/chain", ".codex/skills/chain")
+	before := tree(t, h.root)
+
+	_, err := RemoveFrom(r, memberID(t, r, claude), []string{"claude"})
+	wantErr(t, err, coreerr.StatusConflict)
+	_, err = RemoveMany(r, []string{memberID(t, r, claude)})
+	wantErr(t, err, coreerr.StatusConflict)
+	wantSameTree(t, before, tree(t, h.root))
+
+	// The link at the end of the chain goes alone.
+	got := must(RemoveFrom(r, memberID(t, r, codex), []string{"codex"}))
+	if !slices.Equal(got.StillHave, []string{"claude"}) || !exists(filepath.Join(claude, "SKILL.md")) {
+		t.Fatalf("claude should still have it: %+v", got)
+	}
+	must(Undo(r, got.Entry.ID))
+	wantSameTree(t, before, tree(t, h.root))
+
+	got = must(RemoveFrom(r, memberID(t, r, claude), []string{"claude", "codex"}))
+	if !slices.Equal(got.Lost, []string{"claude", "codex"}) || !exists(h.path("dotfiles/chain/SKILL.md")) {
+		t.Fatalf("both lose it and the file stays: %+v", got)
+	}
+	must(Undo(r, got.Entry.ID))
+	wantSameTree(t, before, tree(t, h.root))
+}
