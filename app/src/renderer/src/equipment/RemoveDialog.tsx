@@ -46,7 +46,7 @@ export function RemoveDialog({ row, everyMember, busy, short, onClose, onRemove 
             You can undo this.
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {choices.length > 1 && (
+        {(choices.length > 1 || !ready) && (
           <div className="flex flex-col gap-2">
             {choices.map(({ agent }) => {
               const own = plans.get(agent.id)!

@@ -70,7 +70,7 @@ export function agentsOnMac(loadout: LoadoutRows, registry: RegistryAgent[], kin
     (a) =>
       a.supports[kind] &&
       (loadout.folders.some((f) => f.kind === kind && f.ownedBy === a.id && f.copyTarget) ||
-        loadout.items.some((i) => i.kind === kind && i.cliCells[a.id]?.state === 'unknown')),
+        [...loadout.items, ...loadout.extraItems].some((i) => i.kind === kind && i.cliCells[a.id]?.state === 'unknown')),
   )
 }
 
@@ -131,7 +131,7 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       if (!WRITABLE_NAME.test(copyName)) {
         return { ...base, state: 'missing', copyBlocked: 'cannot be copied: its name may hold only lowercase letters, numbers and dashes' }
       }
-      const taken = [...items.values()].find((i) => i.folder === target.path && (kind === 'skill' ? i.entry : i.name) === copyName)
+      const taken = [...items.values()].find((i) => i.folder === target.path && (kind === 'skill' ? i.entry : i.name).toLowerCase() === copyName)
       if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a folder named ${copyName} already holds ${taken.name}` }
       const alsoReads = agents.filter((a) => a.id !== agent.id && target.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
       return { ...base, state: 'missing', copyTo: target.path, alsoReads }

@@ -78,6 +78,8 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
   const rows = useMemo(() => sortRows(filterRows(all, filter, query, now), sort, now), [all, filter, query, sort, now])
   const everyMember = useMemo(() => (loadout.rows ? allMembers(loadout.rows, 'skill') : []), [loadout.rows])
   const row = rows.find((r) => r.key === selected) ?? null
+  const removals = row?.slots.filter(holds).map((s) => planRemoval(row, everyMember, [s.agent.id]).blocked) ?? []
+  const removeBlocked = removals.includes(null) ? null : (removals[0] ?? 'no agent has it')
   // The row can leave the list under an open dialog; the dialog must not come back later, or for another skill.
   const dialogRow = row && row.key === removing ? row : null
   useEffect(() => {
@@ -138,7 +140,7 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
                 <div className="flex flex-col gap-1 tabular-nums">
                   <h1 className="text-xl font-medium">
                     {agents.length === 1
-                      ? `${skills(all.length)} in ${agents[0].name}`
+                      ? `${skills(all.filter((r) => r.slots.some(holds)).length)} in ${agents[0].name}`
                       : unknown
                         ? `${skills(all.length)} found` // no claim about every agent while one could not be read
                         : `${counts.inEvery} of ${counts.comparable} ${counts.comparable < all.length ? 'global ' : ''}${counts.comparable === 1 ? 'skill' : 'skills'} ${counts.inEvery === 1 ? 'is' : 'are'} in every pinned agent`}
@@ -146,7 +148,14 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
                   <p className="text-muted-foreground">{subtitle}</p>
                 </div>
               )}
-              {loadout.loadError && <p className="text-destructive-text">This list may be out of date. {loadout.loadError}</p>}
+              {loadout.loadError && (
+                <div className="flex items-center gap-3">
+                  <p className="text-destructive-text">This list may be out of date. {loadout.loadError}</p>
+                  <Button variant="outline" onClick={() => void loadout.reload()}>
+                    Try Again
+                  </Button>
+                </div>
+              )}
               {loadout.scanError && !loadout.scanning && (
                 <div className="flex items-center gap-3">
                   <p className="text-destructive-text">{loadout.scanError}</p>
@@ -228,10 +237,10 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
         </div>
         {row && (
           <>
-            <div className="absolute inset-0 z-20 bg-scrim @[920px]:hidden" aria-hidden onClick={() => setSelected(null)} />
+            <div className="absolute inset-0 z-20 bg-scrim @[920px]:hidden" aria-hidden onClick={(e) => e.detail < 2 && setSelected(null)} />
             <DetailPanel
               row={row}
-              canRemove={row.writeId !== null && row.slots.some((s) => holds(s) && !planRemoval(row, everyMember, [s.agent.id]).blocked)}
+              removeBlocked={removeBlocked}
               noun="skill"
               since={since}
               busy={loadout.busy}

@@ -41,10 +41,21 @@ async function scanLogs(): Promise<UsageResult> {
   }
 }
 
+// A core that dies after an Undo and before its answer leaves only the journal to tell that it happened.
+async function isUndone(id: string): Promise<boolean> {
+  try {
+    const { entries } = await window.winch.call<{ entries: JournalEntryRef[] }>('journal.history')
+    return entries.some((e) => e.id === id && e.undone)
+  } catch {
+    return false
+  }
+}
+
 export function useLoadout(): Loadout {
   const [state, setState] = useState(EMPTY)
   const [busy, setBusy] = useState(false)
   const writing = useRef(false)
+  const last = useRef<Promise<unknown>>(Promise.resolve())
   const undone = useRef(new Set<string>())
   const scan = useRef<Promise<void> | null>(null)
   const scannedAt = useRef(0)
@@ -72,9 +83,11 @@ export function useLoadout(): Loadout {
       patch({ scanning: true, scanError: null })
       try {
         const usage = await scanLogs()
+        const rows = await read()
+        // A core that restarted after the scan has forgotten it; say so instead of showing "Scanning…" for good.
+        if (rows?.usage === 'scanning') throw { message: 'The logs have to be scanned again.' }
         scannedAt.current = Date.now()
         patch({ usage, scannedAt: scannedAt.current })
-        await read()
       } catch (error) {
         patch({ scanError: messageOf(error) })
       } finally {
@@ -100,23 +113,28 @@ export function useLoadout(): Loadout {
     return () => window.removeEventListener('focus', onFocus)
   }, [reload])
 
-  // One write or Undo at a time. The caller has checked `writing`.
+  // One write or Undo at a time: `write` refuses while one runs, and an Undo waits for it.
   const exclusive = useCallback(
-    async (run: () => Promise<void>): Promise<boolean> => {
-      writing.current = true
-      setBusy(true)
-      try {
-        await run()
-        return true
-      } catch (error) {
-        toast.error(messageOf(error))
-        return false
-      } finally {
-        const rows = await read()
-        writing.current = false
-        setBusy(false)
-        if (rows?.usage === 'scanning') void rescan()
+    (run: () => Promise<void>): Promise<boolean> => {
+      const turn = async () => {
+        writing.current = true
+        setBusy(true)
+        try {
+          await run()
+          return true
+        } catch (error) {
+          toast.error(messageOf(error))
+          return false
+        } finally {
+          const rows = await read()
+          writing.current = false
+          setBusy(false)
+          if (rows?.usage === 'scanning') void rescan()
+        }
       }
+      const result = last.current.then(turn)
+      last.current = result
+      return result
     },
     [read, rescan],
   )
@@ -128,12 +146,16 @@ export function useLoadout(): Loadout {
         action: {
           label: 'Undo',
           onClick: (event) => {
-            // A second click on a toast that is closing, or a click while a write runs: the toast stays, nothing starts.
-            if (writing.current || undone.current.has(entry.id)) return event.preventDefault()
+            // A second click on a toast that is closing must not undo twice.
+            if (undone.current.has(entry.id)) return event.preventDefault()
             undone.current.add(entry.id)
             void exclusive(async () => {
-              const { label } = await window.winch.call<{ label: string }>('journal.undo', { id: entry.id })
-              toast(`Undone: ${label}`)
+              try {
+                await window.winch.call('journal.undo', { id: entry.id })
+              } catch (error) {
+                if (!(await isUndone(entry.id))) throw error
+              }
+              toast(`Undone: ${entry.label}`)
             }).then((ok) => {
               if (ok) return
               // The entry can still be undone once the cause is gone, so the offer comes back beside the error.

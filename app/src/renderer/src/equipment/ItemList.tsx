@@ -122,7 +122,8 @@ export function ItemList({ label, rows, selected, sort, now, busy, onSort, onSel
             aria-selected={i === at}
             data-name={row.name}
             className="relative flex h-14 items-center gap-3 border-b pr-3 pl-4 last:border-b-0 hover:bg-raised aria-selected:bg-raised aria-selected:before:absolute aria-selected:before:inset-y-2 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-primary group-focus-visible/listbox:aria-selected:ring-2 group-focus-visible/listbox:aria-selected:ring-ring group-focus-visible/listbox:aria-selected:ring-inset"
-            onClick={() => onSelect(row.key)}
+            // Opening the panel can move the list, so the second click of a double click may land on another row.
+            onClick={(e) => e.detail < 2 && onSelect(row.key)}
           >
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex items-center gap-1.5">

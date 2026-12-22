@@ -10,8 +10,9 @@ const MAX_BACKOFF_MS = 5_000
 
 export const CANCELLED: CoreFailure = { code: -32800, message: 'Cancelled.' }
 
-// A request no live core ever took, or a read that got no answer twice. Unlike RESTARTED, nothing can have changed.
-export const NO_ANSWER: CoreFailure = { code: -32000, status: 500, message: 'Winch could not start its core, so nothing was read or changed. Try again.' }
+// A request no live core ever took, or a read that got no answer twice. Unlike RESTARTED, this request changed nothing;
+// the message does not say so, because an earlier write may have.
+export const NO_ANSWER: CoreFailure = { code: -32000, status: 500, message: 'Winch could not start its core. Try again.' }
 
 export interface ConnectionOptions {
   binary: string

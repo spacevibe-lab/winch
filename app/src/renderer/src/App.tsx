@@ -23,12 +23,14 @@ export function App() {
     return () => clearInterval(timer)
   }, [])
 
+  // Asked again once the core answers a read, so a failed first start does not stay on the page.
+  const reached = loadout.rows !== null
   useEffect(() => {
     window.winch.identity().then(
       (identity) => setCore({ kind: 'ready', identity }),
       (failure: CoreFailure) => setCore({ kind: 'failed', message: failure.message }),
     )
-  }, [])
+  }, [reached])
 
   // ⌘1…⌘9 open the pages in sidebar order.
   useEffect(() => {

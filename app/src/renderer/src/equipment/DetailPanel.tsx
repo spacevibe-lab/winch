@@ -46,9 +46,9 @@ function SlotLine({ slot, copyFrom, max, busy, short, onCopy }: { slot: Slot; co
 }
 
 // The selected row's panel: docked on the right of a wide page, laid over the list on a narrow one.
-export function DetailPanel({ row, canRemove, noun, since, busy, short, onClose, onCopy, onRemove }: {
+export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onClose, onCopy, onRemove }: {
   row: ItemRow
-  canRemove: boolean
+  removeBlocked: string | null // why Remove is not offered; null when it is
   noun: string
   since: string | null
   busy: boolean
@@ -63,6 +63,12 @@ export function DetailPanel({ row, canRemove, noun, since, busy, short, onClose,
   useEffect(() => {
     if (!busy && document.activeElement === document.body) panel.current?.focus({ preventScroll: true })
   }, [busy])
+  // A toast that closes takes the focus with it, to the page itself; Escape has to work from there too.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && document.activeElement === document.body && onClose()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
   const origin = row.readOnly === 'plugin' ? `From the ${row.owner} plugin` : row.project ? `Project ${noun} · ${short(row.project)}` : `Global ${noun}`
   return (
     <aside
@@ -97,15 +103,15 @@ export function DetailPanel({ row, canRemove, noun, since, busy, short, onClose,
       </div>
       <div className="flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
         <span className="text-xs text-muted-foreground">
-          {canRemove
+          {!removeBlocked
             ? 'You can undo this.'
             : row.readOnly === 'project'
               ? 'Read-only: it belongs to a project.'
               : row.readOnly === 'plugin'
                 ? 'Read-only: it belongs to a plugin.'
-                : 'A plugin or a project uses it too, so Winch cannot remove it.'}
+                : `Cannot be removed: ${removeBlocked}`}
         </span>
-        {canRemove && (
+        {!removeBlocked && (
           <Button variant="outline" disabled={busy} onClick={onRemove}>
             Remove…
           </Button>

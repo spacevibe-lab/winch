@@ -131,6 +131,10 @@ describe('agentsOnMac', () => {
     const l = loadout([item('x', 'claude', { claude: ran(1, '2026-12-21'), codex: { state: 'unknown' } })], [], [FOLDERS[0]])
     expect(agentsOnMac(l, AGENTS, 'skill').map((a) => a.id)).toEqual(['claude', 'codex'])
   })
+  it('keeps it too when only the shared folder has skills', () => {
+    const shared = item('x', 'codex', { claude: { state: 'unknown' }, codex: ran(0, null) }, { folder: '/h/.agents/skills' })
+    expect(agentsOnMac(loadout([], [shared], [FOLDERS[1], FOLDERS[2]]), AGENTS, 'skill').map((a) => a.id)).toEqual(['claude', 'codex'])
+  })
   it('leaves out an agent with no folder on this Mac', () => {
     expect(agentsOnMac(loadout([], [], [FOLDERS[0]]), AGENTS, 'skill').map((a) => a.id)).toEqual(['claude'])
   })
