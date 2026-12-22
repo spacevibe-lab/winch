@@ -25,7 +25,9 @@ type Folder struct {
 	// RealPath is Path with every link followed (roots.ResolvedPath). Two folders with the same RealPath are one
 	// folder on disk: their readers add up.
 	RealPath string `json:"realPath"`
-	Kind     Kind   `json:"kind"`
+	// Trail is every link on the way to the folder, then the folder itself (link-trail.go); nil when no link is met.
+	Trail []string `json:"trail,omitempty"`
+	Kind  Kind     `json:"kind"`
 	// ReadBy are the registry ids of the CLIs that read this folder, in registry order. Never empty.
 	ReadBy []string `json:"readBy"`
 	// OwnedBy is the CLI whose folder this is. A CLI that reads an item only from folders other CLIs own reads it
@@ -68,7 +70,7 @@ func sharedSkills(items []Item) []Item {
 }
 
 // mapped is one loadout.rows answer's readers map: the folder table, and copies of the v5 items, the extra items and
-// the hooks with Folder (and for items RealPath) set.
+// the hooks with Folder (and for items RealPath and Trail) set.
 type mapped struct {
 	folders []Folder
 	items   []Item
@@ -96,6 +98,7 @@ func readersMap(global []Folder, items, extra []Item, hooks []Hook, registry []c
 		byPath[f.Path] = len(folders)
 		folders = append(folders, Folder{Path: f.Path, Kind: f.Kind, ReadBy: slices.Clone(f.ReadBy), OwnedBy: f.OwnedBy, CopyTarget: f.CopyTarget})
 	}
+	trail := &trails{}
 	withFolders := func(list []Item) []Item {
 		if list == nil {
 			return nil
@@ -104,6 +107,7 @@ func readersMap(global []Folder, items, extra []Item, hooks []Hook, registry []c
 		for i, item := range list {
 			item.Folder = parentOf(item.Path)
 			item.RealPath = roots.ResolvedPath(item.Path)
+			item.Trail = trail.item(item.Path, item.File)
 			add(item.Folder, item.Kind, item.CLI)
 			out[i] = item
 		}
@@ -121,6 +125,7 @@ func readersMap(global []Folder, items, extra []Item, hooks []Hook, registry []c
 	}
 	for i := range folders {
 		folders[i].RealPath = roots.ResolvedPath(folders[i].Path)
+		folders[i].Trail = trail.folder(folders[i].Path)
 		slices.SortStableFunc(folders[i].ReadBy, func(a, b string) int { return order(a) - order(b) })
 	}
 	slices.SortStableFunc(folders, func(a, b Folder) int { return strings.Compare(a.Path, b.Path) })

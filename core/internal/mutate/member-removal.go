@@ -16,8 +16,8 @@ import (
 
 // What the per-CLI writes (per-cli.go, remove-many.go) share: which CLIs a call names, which members go when a member
 // goes, who loses the item, and the removal itself. The rules are the readers map's (docs/internals/inventory.md
-// #readers-map): removing a link takes only the link; removing any other member takes its file, so every member with the
-// same real path goes with it (a link to it would dangle).
+// #readers-map): removing a member takes what is at its place (a link, or the folder or file itself), and every member
+// that stands on that place goes with it, because it would dangle.
 
 // msgNotAKnownCLI is the 400 for a CLI id the write methods cannot write for.
 const msgNotAKnownCLI = "That CLI is not one Winch can change."
@@ -52,6 +52,25 @@ func idLabels(ids []string) string {
 
 func isLinkMember(item inventory.Item) bool { return item.Owner == "link" }
 
+// place is where the member itself is, with its folder resolved: one entry reached by two spellings has one place.
+func place(item inventory.Item) string {
+	if len(item.Trail) == 0 {
+		return item.RealPath
+	}
+	return item.Trail[0]
+}
+
+func within(path, folder string) bool { return path == folder || strings.HasPrefix(path, folder+"/") }
+
+// standsOn is true when what has this trail (or, without one, this real path) breaks once gone is removed: it is there,
+// under it, or reached through a link that is.
+func standsOn(trail []string, realPath string, gone inventory.Item) bool {
+	if len(trail) == 0 {
+		return within(realPath, place(gone))
+	}
+	return slices.ContainsFunc(trail, func(p string) bool { return within(p, place(gone)) })
+}
+
 // readersOf are the registry ids that read any of the members, in registry order.
 func readersOf(m inventory.Members, members []inventory.Item) []string {
 	seen := map[string]bool{}
@@ -80,18 +99,17 @@ func readBy(m inventory.Members, row []inventory.Item, cli string) []inventory.I
 	return out
 }
 
-// expandRemoval is chosen plus, for each chosen member that is not a link, every member of all with the same real
-// path, in the order of all.
+// expandRemoval is chosen plus every member of all that stands on one that goes and would dangle, in the order of all.
 func expandRemoval(all, chosen []inventory.Item) []inventory.Item {
 	take := map[string]bool{}
-	for _, c := range chosen {
-		take[c.ID] = true
-		if isLinkMember(c) {
-			continue
-		}
-		for _, other := range all {
-			if other.RealPath == c.RealPath {
-				take[other.ID] = true
+	for next := chosen; len(next) > 0; {
+		gone := next[0]
+		next = next[1:]
+		take[gone.ID] = true
+		for _, item := range all {
+			if !take[item.ID] && standsOn(item.Trail, item.RealPath, gone) {
+				take[item.ID] = true
+				next = append(slices.Clone(next), item)
 			}
 		}
 	}
@@ -104,20 +122,17 @@ func expandRemoval(all, chosen []inventory.Item) []inventory.Item {
 	return out
 }
 
-// byFile groups members by real path, in first-seen order: one group is one file on disk and every path that reaches it.
-func byFile(members []inventory.Item) [][]inventory.Item {
-	index := map[string]int{}
-	var out [][]inventory.Item
-	for _, item := range members {
-		i, ok := index[item.RealPath]
-		if !ok {
-			i = len(out)
-			index[item.RealPath] = i
-			out = append(out, nil)
+// requireNoFolderOn refuses a removal that would take a whole skills or agents folder (or a hook file) along: one that
+// is inside a member that goes, or is reached through it.
+func requireNoFolderOn(m inventory.Members, going []inventory.Item) error {
+	for _, gone := range going {
+		for _, f := range m.Folders {
+			if standsOn(f.Trail, f.RealPath, gone) {
+				return fail(f.Path+" is reached through "+hashes.Bare(gone.Name)+", so removing it would take everything there too. Nothing was changed.", coreerr.StatusConflict)
+			}
 		}
-		out[i] = append(out[i], item)
 	}
-	return out
+	return nil
 }
 
 // sharedFileRefusal is the 409 for a file read by more CLIs than the call names. It names every reader.
@@ -180,9 +195,9 @@ func (tx *Tx) memberBase(item inventory.Item) error {
 	return fail("Refusing a path outside the CLI folder.", coreerr.StatusForbidden)
 }
 
-// removeMembers removes the members, every check first: each path must pass memberBase. Then, per file, the links go
-// (each unlinked, its text kept) and one path of the file goes to the trash (the one that is the real path when there is
-// one), which takes every other spelling of it along. A failed step puts back what this call already removed.
+// removeMembers removes the members, every check first: each path must pass memberBase. Then every place goes once, the
+// links first (unlinked, their text kept), then the files and folders (to the trash). Other spellings of a place
+// go along. A failed step puts back what this call already removed.
 func (tx *Tx) removeMembers(members []inventory.Item) ([]Op, error) {
 	for _, item := range members {
 		if err := tx.memberBase(item); err != nil {
@@ -190,26 +205,26 @@ func (tx *Tx) removeMembers(members []inventory.Item) ([]Op, error) {
 		}
 	}
 	var links, files []string
-	for _, group := range byFile(members) {
-		var plain []inventory.Item
-		for _, item := range group {
-			if isLinkMember(item) {
-				links = append(links, item.Path)
-			} else {
-				plain = append(plain, item)
-			}
-		}
-		if len(plain) == 0 {
+	done := map[string]bool{}
+	for _, item := range members {
+		at := place(item)
+		if done[at] {
 			continue
 		}
-		pick := plain[0]
-		for _, item := range plain {
-			if textjs.Normalize(item.Path) == item.RealPath {
-				pick = item
+		done[at] = true
+		// The spelling that is the place itself, when there is one, so the journal names the real folder.
+		pick := item.Path
+		for _, other := range members {
+			if place(other) == at && textjs.Normalize(other.Path) == at {
+				pick = other.Path
 				break
 			}
 		}
-		files = append(files, pick.Path)
+		if isLinkMember(item) {
+			links = append(links, pick)
+		} else {
+			files = append(files, pick)
+		}
 	}
 	var ops []Op
 	for _, path := range append(links, files...) {

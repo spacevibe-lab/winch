@@ -202,6 +202,9 @@ type Item struct {
 	// is Path with every link followed (readers-map.go). Set by loadout.rows only; "" otherwise.
 	Folder   string `json:"folder,omitempty"`
 	RealPath string `json:"realPath,omitempty"`
+	// Trail is what the item stands on when a link is met on the way to its file, its own place first (link-trail.go).
+	// Set with RealPath; nil when no link is met.
+	Trail []string `json:"trail,omitempty"`
 	// FirstSeen is when the item was added as far as Winch knows: the first time its id was seen
 	// (first-seen.go), else its file's modification time; ISO 8601 UTC. Set by loadout.rows only; nil when neither
 	// is known (then omitted).
