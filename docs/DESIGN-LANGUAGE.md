@@ -13,13 +13,13 @@ Every value lives in one file, [`globals.css`](../app/src/renderer/src/styles/gl
 
 ## Components
 
-The kit is shadcn/ui on Base UI, in [`components/ui`](../app/src/renderer/src/components/ui). A component carries the theme as soon as it is added, but its stock heights, radii and fills are shadcn's, not the mocks': it is reshaped to them before a page uses it, and a page never restyles it locally. Reshaped so far: Button (heights 28, 32 and 24), Input group (28, radius 6), Tooltip, Dropdown menu, Alert dialog, the toast, and Sidebar (256 wide, 32 px items 2 px apart, 11 px group labels with a rule). `Chip` is this repo's own: the 28 px filter chip. `AgentTile` in [`equipment/`](../app/src/renderer/src/equipment) shows whether an agent has an item. A page that needs something the kit lacks gets a new shared component first.
+The kit is shadcn/ui on Base UI, in [`components/ui`](../app/src/renderer/src/components/ui). A component carries the theme as soon as it is added, but its stock heights, radii and fills are shadcn's, not the mocks': it is reshaped to them before a page uses it, and a page never restyles it locally. Reshaped so far: Button (heights 28, 32 and 24), Input group (28, radius 6), Tooltip, Dropdown menu, Alert dialog, the toast, and Sidebar (256 wide, 32 px items 2 px apart, 11 px group labels with a rule). `Chip` is this repo's own: the 28 px filter chip. `AgentToggle` in [`equipment/`](../app/src/renderer/src/equipment/AgentTile.tsx) is the one control for whether an agent has an item, on every page (AT1): a filled frame and the agent's own colour when it has it, a dashed frame and grey when not, no frame when a click can do nothing. A `?` in a dashed frame means the agent's files could not be read. `AgentTile` is the same logo without the click, for a legend. A page that needs something the kit lacks gets a new shared component first.
 
 Icons are Lucide through `lucide-react` (1.87.0, the set the mock uses; PT8), drawn at stroke 1.75. No other icon set is used.
 
 ## Rules a screen keeps
 
-- Green, amber and red mean state only (`--ok`, `--warn`, `--destructive`); category and CLI identity never reuse them ([PRODUCT.md](../PRODUCT.md)).
+- Green, amber and red mean state only (`--ok`, `--warn`, `--destructive`); category and CLI identity never reuse them ([PRODUCT.md](../PRODUCT.md)). An agent's colour is its brand's (`--agent-claude`, `--agent-codex`), and only its mark uses it (AT2).
 - Stop is the one red action, and its confirmation is the only red confirming button (PT9). Stop has no Undo; every other write answers with one toast whose Undo calls `journal.undo` on the entry the write returned.
 - Button labels are Title Case; other copy is sentence case (PT9).
 - Settings is a page of the main window, with no hero row (PT7).

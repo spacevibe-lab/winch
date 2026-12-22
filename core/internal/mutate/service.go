@@ -73,9 +73,11 @@ type CopyToParams struct {
 }
 
 // RemoveFromParams is the params of loadout.removeFrom: the item and the registry ids of the CLIs that lose it.
+// Expect is what the person was shown (optional).
 type RemoveFromParams struct {
-	ID   string   `json:"id"`
-	CLIs []string `json:"clis"`
+	ID     string         `json:"id"`
+	CLIs   []string       `json:"clis"`
+	Expect *RemovalExpect `json:"expect,omitempty"`
 }
 
 // IDsParams is the params of loadout.removeMany: item and hook ids, one per member.
@@ -96,7 +98,7 @@ func (s *Service) RemoveFrom(ctx context.Context, p RemoveFromParams) (RemoveFro
 	if err := ctx.Err(); err != nil {
 		return RemoveFromResult{}, err
 	}
-	return removeFrom(ctx, s.roots, p.ID, p.CLIs)
+	return removeFrom(ctx, s.roots, p.ID, p.CLIs, p.Expect)
 }
 
 // RemoveMany is loadout.removeMany (RB-E4).

@@ -31,12 +31,13 @@ type itemWire struct {
 	CLICells    map[string]CLICell `json:"cliCells,omitempty"`
 	Folder      string             `json:"folder,omitempty"`
 	RealPath    string             `json:"realPath,omitempty"`
+	Trail       []string           `json:"trail,omitempty"`
 	FirstSeen   *string            `json:"firstSeen,omitempty"`
 }
 
 // MarshalJSON adds key, and override when HasSkillOverride (null when the value is nil).
 func (i Item) MarshalJSON() ([]byte, error) {
-	w := itemWire{i.ID, i.CLI, i.Kind, i.Name, i.Entry, i.Description, i.Owner, i.Path, i.File, i.Removable, i.Scope, i.Project, i.InOther, nil, i.Key(), i.Cells, i.CLICells, i.Folder, i.RealPath, i.FirstSeen}
+	w := itemWire{i.ID, i.CLI, i.Kind, i.Name, i.Entry, i.Description, i.Owner, i.Path, i.File, i.Removable, i.Scope, i.Project, i.InOther, nil, i.Key(), i.Cells, i.CLICells, i.Folder, i.RealPath, i.Trail, i.FirstSeen}
 	if i.HasSkillOverride {
 		w.Override = json.RawMessage("null")
 		if i.SkillOverride != nil {
@@ -57,7 +58,7 @@ func (i *Item) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	*i = Item{ID: w.ID, CLI: w.CLI, Kind: w.Kind, Name: w.Name, Entry: w.Entry, Description: w.Description, Owner: w.Owner,
-		Path: w.Path, File: w.File, Removable: w.Removable, Scope: w.Scope, Project: w.Project, InOther: w.InOther, Cells: w.Cells, CLICells: w.CLICells, Folder: w.Folder, RealPath: w.RealPath, FirstSeen: w.FirstSeen}
+		Path: w.Path, File: w.File, Removable: w.Removable, Scope: w.Scope, Project: w.Project, InOther: w.InOther, Cells: w.Cells, CLICells: w.CLICells, Folder: w.Folder, RealPath: w.RealPath, Trail: w.Trail, FirstSeen: w.FirstSeen}
 	if len(w.Override) > 0 {
 		i.HasSkillOverride = true
 		return json.Unmarshal(w.Override, &i.SkillOverride)

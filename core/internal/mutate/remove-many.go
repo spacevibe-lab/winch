@@ -77,6 +77,9 @@ func (tx *Tx) removeMany(ids []string) (RemoveManyResult, error) {
 		}
 	}
 
+	if err := requireNoFolderOn(m, items); err != nil {
+		return RemoveManyResult{}, err
+	}
 	ops, err := tx.removeMembers(items)
 	if err != nil {
 		return RemoveManyResult{}, err

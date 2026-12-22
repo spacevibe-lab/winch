@@ -10,8 +10,9 @@ import { AgentTile } from './AgentTile'
 import { DetailPanel } from './DetailPanel'
 import { ItemList } from './ItemList'
 import { RemoveDialog } from './RemoveDialog'
-import { allMembers, buildItemRows, countFilters, filterRows, holds, planRemoval, shortPath, sortRows, type Filter, type ItemRow, type SlotState, type Sort } from './item-rows'
+import { allCopies, buildItemRows, countFilters, filterRows, holds, planRemoval, shortPath, sortRows, type Copies, type Filter, type ItemRow, type Slot, type SlotState, type Sort } from './item-rows'
 
+const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
 const skills = (n: number) => `${n} ${n === 1 ? 'skill' : 'skills'}`
 const dayText = (day: string) => new Date(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 
@@ -30,7 +31,9 @@ function Note({ title, text, action }: { title: string; text?: string; action?: 
 }
 
 function Legend({ rows }: { rows: ItemRow[] }) {
-  const sample = (state: SlotState) => rows.flatMap((r) => r.slots).find((s) => s.state === state)
+  const slots = rows.flatMap((r) => r.slots)
+  // A logo that can be clicked, when there is one: a read-only one has no frame.
+  const sample = (state: SlotState) => slots.find((s) => s.state === state && s.toggle.does !== 'none') ?? slots.find((s) => s.state === state)
   const labels: [SlotState, string][] = [
     ['has', 'has it'],
     ['via', "reads another agent's folder"],
@@ -67,7 +70,7 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' })
   const [selected, setSelected] = useState<string | null>(null)
-  const [removing, setRemoving] = useState<string | null>(null) // the row the dialog was opened for
+  const [removing, setRemoving] = useState<{ key: string; agents: string[] } | null>(null) // the row the dialog was opened for
 
   const scanFailed = loadout.scanError !== null && !loadout.scanning
   const all = useMemo(
@@ -76,12 +79,12 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
   )
   const counts = useMemo(() => countFilters(all, now), [all, now])
   const rows = useMemo(() => sortRows(filterRows(all, filter, query, now), sort, now), [all, filter, query, sort, now])
-  const everyMember = useMemo(() => (loadout.rows ? allMembers(loadout.rows, 'skill') : []), [loadout.rows])
+  const copies = useMemo(() => (loadout.rows ? allCopies(loadout.rows) : NO_COPIES), [loadout.rows])
   const row = rows.find((r) => r.key === selected) ?? null
-  const removals = row?.slots.filter(holds).map((s) => planRemoval(row, everyMember, [s.agent.id]).blocked) ?? []
+  const removals = row?.slots.filter(holds).map((s) => planRemoval(row, copies, [s.agent.id]).blocked) ?? []
   const removeBlocked = removals.includes(null) ? null : (removals[0] ?? 'no agent has it')
   // The row can leave the list under an open dialog; the dialog must not come back later, or for another skill.
-  const dialogRow = row && row.key === removing ? row : null
+  const dialogRow = rows.find((r) => r.key === removing?.key) ?? null
   useEffect(() => {
     if (removing && !dialogRow) setRemoving(null)
   }, [removing, dialogRow])
@@ -108,10 +111,16 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
     (filter.kind === 'missingIn' && agents.find((a) => a.id === filter.agent)) ||
     agents.toSorted((a, b) => counts.missingIn[b.id] - counts.missingIn[a.id])[0]
   const chip = (kind: Exclude<Filter['kind'], 'missingIn'>) => ({ pressed: filter.kind === kind, onClick: () => setFilter({ kind }) })
-  const copy = (r: ItemRow, agentId: string) => void loadout.write('loadout.copyTo', { id: r.writeId, targets: [agentId] })
   const remove = async (r: ItemRow, agentIds: string[]) => {
     setRemoving(null)
-    await loadout.write('loadout.removeFrom', { id: r.writeId, clis: agentIds })
+    // The files change outside Winch: the core refuses when the removal is no longer the one shown here.
+    const { paths, stillHave } = planRemoval(r, copies, agentIds)
+    await loadout.write('loadout.removeFrom', { id: r.writeId, clis: agentIds, expect: { paths, stillHave } })
+  }
+  const toggle = (r: ItemRow, { agent, toggle }: Slot) => {
+    if (toggle.does === 'copy') void loadout.write('loadout.copyTo', { id: r.writeId, targets: [agent.id] })
+    if (toggle.does === 'remove') void remove(r, [agent.id])
+    if (toggle.does === 'ask') setRemoving({ key: r.key, agents: toggle.agents })
   }
 
   return (
@@ -214,7 +223,7 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
                       busy={loadout.busy}
                       onSort={setSort}
                       onSelect={setSelected}
-                      onCopy={copy}
+                      onToggle={toggle}
                     />
                   ) : (
                     <div className="flex flex-col items-start gap-3 rounded-xl border bg-card p-4">
@@ -246,20 +255,21 @@ export function SkillsPage({ loadout, now, home }: { loadout: Loadout; now: Date
               busy={loadout.busy}
               short={short}
               onClose={() => setSelected(null)}
-              onCopy={(agentId) => copy(row, agentId)}
-              onRemove={() => setRemoving(row.key)}
+              onToggle={(slot) => toggle(row, slot)}
+              onRemove={() => setRemoving({ key: row.key, agents: [] })}
             />
-            {dialogRow && (
-              <RemoveDialog
-                row={dialogRow}
-                everyMember={everyMember}
-                busy={loadout.busy}
-                short={short}
-                onClose={() => setRemoving(null)}
-                onRemove={(ids) => void remove(dialogRow, ids)}
-              />
-            )}
           </>
+        )}
+        {dialogRow && (
+          <RemoveDialog
+            row={dialogRow}
+            asked={removing!.agents}
+            copies={copies}
+            busy={loadout.busy}
+            short={short}
+            onClose={() => setRemoving(null)}
+            onRemove={(ids) => void remove(dialogRow, ids)}
+          />
         )}
       </div>
     </>
