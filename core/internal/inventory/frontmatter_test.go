@@ -4,7 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"winch.spacevibe.dev/core/internal/goldentest"
 )
@@ -43,6 +45,32 @@ func TestFrontmatter(t *testing.T) {
 				t.Errorf("got %q\nwant %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A value may go on over indented lines, as YAML allows; a cut description would also be cut in a copy (SA1).
+func TestFrontmatterContinuedValues(t *testing.T) {
+	for _, c := range []struct{ name, header, want string }{
+		{"plain", "d: Reviews code for security\n  and also for style\n  and speed", "Reviews code for security and also for style and speed"},
+		{"double-quoted", "d: \"First line\n  second \\\"line\\\"\"", "First line second \"line\""},
+		{"single-quoted, with a colon", "d: 'Use when: asked\n  it''s: late'", "Use when: asked it's: late"},
+		{"a block marker with an indent", "d: >2-\n  a\n  b", "a b"},
+		{"a literal marker with the indent last", "d: |-2\n  a\n  b", "a\nb"},
+		{"an indented key is not part of the value", "d: one\n  model: opus", "one"},
+		{"a dash inside a started value is text, as in YAML", "d: Reviews for\n  - security\n  - style", "Reviews for - security - style"},
+		{"a list is not a value", "d:\n  - Read", ""},
+		{"a map is not a value", "d:\n  short: x", ""},
+		{"starts on the next line", "d:\n  Reviews code for security and\n  says what to fix first.", "Reviews code for security and says what to fix first."},
+		{"starts on the next line, quoted", "d:\n  \"Use when: asked\n  twice\"", "Use when: asked twice"},
+		{"wrapped with backslashes, as PyYAML writes it", "d: \"Use it \\u2014 checks style\\\n  \\ and says \\\"fix\\\".\"", "Use it \u2014 checks style and says \"fix\"."},
+		{"goes on after a blank line", "d: one\n\n  two", "one two"},
+		{"an indented key drops what came before it", "d: one\n  two\n  Context: x", "one"},
+		{"a comment is not part of the value", "d: one\n  # note", "one"},
+		{"a quote that never closes keeps its line", "d: \"one\n  two\nnext: x", "on"},
+	} {
+		if got := ParseFrontmatter("---\n" + c.header + "\n---\n")["d"]; got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }
 
@@ -85,5 +113,17 @@ func TestFrontmatterEdges(t *testing.T) {
 	}
 	if got := ParseFrontmatter("---\nd: >x\n  y\n---\n"); got["d"] != ">x" {
 		t.Errorf(">x is not a block marker, got %q", got)
+	}
+}
+
+// A header may be as large as the read cap, so a long value must not take quadratic time.
+func TestFrontmatterLongValue(t *testing.T) {
+	lines := strings.Repeat("  a\n", maxTextBytes/8)
+	for _, open := range []string{"d: a\n", "d: \"a\n", "d: 'a\n"} {
+		start := time.Now()
+		ParseFrontmatter("---\n" + open + lines + "next: x\n---\n")
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("%q took %s", open, took)
+		}
 	}
 }

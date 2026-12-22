@@ -48,10 +48,11 @@ export function AgentTile({ slot, className }: { slot: Slot; className?: string 
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-function hint({ toggle, alsoReads }: Slot): string | null {
+function hint({ toggle, alsoReads, copyDrops }: Slot): string | null {
   if (toggle.does === 'ask') return toggle.why
-  if (toggle.does === 'copy' && alsoReads.length > 0) return `${list.format(alsoReads)} ${alsoReads.length === 1 ? 'reads' : 'read'} it too`
-  return null
+  if (toggle.does !== 'copy') return null
+  const also = alsoReads.length > 0 && `${list.format(alsoReads)} ${alsoReads.length === 1 ? 'reads' : 'read'} it too`
+  return [also, copyDrops && 'some fields are dropped'].filter(Boolean).join(' · ') || null
 }
 
 // The logo as a switch, the one control every equipment page uses: a click gives the item to the agent or takes it away.

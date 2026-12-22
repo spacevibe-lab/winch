@@ -35,6 +35,24 @@ func TestTomlInstructions(t *testing.T) {
 	}
 }
 
+// The hand-matched patterns above stop at an escaped quote and miss what TOML allows, so a copy reads the key as TOML
+// first; it must not lose instructions the panel says it keeps (SA1).
+func TestAgentFieldsReadsInstructionsAsTOML(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"an escaped triple quote does not end the block", "developer_instructions = \"\"\"\nWrap in \\\"\"\"python\nNever delete files.\n\"\"\"\n", "Wrap in \"\"\"python\nNever delete files.\n"},
+		{"escapes in a block are read", `developer_instructions = """Match \\d+ and \"hi\"."""`, `Match \d+ and "hi".`},
+		{"one-line literal string", `developer_instructions = 'Keep \n as written'`, `Keep \n as written`},
+		{"indented key", `  developer_instructions = "x"`, "x"},
+		{"quoted key", `"developer_instructions" = "x"`, "x"},
+		{"a key of a table is not the subagent's", "[other]\ndeveloper_instructions = 'x'", ""},
+		{"what TOML refuses falls back to the pattern", "developer_instructions =\u00a0\"x\"", "x"},
+	} {
+		if _, got := agentFields(true, c.in); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
 // Swift: MutateText.stripHeader
 func TestStripHeader(t *testing.T) {
 	for _, c := range []struct{ in, want string }{

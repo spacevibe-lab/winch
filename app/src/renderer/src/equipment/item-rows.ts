@@ -25,6 +25,7 @@ export interface Slot {
   copyTo: string | null // the folder a copy would go into; null when no copy can be made
   copyBlocked: string | null // why a missing item cannot be copied, when the reason is not `readOnly`
   alsoReads: string[] // names of other agents without the item that read that folder too
+  copyDrops: string | null // fields a copy leaves out, as examples; null when a copy keeps everything
   toggle: Toggle
 }
 
@@ -70,6 +71,13 @@ export interface LastUsed {
 
 // The core's rule for a name it can write (`validName`, core/internal/mutate/items.go).
 const WRITABLE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+
+// A copied subagent is written anew in the format of the agent that gets it, with its name, description and instructions
+// only (SA1; `agentText`, core/internal/mutate/text.go). `drops` names fields the other agent's format has besides those.
+const SUBAGENT_FILE: Record<string, { ext: string; drops: string }> = {
+  claude: { ext: 'md', drops: 'model and sandbox mode' },
+  codex: { ext: 'toml', drops: 'tools and model' },
+}
 
 // An agent is on this Mac when the core lists a folder of its own, or says it could not read the agent's folders; the
 // registry alone names every agent Winch knows.
@@ -142,7 +150,7 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
   return [...byKey].map(([key, members]) => {
     // Two copies can share a name; the one whose folder has that name too is the likelier original.
     const writable = members.filter((m) => m.writable)
-    const source = writable.find((m) => items.get(m.id)!.entry === m.name) ?? writable[0]
+    const source = writable.find((m) => items.get(m.id)!.entry.replace(kind === 'agent' ? /\.(md|toml)$/ : '', '') === m.name) ?? writable[0]
     const first = items.get((source ?? members[0]).id)!
     const readOnly = source ? null : first.scope === 'project' ? 'project' : 'plugin'
     const copyName = kind === 'skill' ? first.entry : first.name
@@ -152,7 +160,7 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       const reported = first.cliCells[agent.id] ?? { state: 'missing' }
       const cell: ItemCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
       const read = members.filter((m) => m.readers.includes(agent.id))
-      const base = { agent, cell, folders: [], copyTo: null, copyBlocked: null, alsoReads: [] }
+      const base = { agent, cell, folders: [], copyTo: null, copyBlocked: null, alsoReads: [], copyDrops: null }
       if (read.length > 0) {
         const folderOf = (m: Member) => items.get(m.id)!.folder
         const own = read.some((m) => folders.find((f) => f.path === folderOf(m))?.ownedBy === agent.id)
@@ -165,10 +173,14 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       if (!WRITABLE_NAME.test(copyName)) {
         return { ...base, state: 'missing', copyBlocked: 'cannot be copied: its name may hold only lowercase letters, numbers and dashes' }
       }
-      const taken = [...items.values()].find((i) => i.folder === target.path && (kind === 'skill' ? i.entry : i.name).toLowerCase() === copyName)
-      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a folder named ${copyName} already holds ${taken.name}` }
+      const format = kind === 'agent' ? SUBAGENT_FILE[agent.id] : undefined
+      // Codex ignores a subagent file with a blank description, and the core would write one (codex-rs/agent-roles).
+      if (format && !first.description.trim()) return { ...base, state: 'missing', copyBlocked: 'cannot be copied: it has no description' }
+      const entry = format ? `${copyName}.${format.ext}` : copyName
+      const taken = [...items.values()].find((i) => i.folder === target.path && i.entry.toLowerCase() === entry)
+      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` }
       const alsoReads = agents.filter((a) => a.id !== agent.id && target.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
-      return { ...base, state: 'missing', copyTo: target.path, alsoReads }
+      return { ...base, state: 'missing', copyTo: target.path, alsoReads, copyDrops: format?.drops ?? null }
     })
 
     const row: Omit<ItemRow, 'slots'> = {

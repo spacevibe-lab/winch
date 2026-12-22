@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { CoreFailure, CoreMethod } from '@shared/methods'
 import type { JournalEntryRef, LoadoutRows, RegistryAgent, UsageResult } from '@shared/wire'
+import { coreText } from './core-text'
 
 const RESCAN_AFTER_MS = 5 * 60_000
 const UNDO_MS = 10_000
@@ -27,7 +28,7 @@ export interface Loadout extends LoadoutState {
 }
 
 const EMPTY: LoadoutState = { registry: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null }
-const messageOf = (error: unknown) => (error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.'
+const messageOf = (error: unknown) => coreText((error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
 
 // The core runs one scan at a time and may still hold one a closed or reloaded window asked for: wait for it.
 async function scanLogs(): Promise<UsageResult> {
@@ -174,7 +175,8 @@ export function useLoadout(): Loadout {
       if (writing.current) return false
       return exclusive(async () => {
         const { entry } = await window.winch.call<{ entry: JournalEntryRef }>(method, params)
-        offerUndo(entry, entry.label)
+        const label = coreText(entry.label)
+        offerUndo({ ...entry, label }, label)
       })
     },
     [exclusive, offerUndo],

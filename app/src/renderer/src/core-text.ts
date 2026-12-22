@@ -1,0 +1,9 @@
+// The core's sentences call a subagent an "agent", and its frozen goldens hold them (SV5). On screen an agent is Claude
+// Code or Codex, so the word is changed here, only where the core's fixed wording puts it, never inside a name or a path.
+export function coreText(text: string): string {
+  return text
+    .replace(/^(Copied|Removed) agent /, '$1 subagent ')
+    .replace(/^(This|The) agent /, '$1 subagent ')
+    .replace(/ already has an agent named /, ' already has a subagent named ')
+    .replace(/(, so (?:its |this )?(?:plugin )?(?:skills, )?)agent(s? (?:and hooks |cannot be |is not |are not ))/, '$1subagent$2')
+}

@@ -11,7 +11,8 @@ import (
 )
 
 // ParseFrontmatter reads the "---" header of a SKILL.md or an agent .md file. Flat "key: value" lines only,
-// values as text, ">" and "|" block scalars joined (folded with a space, literal with newlines). It is not a
+// values as text, ">" and "|" block scalars joined (folded with a space, literal with newlines), and a plain or quoted
+// value that goes on over indented lines folded with a space. It is not a
 // YAML parser: lists and nested maps are not understood and their lines are ignored. The result is empty when
 // the text has no header; with a repeated key the last one wins. Ported from Frontmatter.swift.
 //
@@ -41,7 +42,9 @@ func ParseFrontmatter(text string) map[string]string {
 			}
 			out[key] = trimSpace(strings.Join(block, sep))
 		} else {
-			out[key] = Unquote(raw)
+			value, used := continued(marker, lines[index+1:])
+			index += used
+			out[key] = Unquote(value)
 		}
 	}
 	return out
@@ -133,13 +136,102 @@ func isASCIILetter(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <
 
 func isKeyByte(b byte) bool { return isASCIILetter(b) || b >= '0' && b <= '9' || b == '_' || b == '-' }
 
-// isBlockMarker: ">" or "|", optionally followed by one "+" or "-".
+// continued is the value with the indented lines that go on from it (or start it, when its key's line has none), folded
+// with a space, and how many lines that took. A quoted value goes on to its closing quote, or not at all when there is
+// none. A plain one stops at a comment, and is only its first line when a "key: value" follows, which YAML refuses.
+func continued(value string, next []string) (string, int) {
+	used := 0
+	if value == "" {
+		if len(next) == 0 || !startsWithSpace(next[0]) {
+			return "", 0
+		}
+		value, used = trimSpace(next[0]), 1
+		if value == "" || value[0] == '#' || value == "-" || strings.HasPrefix(value, "- ") || !isQuote(value[0]) && looksLikeKey(value) {
+			return "", 0
+		}
+	}
+	switch {
+	case value[0] == '>' || value[0] == '|':
+		return value, used
+	case isQuote(value[0]):
+		return continuedQuote(value, next, used)
+	}
+	parts, first := []string{value}, used
+	for i := used; i < len(next); i++ {
+		text := trimSpace(next[i])
+		if text == "" {
+			continue
+		}
+		if !startsWithSpace(next[i]) || text[0] == '#' {
+			break
+		}
+		if looksLikeKey(text) {
+			return value, first
+		}
+		parts, used = append(parts, text), i+1
+	}
+	return strings.Join(parts, " "), used
+}
+
+// continuedQuote is continued for a quoted value. In double quotes a line may end with a backslash, which joins the next
+// line without a space; that line may start with an escaped space.
+func continuedQuote(value string, next []string, used int) (string, int) {
+	quote := value[:1]
+	var out strings.Builder
+	out.WriteString(quote)
+	quotes := 0 // single quotes so far: a doubled one is text, so an odd count at the end of a line closes the value
+	line, sep := value[1:], ""
+	for i := used; ; i++ {
+		if line != "" {
+			slashes := len(line) - len(strings.TrimRight(line, `\`))
+			joins := quote == `"` && slashes%2 == 1
+			if joins {
+				line = line[:len(line)-1]
+			}
+			out.WriteString(sep + line)
+			sep = " "
+			if joins {
+				sep = ""
+			}
+			body, ends := strings.CutSuffix(line, quote)
+			quotes += strings.Count(line, "'")
+			if quote == "'" && ends && quotes%2 == 1 || quote == `"` && ends && (len(body)-len(strings.TrimRight(body, `\`)))%2 == 0 {
+				return out.String(), i
+			}
+		}
+		if i == len(next) || next[i] != "" && !startsWithSpace(next[i]) {
+			return value, used // it never closes, so only its own line is its text
+		}
+		line = trimSpace(next[i])
+		if quote == `"` && strings.HasPrefix(line, `\ `) {
+			line = line[1:]
+		}
+	}
+}
+
+func isQuote(b byte) bool { return b == '"' || b == '\'' }
+
+func looksLikeKey(text string) bool {
+	return strings.HasSuffix(text, ":") || strings.Contains(text, ": ")
+}
+
+// isBlockMarker: ">" or "|", optionally followed by one "+" or "-" and one indent digit, in either order.
 func isBlockMarker(text string) bool {
 	if text == "" || (text[0] != '>' && text[0] != '|') {
 		return false
 	}
-	rest := text[1:]
-	return rest == "" || rest == "+" || rest == "-"
+	chomp, indent := 0, 0
+	for _, r := range text[1:] {
+		switch {
+		case r == '+' || r == '-':
+			chomp++
+		case r >= '1' && r <= '9':
+			indent++
+		default:
+			return false
+		}
+	}
+	return chomp <= 1 && indent <= 1
 }
 
 func startsWithSpace(line string) bool {

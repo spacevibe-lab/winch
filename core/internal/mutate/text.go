@@ -9,6 +9,7 @@ import (
 	"winch.spacevibe.dev/core/internal/inventory"
 	"winch.spacevibe.dev/core/internal/ojson"
 	"winch.spacevibe.dev/core/internal/textjs"
+	"winch.spacevibe.dev/core/internal/toml"
 	"winch.spacevibe.dev/core/internal/usage"
 )
 
@@ -44,10 +45,17 @@ func skillText(name, description, body string) string {
 	return "---\nname: " + name + "\ndescription: " + yamlValue(description) + "\n---\n\n" + textjs.Trim(body) + "\n"
 }
 
-// agentFields is what an agent file says, as the Node copy reads it: markdown header plus body, or the TOML keys.
+// agentFields is what an agent file says: markdown header plus body, or the TOML keys. The instructions are read as TOML;
+// the Node copy's pattern, which stops at an escaped quote, is only the fallback for a file the TOML reader cannot use.
 func agentFields(isTOML bool, text string) (description, instructions string) {
 	if isTOML {
-		return inventory.TOMLFields(text)["description"], tomlInstructions(text)
+		description = inventory.TOMLFields(text)["description"]
+		if v, ok := toml.Read(text).Value(nil, "developer_instructions"); ok {
+			if s, ok := v.AsString(); ok {
+				return description, s
+			}
+		}
+		return description, tomlInstructions(text)
 	}
 	return inventory.ParseFrontmatter(text)["description"], stripHeader(text)
 }

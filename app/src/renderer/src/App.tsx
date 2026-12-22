@@ -4,7 +4,7 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
-import { SkillsPage } from './equipment/SkillsPage'
+import { ItemPage } from './equipment/ItemPage'
 import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { AppSidebar } from './Sidebar'
@@ -52,8 +52,8 @@ export function App() {
       <SidebarProvider className="h-full min-h-0">
         <AppSidebar active={page} onSelect={setPage} scan={loadout} now={now} />
         <main className="flex min-w-0 flex-1 flex-col" data-page={page} data-core={core.kind}>
-          {page === 'skills' ? (
-            <SkillsPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          {page === 'skills' || page === 'subagents' ? (
+            <ItemPage key={page} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : (
             <>
               <PageHeader page={page} />

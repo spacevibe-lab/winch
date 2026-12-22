@@ -1,4 +1,4 @@
-// The Remove dialog's plan against what the core really does, on shared, linked and doubled skills: the plan's paths and
+// The Remove dialog's plan against what the core really does, on shared, linked and doubled skills and subagents: the plan's paths and
 // losers must be the core's, a plan it calls blocked must be refused, and Undo must restore every path.
 import { existsSync, lstatSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -99,17 +99,55 @@ const LAYOUTS: Record<string, () => void> = {
   },
 }
 
+function subagent(path: string, name: string | null = 'foo') {
+  mkdirSync(join(path, '..'), { recursive: true })
+  const toml = path.endsWith('.toml')
+  const head = name ? (toml ? `name = "${name}"\n` : `name: ${name}\n`) : ''
+  writeFileSync(path, toml ? `${head}description = "D"\ndeveloper_instructions = "Body"\n` : `---\n${head}description: D\n---\nBody\n`)
+}
+const claudeAgent = (n = 'foo.md') => at('.claude', 'agents', n)
+const codexAgent = (n = 'foo.toml') => at('.codex', 'agents', n)
+
+const AGENT_LAYOUTS: Record<string, () => void> = {
+  'one file each': () => (subagent(claudeAgent()), subagent(codexAgent())),
+  'only Claude Code': () => subagent(claudeAgent()),
+  'only Codex': () => subagent(codexAgent()),
+  'Codex links to the Claude Code file': () => (subagent(claudeAgent()), link(claudeAgent(), codexAgent('foo.md'))),
+  'Claude Code links to the Codex file': () => (subagent(codexAgent()), link(codexAgent(), claudeAgent('foo.toml'))),
+  'both link to a folder no agent reads': () => (subagent(at('dotfiles', 'foo.md')), link(at('dotfiles', 'foo.md'), claudeAgent()), link(at('dotfiles', 'foo.md'), codexAgent('foo.md'))),
+  'two files of Claude Code share a name': () => (subagent(claudeAgent()), subagent(claudeAgent('a-foo-old.md'))),
+  'Codex reads the file under another name': () => (subagent(claudeAgent(), null), link(claudeAgent(), codexAgent('bar.md'))),
+  'a project links to it': () => (subagent(claudeAgent()), link(claudeAgent(), at('work', 'spacevibe-bench', '.claude', 'agents', 'foo.md'))),
+  'Codex links to the Claude Code link': () => (subagent(at('dotfiles', 'foo.md')), link(at('dotfiles', 'foo.md'), claudeAgent()), link(claudeAgent(), codexAgent('foo.md'))),
+  'a link in the shared agents folder of both': () => {
+    subagent(at('dotfiles', 'foo.md'))
+    link(at('dotfiles', 'foo.md'), claudeAgent())
+    rmSync(at('.codex', 'agents'), { recursive: true })
+    symlinkSync(at('.claude', 'agents'), at('.codex', 'agents'))
+  },
+  'the Codex agents folder is the Claude Code one': () => {
+    subagent(claudeAgent())
+    rmSync(at('.codex', 'agents'), { recursive: true })
+    symlinkSync(at('.claude', 'agents'), at('.codex', 'agents'))
+  },
+}
+
+const CASES = [
+  ...Object.entries(LAYOUTS).map(([name, build]) => ({ kind: 'skill' as const, name, build })),
+  ...Object.entries(AGENT_LAYOUTS).map(([name, build]) => ({ kind: 'agent' as const, name, build })),
+]
+
 describe('planRemoval says what loadout.removeFrom does', () => {
-  for (const [name, build] of Object.entries(LAYOUTS)) {
+  for (const { kind, name, build } of CASES) {
     for (const asked of [['claude'], ['codex'], ['claude', 'codex']]) {
-      it(`${name}: ${asked.join(' and ')}`, async () => {
+      it(`${kind}, ${name}: ${asked.join(' and ')}`, async () => {
         build()
         const { clis } = (await conn.call('clis.registry')) as { clis: RegistryAgent[] }
         const loadout = (await conn.call('loadout.rows')) as LoadoutRows
-        const row = buildItemRows(loadout, clis, 'skill').find((r) => r.name === 'foo' && !r.project)!
+        const row = buildItemRows(loadout, clis, kind).find((r) => r.name === 'foo' && !r.project)!
         expect(row).toBeDefined()
         const holders = asked.filter((id) => row.members.some((m) => m.readers.includes(id)))
-        if (holders.length === 0) return // the dialog does not offer an agent without the skill
+        if (holders.length === 0) return // the dialog does not offer an agent without the item
         const copies = allCopies(loadout)
         const plan = planRemoval(row, copies, holders)
 
