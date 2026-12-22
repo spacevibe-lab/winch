@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Copy, X } from 'lucide-react'
+import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { AgentTile } from './AgentTile'
 import { holds, type ItemRow, type Slot } from './item-rows'
@@ -11,7 +12,7 @@ function Folder({ path }: { path: string }) {
 function SlotLine({ slot, copyFrom, max, busy, short, onCopy }: { slot: Slot; copyFrom: string | null; max: number; busy: boolean; short: (p: string) => string; onCopy: () => void }) {
   const { agent, cell } = slot
   return (
-    <li className="flex min-h-13 items-center gap-3 border-b py-2 last:border-b-0" data-agent={agent.id}>
+    <li className={cn('flex min-h-13 items-center gap-3 border-b py-2 last:border-b-0', slot.copyDrops && 'items-start')} data-agent={agent.id}>
       <AgentTile slot={slot} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="font-medium">{agent.name}</span>
@@ -21,12 +22,13 @@ function SlotLine({ slot, copyFrom, max, busy, short, onCopy }: { slot: Slot; co
           {slot.state === 'missing' && (slot.copyTo ? (
               <>Missing · a copy{copyFrom && <> of <Folder path={short(copyFrom)} /></>} goes to <Folder path={short(slot.copyTo)} /></>
             ) : slot.copyBlocked ? `Missing · ${slot.copyBlocked}` : 'Missing')}
+          {slot.copyDrops && <span className="mt-0.5 block">Keeps the name, description and instructions. Other fields, such as {slot.copyDrops}, are dropped.</span>}
           {slot.state === 'unknown' && 'Not known: some of its files could not be read'}
           {slot.state === 'notRead' && 'Winch does not read its project folders'}
         </span>
       </span>
       {slot.copyTo && (
-        <Button variant="outline" disabled={busy} onClick={onCopy} aria-label={`Copy to ${agent.name}`}>
+        <Button variant="outline" className="self-center" disabled={busy} onClick={onCopy} aria-label={`Copy to ${agent.name}`}>
           <Copy strokeWidth={1.75} />
           Copy
         </Button>

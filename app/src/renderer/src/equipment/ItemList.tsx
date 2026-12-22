@@ -4,6 +4,7 @@ import { cn } from 'cn'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { AgentTile } from './AgentTile'
 import { lastUsed, type ItemRow, type Slot, type Sort } from './item-rows'
+import type { KindWords } from './kind-words'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block', end: 'w-3.5 shrink-0' }
@@ -58,14 +59,15 @@ function CopyTile({ row, slot, busy, onCopy }: { row: ItemRow; slot: Slot; busy:
               · {list.format(slot.alsoReads)} {slot.alsoReads.length === 1 ? 'reads' : 'read'} it too
             </span>
           )}
+          {slot.copyDrops && <span className="text-muted-foreground"> · some fields are dropped</span>}
         </span>
       </TooltipContent>
     </Tooltip>
   )
 }
 
-export function ItemList({ label, rows, selected, sort, now, busy, onSort, onSelect, onCopy }: {
-  label: string
+export function ItemList({ words, rows, selected, sort, now, busy, onSort, onSelect, onCopy }: {
+  words: KindWords
   rows: ItemRow[]
   selected: string | null
   sort: Sort
@@ -77,7 +79,7 @@ export function ItemList({ label, rows, selected, sort, now, busy, onSort, onSel
 }) {
   const listRef = useRef<HTMLUListElement>(null)
   const at = rows.findIndex((r) => r.key === selected)
-  const tiles = rows[0]?.slots.length ?? 0
+  const strip = { width: Math.max((rows[0]?.slots.length ?? 0) * 28, words.agentsColumn.minWidth) }
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -95,20 +97,20 @@ export function ItemList({ label, rows, selected, sort, now, busy, onSort, onSel
     <div className="@container/list overflow-hidden rounded-xl border bg-card">
       <div className="flex h-9 items-center gap-3 border-b pr-3 pl-4 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1">
-          <SortHeader label={label} by="name" sort={sort} onSort={onSort} />
+          <SortHeader label={words.column} by="name" sort={sort} onSort={onSort} />
         </span>
         <span className={COLUMN.used}>
           <SortHeader label="Last used" by="lastUsed" sort={sort} onSort={onSort} />
         </span>
-        <span className="shrink-0 whitespace-nowrap" style={{ width: Math.max(tiles * 28, 84) }}>
-          Pinned agents
+        <span className="shrink-0 whitespace-nowrap" style={strip}>
+          {words.agentsColumn.label}
         </span>
         <span className={COLUMN.end} />
       </div>
       <ul
         ref={listRef}
         role="listbox"
-        aria-label={`${label}s`}
+        aria-label={`${words.column}s`}
         tabIndex={0}
         aria-activedescendant={at >= 0 ? `row-${at}` : undefined}
         className="group/listbox flex flex-col rounded-b-xl outline-none focus-visible:not-has-aria-selected:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
@@ -131,11 +133,11 @@ export function ItemList({ label, rows, selected, sort, now, busy, onSort, onSel
                 {row.readOnly && <Lock className="size-3 shrink-0 text-muted-foreground" strokeWidth={1.75} role="img" aria-label="Read-only" />}
               </span>
               <span className="truncate text-xs text-muted-foreground">
-                {[row.readOnly === 'plugin' ? row.owner : (row.project?.split('/').at(-1) ?? 'Global'), row.description].filter(Boolean).join(' · ')}
+                {[row.readOnly === 'plugin' ? words.plugin(row.owner) : (row.project?.split('/').at(-1) ?? 'Global'), row.description].filter(Boolean).join(' · ')}
               </span>
             </span>
             <span className={cn(COLUMN.used, 'whitespace-nowrap text-muted-foreground')}>{lastUsed(row, now).label}</span>
-            <span className="flex shrink-0 items-center gap-1" style={{ width: Math.max(tiles * 28, 84) }}>
+            <span className="flex shrink-0 items-center gap-1" style={strip}>
               {row.slots.map((slot) =>
                 slot.copyTo ? (
                   <CopyTile key={slot.agent.id} row={row} slot={slot} busy={busy} onCopy={() => onCopy(row, slot.agent.id)} />

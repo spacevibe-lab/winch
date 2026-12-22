@@ -219,6 +219,43 @@ describe('project skills', () => {
   })
 })
 
+describe('subagents', () => {
+  const file = (name: string, cli: 'claude' | 'codex', entry = `${name}.${cli === 'claude' ? 'md' : 'toml'}`, more: Partial<InventoryItem> = {}) => {
+    const dir = `/h/.${cli}/agents`
+    const cells = cli === 'claude' ? { claude: ran(1, '2026-12-21'), codex: missing } : { claude: missing, codex: ran(1, '2026-12-21') }
+    return item(name, cli, cells, {
+      id: `${cli}:agent:local:${entry}`, kind: 'agent', entry, folder: dir, path: `${dir}/${entry}`, realPath: `${dir}/${entry}`, key: `agent::${name}`, ...more,
+    })
+  }
+  const folders = ['claude', 'codex'].map((id) => ({ ...folder(`/h/.${id}/agents`, id), kind: 'agent' as const }))
+  const agentRows = (items: InventoryItem[]) => buildItemRows(loadout(items, [], folders), AGENTS, 'agent')
+
+  it('says which fields a copy drops, in each direction (SA1)', () => {
+    const [toCodex, toClaude] = [agentRows([file('rev', 'claude')])[0].slots[1], agentRows([file('rev', 'codex')])[0].slots[0]]
+    expect(toCodex).toMatchObject({ copyTo: '/h/.codex/agents', copyDrops: 'tools and model' })
+    expect(toClaude).toMatchObject({ copyTo: '/h/.claude/agents', copyDrops: 'model and sandbox mode' })
+  })
+  it('says nothing is dropped for a skill, which is copied whole', () => {
+    expect(rowsOf(loadout([item('tdd', 'claude', { claude: ran(1, null), codex: missing })]))[0].slots[1].copyDrops).toBeNull()
+  })
+  it.each(['', '   '])('offers no copy with the description "%s", because Codex would ignore the file', (description) => {
+    const [row] = agentRows([file('rev', 'claude', 'rev.md', { description })])
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: it has no description' })
+  })
+  it('offers no copy when the file it would write holds another subagent', () => {
+    const row = agentRows([file('rev', 'claude'), file('other', 'codex', 'rev.toml')]).find((r) => r.name === 'rev')!
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: a file named rev.toml already holds other' })
+  })
+  it('offers the copy when only the file of the other format has that name', () => {
+    const row = agentRows([file('rev', 'claude'), file('other', 'codex', 'rev.md')]).find((r) => r.name === 'rev')!
+    expect(row.slots[1].copyTo).toBe('/h/.codex/agents')
+  })
+  it('copies the file named like the subagent when two files share its name', () => {
+    const [row] = agentRows([file('rev', 'claude', 'a-old.md', { description: 'Old' }), file('rev', 'claude')])
+    expect(row).toMatchObject({ writeId: 'claude:agent:local:rev.md', copyFrom: '/h/.claude/agents/rev.md' })
+  })
+})
+
 describe('shortPath', () => {
   it('shortens only the home folder', () => {
     expect(shortPath('/h/.claude/skills', '/h')).toBe('~/.claude/skills')
