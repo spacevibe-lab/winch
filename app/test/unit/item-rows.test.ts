@@ -256,14 +256,10 @@ describe('subagents', () => {
   })
 
   const removal = (items: InventoryItem[], agent = 0) => agentRows(items).find((r) => r.name === 'rev')!.slots[agent].toggle
-  it('says that off and on again gives the other agent\'s version', () => {
-    expect(removal([file('rev', 'claude'), file('rev', 'codex')])).toEqual({ does: 'remove', why: "turning it on again copies Codex's version" })
-    expect(removal([file('rev', 'claude'), file('rev', 'codex')], 1)).toEqual({ does: 'remove', why: "turning it on again copies Claude Code's version" })
-  })
-  it('says that only Undo brings it back when the other version cannot be copied', () => {
-    const undoOnly = { does: 'remove', why: 'only Undo brings it back' }
-    expect(removal([file('rev', 'claude'), file('rev', 'codex', 'rev.toml', { description: '' })])).toEqual(undoOnly)
-    expect(removal([file('rev', 'claude', 'mine.md'), file('rev', 'codex'), file('other', 'claude', 'rev.md')])).toEqual(undoOnly)
+  it('says that only Undo brings a version back, because a copy is made from the other agent\'s', () => {
+    const why = (name: string) => `only Undo brings this version back, a new copy is made from ${name}'s`
+    expect(removal([file('rev', 'claude'), file('rev', 'codex')])).toEqual({ does: 'remove', why: why('Codex') })
+    expect(removal([file('rev', 'claude'), file('rev', 'codex')], 1)).toEqual({ does: 'remove', why: why('Claude Code') })
   })
   it('asks when one click removes two files that share the name', () => {
     const items = [file('rev', 'claude'), file('rev', 'claude', 'a-old.md'), file('rev', 'codex')]
@@ -319,6 +315,16 @@ describe('what a click on a logo does', () => {
   it('asks when another skill of the same agent stands on it', () => {
     const qa = item('qa', 'claude', cells, { owner: 'link', trail: ['/h/.claude/skills/qa', '/h/.claude/skills/foo/qa/SKILL.md'] })
     expect(toggles([claude(), qa, codex()]).claude).toEqual({ does: 'ask', agents: ['claude'], why: 'qa goes too' })
+  })
+
+  it('does not ask when one folder is read under two paths', () => {
+    const real = '/h/.agents/skills/foo'
+    const own = codex({ trail: [real, `${real}/SKILL.md`], realPath: real })
+    const shared = codex({ id: 'codex:skill:agents:foo', folder: '/h/.agents/skills', path: real, realPath: real, removable: false })
+    const folders = [FOLDERS[0], { ...FOLDERS[1], realPath: '/h/.agents/skills' }, FOLDERS[2]]
+    const at = (l: LoadoutRows) => rowsOf(l)[0].slots[1].toggle
+    expect(at(loadout([claude(), own], [shared], folders))).toEqual({ does: 'remove' })
+    expect(at(loadout([claude(), codex()], [shared]))).toEqual({ does: 'ask', agents: ['codex'], why: '2 copies go' })
   })
 
   it('says what kind goes along when it is not a skill', () => {

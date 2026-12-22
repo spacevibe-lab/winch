@@ -168,14 +168,14 @@ test('a click on a lit logo removes at once, and Undo brings back the fields a c
   expect(readFileSync(file)).toEqual(before)
 })
 
-test('says before "off" that "on" takes the other version, and a refused Undo says what to undo first', async () => {
+test('says before "off" that a new copy is the other version, and a refused Undo says what to undo first', async () => {
   const files = [claudeFile('security-reviewer'), codexFile('security-reviewer')]
   const before = files.map((f) => readFileSync(f, 'utf8'))
   await open()
   const off = row('security-reviewer').getByRole('button', { name: 'Remove security-reviewer from Claude Code' })
   await expect(page.getByText('Logs scanned just now')).toBeVisible()
   await off.hover()
-  await expect(page.getByText("Remove from Claude Code · turning it on again copies Codex's version")).toBeVisible()
+  await expect(page.getByText("Remove from Claude Code · only Undo brings this version back, a new copy is made from Codex's")).toBeVisible()
   await shot('off-hover')
   await off.click()
   await row('security-reviewer').getByRole('button', { name: 'Copy security-reviewer to Claude Code' }).click()

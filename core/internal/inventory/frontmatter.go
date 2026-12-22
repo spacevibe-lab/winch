@@ -198,35 +198,36 @@ func fieldValue(first string, next []string) (string, int) {
 	case isQuote(first[0]):
 		return quoted(first, next, used)
 	case first[0] == '>' || first[0] == '|':
-		return marker, used
+		return trimSpace(first), used
 	}
 	return plain(first, next, used)
 }
 
-// plain is a value without quotes. It stops at a comment, and is only its first line when a "key: value" follows, which
-// YAML refuses.
+// plain is a value without quotes. It is only its first line when a "key: value" follows, which YAML refuses. A comment
+// after it is left out, but only where YAML takes the value: else the "#" is text of someone who did not think of YAML.
 func plain(first string, next []string, used int) (string, int) {
-	start := withoutComment(first)
-	if start != trimSpace(first) {
-		return start, used
-	}
-	lines, end := []string{start}, used
+	lines, end := []string{trimSpace(first)}, used
 	for i := used; i < len(next); i++ {
 		line := trimSpace(next[i])
-		text := withoutComment(line)
-		if line != "" && (text == "" || !startsWithSpace(next[i])) {
+		if line != "" && (line[0] == '#' || !startsWithSpace(next[i])) {
 			break
 		}
-		if looksLikeKey(text) {
-			return start, used
+		if looksLikeKey(withoutComment(line)) {
+			return lines[0], used
 		}
-		lines = append(lines, text)
-		if text != "" {
+		lines = append(lines, line)
+		if line != "" {
 			end = i + 1
 		}
-		if text != line {
-			break
-		}
+	}
+	lines = lines[:1+end-used]
+	last := len(lines) - 1
+	valid := !strings.ContainsRune("[]{}&*!%@`,", rune(first[0])) && !strings.HasPrefix(first, "- ") && !looksLikeKey(withoutComment(lines[0]))
+	for _, line := range lines[:last] {
+		valid = valid && withoutComment(line) == line
+	}
+	if valid {
+		lines[last] = withoutComment(lines[last])
 	}
 	return folded(lines), end
 }
@@ -258,11 +259,13 @@ func foldBreak(empty int) string {
 }
 
 // quoted is a quoted value, folded up to its closing quote. One that never closes is only its own line. In double quotes a
-// line may end with a backslash, which joins the next line without a space.
+// line may end with a backslash, which joins the next line without a space. A quote with text after it is text too: YAML
+// refuses it, but people write it, and then the last quote that ends a line closes the value.
 func quoted(first string, next []string, used int) (string, int) {
 	quote := first[0]
 	out := []byte{quote}
-	line, joined, empty := first[1:], true, 0
+	line, joined, empty, valid := first[1:], true, 0, true
+	closed, closedAt := 0, 0
 	for i := used; ; i++ {
 		if i > used && line == "" {
 			empty++
@@ -270,14 +273,22 @@ func quoted(first string, next []string, used int) (string, int) {
 			if !joined || empty > 0 {
 				out = append(out, foldBreak(empty)...)
 			}
-			text, end := quotedLine(line, quote)
+			text, end, inner := quotedLine(line, quote, valid)
 			out = append(out, text...)
+			valid = valid && !inner
 			if end == closes {
-				return Unquote(string(append(out, quote))), i
+				if valid {
+					return Unquote(string(append(out, quote))), i
+				}
+				closed, closedAt = len(out), i
+				out = append(out, quote)
 			}
 			joined, empty = end == joins, 0
 		}
 		if i == len(next) || next[i] != "" && !startsWithSpace(next[i]) {
+			if closed > 0 {
+				return Unquote(string(append(out[:closed], quote))), closedAt
+			}
 			return Unquote(first), used
 		}
 		line = strings.TrimLeftFunc(next[i], unicode.IsSpace)
@@ -292,28 +303,34 @@ const (
 	joins          // a backslash takes the line break away
 )
 
-// quotedLine is a line's part of a quoted value, without the spaces at its end unless one is escaped, and how it ends. A
-// quote with text after it is text too: YAML refuses it, but people write it.
-func quotedLine(line string, quote byte) (string, lineEnd) {
+// quotedLine is a line's part of a quoted value, without the spaces at its end unless one is escaped, how it ends, and
+// whether it holds a quote with text after it. `valid` says that no line before it does: only then may a comment follow the
+// closing quote, and are two single quotes always one that is text.
+func quotedLine(line string, quote byte, valid bool) (text string, end lineEnd, inner bool) {
 	kept := 0
 	for i := 0; i < len(line); i++ {
 		switch {
 		case quote == '"' && line[i] == '\\':
 			i++
 			if i == len(line) {
-				return line[:i-1], joins
+				return line[:i-1], joins, inner
 			}
 			kept = i + 1
 		case line[i] != quote:
 		case quote == '\'' && strings.HasPrefix(line[i+1:], "'"):
 			i++
-		default:
-			if rest := strings.TrimLeft(line[i+1:], " \t"); rest == "" || rest[0] == '#' && len(rest) < len(line)-i-1 {
-				return line[:i], closes
+			if (inner || !valid) && strings.TrimLeft(line[i+1:], " \t") == "" {
+				return line[:i], closes, inner
 			}
+		default:
+			rest := strings.TrimLeft(line[i+1:], " \t")
+			if rest == "" || valid && !inner && rest[0] == '#' && len(rest) < len(line)-i-1 {
+				return line[:i], closes, inner
+			}
+			inner = true
 		}
 	}
-	return line[:kept] + strings.TrimRightFunc(line[kept:], unicode.IsSpace), goesOn
+	return line[:kept] + strings.TrimRightFunc(line[kept:], unicode.IsSpace), goesOn, inner
 }
 
 // withoutComment is a plain line up to its comment: a "#" at its start or after a space.
