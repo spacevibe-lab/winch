@@ -11,7 +11,10 @@ test('the app starts its core on the fixture home', async () => {
     const page = await app.firstWindow()
     await expect(page.locator('main[data-core]')).toHaveAttribute('data-core', 'ready', { timeout: 20_000 })
     const nav = page.locator('[data-slot="sidebar-menu-button"]')
-    await expect(nav).toHaveCount(10)
+    await expect(nav).toHaveCount(12)
+    await expect(page.locator('[data-slot="sidebar-group-label"]')).toHaveText(['Control', 'Balance', 'Watch', 'Clean up', 'Setup'])
+    // Group labels are 11px: `cn` must not drop the size beside the text colour.
+    await expect(page.locator('[data-slot="sidebar-group-label"]').first()).toHaveCSS('font-size', '11px')
 
     const isolated = await page.evaluate(() => ({
       require: typeof (globalThis as Record<string, unknown>).require,
@@ -31,7 +34,7 @@ test('the app starts its core on the fixture home', async () => {
     expect(rows).toBeGreaterThan(0)
 
     await nav.filter({ hasText: 'Limits' }).click()
-    await expect(page.locator('main h1')).toHaveText('Limits')
+    await expect(page.locator('[data-slot="page-title"]')).toHaveText('Limits')
     await expect(nav.filter({ hasText: 'Limits' })).toHaveAttribute('aria-current', 'page')
   } finally {
     await app.close()

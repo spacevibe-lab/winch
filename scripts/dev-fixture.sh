@@ -5,8 +5,8 @@
 #   scripts/dev-fixture.sh --shots <dir>      build, then write headless screenshots (no window) into <dir>, one per page
 #   scripts/dev-fixture.sh --prepare          build the core and print the environment, do not start the app
 #
-# SPACEVIBE_SHOT_SCREEN picks the pages to shoot, a comma list of page keys (inbox, skills, subagents, hooks, rules,
-# clean, limits, activity, agents, settings); every page by default. Shots are 1440x900.
+# SPACEVIBE_SHOT_SCREEN picks the pages to shoot, a comma list of page keys (inbox, hooks, rules, mcp,
+# skills, subagents, limits, usage, activity, storage, agents, settings); every page by default. Shots are 1440x900.
 #
 # What the fake process list says (written by fixture-home.mjs to <home>/.spacevibe/activity-proc.json, used because
 # SPACEVIBE_TEST=1 and SPACEVIBE_PROC_FIXTURE name it; the pids are made up and only the fake answers for them):

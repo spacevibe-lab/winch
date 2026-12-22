@@ -21,7 +21,7 @@ test('one shot per page', async () => {
     const nav = page.locator('[data-slot="sidebar-menu-button"]')
     for (const p of pages) {
       await nav.filter({ has: page.getByText(p.label, { exact: true }) }).click()
-      await expect(page.locator('main h1')).toHaveText(p.label)
+      await expect(page.locator('[data-slot="page-title"]')).toHaveText(p.label)
       await page.screenshot({ path: join(dir, `${p.key}.png`) })
     }
   } finally {
