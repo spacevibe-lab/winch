@@ -72,7 +72,7 @@ export function FailurePanel({ row, agent, now, short, onClose }: { row: Failure
       <pre className="max-h-48 w-full overflow-y-auto rounded-lg border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{short(f.title)}</pre>
       <dl className="flex flex-col gap-3">
         <Field label="Last error">
-          <span className="whitespace-pre-wrap">{short(f.reason)}</span>
+          <span className="whitespace-pre-wrap">{row.reason}</span>
           {f.exit !== null && <span className="block text-xs text-muted-foreground">Exit code {f.exit}</span>}
         </Field>
         {f.hook && (

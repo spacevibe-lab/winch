@@ -21,6 +21,7 @@ export interface FailureRow {
   key: string
   failure: ActivityFailure
   name: string
+  reason: string
   since: 'failing' | 'passed' | 'unknown' // unknown for a hook: the core records later passes of commands only
 }
 
@@ -67,14 +68,14 @@ function stopBlocked(s: ActivitySession, all: ActivitySession[]): string | null 
 
 // A session that has ended is not listed: the page counts open sessions. The oldest comes first and a list keeps its order
 // while its ages move; only a waiting session goes by how long it has waited.
-export function sessionRows(report: ActivityReport): SessionRow[] {
+export function sessionRows(report: ActivityReport, short: (text: string) => string = (text) => text): SessionRow[] {
   const waited = (s: ActivitySession) => (s.state === 'waiting' ? (s.lastWriteAgoMs ?? 0) : 0)
   return report.sessions
     .flatMap((session): SessionRow[] => {
       const { state, currentTool } = session
       if (state === 'ended') return []
       // The open tool of a waiting session is the question itself.
-      const now = state === 'waiting' || !currentTool ? null : currentTool.target || currentTool.name
+      const now = state === 'waiting' || !currentTool ? null : short(currentTool.target) || currentTool.name
       return [{ key: `${session.cli}:${session.id}:${session.pid}`, session, state, title: titleOf(session), now, stopBlocked: stopBlocked(session, report.sessions) }]
     })
     .sort(
@@ -126,7 +127,7 @@ export function failureRows(report: ActivityReport, hooks: InventoryHook[], shor
   return report.failures
     .map((failure): FailureRow => {
       const hook = failure.hook && hooks.find((h) => h.hash === failure.hook!.hash)
-      return { key: `${failure.kind}:${failure.cli}:${failure.key}`, failure, name: hook ? hookName(hook) : short(failure.title), since: failure.laterPass !== null ? 'passed' : failure.kind === 'hook' ? 'unknown' : 'failing' }
+      return { key: `${failure.kind}:${failure.cli}:${failure.key}`, failure, name: hook ? hookName(hook) : short(failure.title), reason: short(failure.reason), since: failure.laterPass !== null ? 'passed' : failure.kind === 'hook' ? 'unknown' : 'failing' }
     })
     .sort((a, b) => SINCE_ORDER.indexOf(a.since) - SINCE_ORDER.indexOf(b.since) || last(b.failure) - last(a.failure) || a.key.localeCompare(b.key))
 }
@@ -147,7 +148,7 @@ export const filterFailures = (rows: FailureRow[], filter: FailureFilter, projec
     (r) =>
       (filter === 'all' || r.since === filter || r.failure.kind === filter) &&
       (!project || r.failure.projects.includes(project)) &&
-      matches(query, r.name, r.failure.title, r.failure.reason, ...r.failure.projects),
+      matches(query, r.name, r.failure.title, r.reason, ...r.failure.projects),
   )
 
 export const projectsOf = (names: (string | null)[]): { name: string; count: number }[] =>

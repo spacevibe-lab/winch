@@ -55,14 +55,14 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
 
   const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id
   const short = useMemo(() => (text: string) => (home ? text.replaceAll(`${home}/`, '~/') : text), [home])
-  const sessions = useMemo(() => (report ? sessionRows(report) : []), [report])
+  const sessions = useMemo(() => (report ? sessionRows(report, short) : []), [report, short])
   const failures = useMemo(() => (report ? failureRows(report, hooks, short) : []), [report, hooks, short])
   const shownSessions = filterSessions(sessions, sessionFilter, project, query)
   const shownFailures = filterFailures(failures, failureFilter, project, query)
   const session = view === 'sessions' ? shownSessions.find((r) => r.key === selected) : undefined
   const failure = view === 'failures' ? shownFailures.find((r) => r.key === selected) : undefined
-  const toStop = sessions.find((r) => r.key === asking)
-  // A session can end under an open dialog; the dialog must not come back later.
+  const toStop = sessions.find((r) => r.key === asking && r.stopBlocked === null)
+  // A session can end under an open dialog, or be opened in a second process; the dialog must not come back later.
   useEffect(() => {
     if (asking && !toStop) setAsking(null)
   }, [asking, toStop])
@@ -81,7 +81,10 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
 
   const stop = async ({ session: s, title }: SessionRow) => {
     setAsking(null)
-    if (stopRunning) return
+    if (stopRunning) {
+      toast.warning(`${title} was not stopped`, { description: 'Winch is still stopping another session. Try again in a moment.' })
+      return
+    }
     stopRunning = true
     setStopping(true)
     try {
@@ -158,10 +161,10 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
           </DropdownMenu>
         </div>
         {view === 'sessions' && shownSessions.length > 0 && (
-          <SessionList rows={shownSessions} selected={selected} agentName={agentName} short={short} busy={stopping} onSelect={setSelected} onStop={(r) => setAsking(r.key)} />
+          <SessionList rows={shownSessions} selected={selected} agentName={agentName} busy={stopping} onSelect={setSelected} onStop={(r) => setAsking(r.key)} />
         )}
         {view === 'failures' && shownFailures.length > 0 && (
-          <FailureList rows={shownFailures} selected={selected} agentName={agentName} short={short} now={now} onSelect={setSelected} />
+          <FailureList rows={shownFailures} selected={selected} agentName={agentName} now={now} onSelect={setSelected} />
         )}
         {(view === 'sessions' ? shownSessions : shownFailures).length === 0 && <NoMatch noun={view === 'sessions' ? 'session' : 'failure'} onClear={clear} />}
       </>

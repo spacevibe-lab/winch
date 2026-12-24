@@ -17,11 +17,10 @@ export const SINCE_HINT = { failing: 'No later run passed in the logs', unknown:
 export const timesText = (n: number) => (`${n} ${n === 1 ? 'time' : 'times'}`)
 export const sessionsText = (n: number) => `${n} ${n === 1 ? 'session' : 'sessions'}`
 
-export function FailureList({ rows, selected, agentName, short, now, onSelect }: {
+export function FailureList({ rows, selected, agentName, now, onSelect }: {
   rows: FailureRow[]
   selected: string | null
   agentName: (id: string) => string
-  short: (text: string) => string
   now: Date
   onSelect: (key: string | null) => void
 }) {
@@ -55,7 +54,7 @@ export function FailureList({ rows, selected, agentName, short, now, onSelect }:
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="truncate font-mono text-xs" title={row.name}>{row.name}</span>
-                <span className="truncate text-xs text-muted-foreground" title={short(f.reason)}>{short(f.reason)}</span>
+                <span className="truncate text-xs text-muted-foreground" title={row.reason}>{row.reason}</span>
               </span>
             </span>
             <span className={AGENT}>

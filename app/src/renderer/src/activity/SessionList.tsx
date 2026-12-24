@@ -41,11 +41,10 @@ function StateCell({ row }: { row: SessionRow }) {
   )
 }
 
-export function SessionList({ rows, selected, agentName, short, busy, onSelect, onStop }: {
+export function SessionList({ rows, selected, agentName, busy, onSelect, onStop }: {
   rows: SessionRow[]
   selected: string | null
   agentName: (id: string) => string
-  short: (text: string) => string
   busy: boolean
   onSelect: (key: string | null) => void
   onStop: (row: SessionRow) => void
@@ -64,8 +63,7 @@ export function SessionList({ rows, selected, agentName, short, busy, onSelect, 
   return (
     <GroupedList label="Sessions" head={head} groups={groups} selected={selected} onSelect={onSelect}>
       {(row) => {
-        const { session: s, title } = row
-        const now = row.now && short(row.now)
+        const { session: s, title, now } = row
         return (
           <>
             <span className="flex min-w-0 flex-1 items-center gap-3">
