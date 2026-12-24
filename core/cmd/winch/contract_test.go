@@ -306,6 +306,7 @@ func TestContract(t *testing.T) {
 	readCases(t)
 	writeCases(t)
 	perCLIWriteCases(t)
+	mcpCases(t)
 	cleanCases(t)
 	leakCases(t)
 	oneShotCases(t)

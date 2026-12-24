@@ -1,4 +1,4 @@
-// Package usage counts real usage of skills, subagents and hooks from the session logs (Claude
+// Package usage counts real usage of skills, subagents, hooks and MCP servers from the session logs (Claude
 // projects/**.jsonl, Codex sessions/**.jsonl and .jsonl.zst). Logs are only read; the one file written is
 // the scan cache under the data folder. Per-file results are cached by size and mtime and stamped with
 // ScanVersion; the cache format is shared with the Swift engine while both exist.
@@ -55,7 +55,8 @@ type HookDay struct {
 // HookDays are the days of one hook, keyed by the day (YYYY-MM-DD, the date text of the log line, as NameUsage.Days).
 type HookDays map[string]HookDay
 
-// CLITotals are the totals of one CLI. Skill and Agent are keyed by the bare name; Hook and HookDays by the hook hash.
+// CLITotals are the totals of one CLI. Skill and Agent are keyed by the bare name; Hook and HookDays by the hook hash;
+// MCP by tool name, Codex namespace or "server:<name>" (read it through MCPLast).
 // The maps are never nil.
 type CLITotals struct {
 	Skill map[string]NameUsage  `json:"skill"`
@@ -64,10 +65,12 @@ type CLITotals struct {
 	// HookDays splits each hook's runs and errors by day, for "errors in the last 7 days" (RD26). It is not on the
 	// usage.scan wire, which keeps the frozen usage.json shape: loadout.rows reads it from the stored result.
 	HookDays map[string]HookDays `json:"-"`
+	// MCP is not on the usage.scan wire either.
+	MCP map[string]NameUsage `json:"-"`
 }
 
 func emptyTotals() CLITotals {
-	return CLITotals{Skill: map[string]NameUsage{}, Agent: map[string]NameUsage{}, Hook: map[string]HookTotals{}, HookDays: map[string]HookDays{}}
+	return CLITotals{Skill: map[string]NameUsage{}, Agent: map[string]NameUsage{}, Hook: map[string]HookTotals{}, HookDays: map[string]HookDays{}, MCP: map[string]NameUsage{}}
 }
 
 // Totals holds the totals of both CLIs.

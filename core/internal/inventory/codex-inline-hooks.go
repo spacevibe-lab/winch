@@ -14,7 +14,7 @@ import (
 )
 
 // Codex loads the hooks of both hooks.json and the [hooks] tables of config.toml (codex-rs/hooks/src/engine/discovery.rs).
-// Winch never writes config.toml, so the hooks found there are not removable.
+// Winch writes only MCP servers into config.toml, so the hooks found there are not removable.
 
 // codexInlineHooks are the hooks of config.toml. complete is false when some could not be read; a problem line says so.
 func codexInlineHooks(root string, problems *[]string, otherTypes *int) (hooks []Hook, complete bool) {
@@ -33,7 +33,7 @@ func codexInlineHooks(root string, problems *[]string, otherTypes *int) (hooks [
 	}
 	text := strings.TrimPrefix(textjs.Repair(string(data)), "\ufeff")
 	doc := toml.Read(text)
-	config, complete := hooksOfTOML(doc)
+	config, complete := tableOfTOML(doc, "hooks")
 	// A line the reader skipped can be the header of a hook.
 	complete = complete && (doc.SkippedLines == 0 || !strings.Contains(text, "hooks"))
 	if !complete {
@@ -98,19 +98,19 @@ func (n *tomlNode) json() ojson.Value {
 	return ojson.Object(members...)
 }
 
-// hooksOfTOML is {"hooks": …} as hooks.json holds it, whichever way the tables are written. complete is false when a
-// value under it could not be read.
-func hooksOfTOML(doc toml.Document) (config ojson.Value, complete bool) {
+// tableOfTOML is {name: …} for one top-level table, as JSON would hold it, whichever way the tables are written.
+// complete is false when a value under it could not be read.
+func tableOfTOML(doc toml.Document, name string) (config ojson.Value, complete bool) {
 	root := &tomlNode{}
 	complete = true
-	inHooks := func(path []string) bool { return len(path) > 0 && path[0] == "hooks" }
+	inTable := func(path []string) bool { return len(path) > 0 && path[0] == name }
 	header := 0
 	table := root
 	for _, e := range doc.Entries {
 		// Every header up to this entry, also one that nothing stands under: [[hooks.Stop]] before [[hooks.Stop.hooks]].
 		for ; header < len(doc.Tables) && doc.Tables[header].Line < e.Line; header++ {
 			h := doc.Tables[header]
-			if !inHooks(h.Path) {
+			if !inTable(h.Path) {
 				continue
 			}
 			table = root.at(h.Path)
@@ -119,8 +119,8 @@ func hooksOfTOML(doc toml.Document) (config ojson.Value, complete bool) {
 			}
 		}
 		switch {
-		case inHooks(e.Table):
-		case len(e.Table) == 0 && inHooks(e.KeyPath):
+		case inTable(e.Table):
+		case len(e.Table) == 0 && inTable(e.KeyPath):
 			table = root
 		default:
 			continue

@@ -3,10 +3,13 @@ package methods
 import (
 	"context"
 	"encoding/json"
+	"slices"
 
 	"winch.spacevibe.dev/core/internal/clean"
 	"winch.spacevibe.dev/core/internal/inventory"
+	"winch.spacevibe.dev/core/internal/mcp"
 	"winch.spacevibe.dev/core/internal/rpc"
+	"winch.spacevibe.dev/core/internal/rules"
 	"winch.spacevibe.dev/core/internal/usage"
 )
 
@@ -29,6 +32,44 @@ func (s *Services) loadoutRows(ctx context.Context, _ none) (inventory.LoadoutRo
 	}
 	s.shareProjects()
 	return rows, nil
+}
+
+// mcpRows joins what only the entry point can: the servers, the scan, the first-seen times and the permission rules.
+func (s *Services) mcpRows(ctx context.Context, _ none) (mcp.Rows, error) {
+	projects, err := s.inventory.Projects(ctx)
+	if err != nil {
+		return mcp.Rows{}, err
+	}
+	snap, err := mcp.Read(ctx, s.roots, projects)
+	if err != nil {
+		return mcp.Rows{}, err
+	}
+	scopes := []rules.Scope{rules.Global}
+	for _, dir := range projects {
+		scopes = append(scopes, rules.ProjectScope(dir), rules.LocalScope(dir))
+	}
+	listing, err := rules.NewStore(s.roots, func() []string { return projects }).ListRules(scopes...)
+	if err != nil {
+		return mcp.Rows{}, err
+	}
+	in := mcp.Input{Now: s.now()}
+	for _, r := range listing.Rules {
+		in.Rules = append(in.Rules, mcp.Rule{Rule: r.Rule, Verdict: string(r.Verdict), Scope: string(r.Scope), Dir: r.Dir})
+	}
+	for _, problem := range listing.Problems {
+		if !slices.Contains(snap.Problems, problem) {
+			snap.Problems = append(snap.Problems, problem)
+		}
+	}
+	ids := make([]string, len(snap.Servers))
+	for i, server := range snap.Servers {
+		ids[i] = server.ID()
+	}
+	in.FirstSeen = s.inventory.MCPFirstSeen(ctx, ids)
+	if result, ok := s.inventory.Usage(); ok {
+		in.Usage = &result
+	}
+	return mcp.Build(s.roots, snap, in), nil
 }
 
 // progressParams is the params of usage/progress; ID is the usage.scan request id as sent.

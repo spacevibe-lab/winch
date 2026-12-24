@@ -1,0 +1,33 @@
+# MCP servers
+
+Which MCP servers Claude Code and Codex have, what each agent does with them, and the writes that copy, remove and switch them. Decisions: MS1 to MS4 in the [equipment pages spec](../specs/2026-12-22-equipment-pages.md#decisions). Winch reads and writes definitions; it never starts a server, connects to one or signs in to one (S-R4, S-R5).
+
+Code: [`core/internal/mcp`](../../core/internal/mcp) (read, mask, convert, rows), [`core/internal/mutate/mcp.go`](../../core/internal/mutate/mcp.go) (writes and Undo), [`core/internal/toml/edit.go`](../../core/internal/toml/edit.go) (the splice editor), [`core/internal/usage/mcp.go`](../../core/internal/usage/mcp.go) (last used). Wire: [core-protocol.md](core-protocol.md#methods).
+
+## Where servers come from
+
+| Source | File | Copy | Remove | Switch |
+| --- | --- | --- | --- | --- |
+| `user`, Claude Code | `mcpServers` of `~/.claude.json` (`roots.ClaudeState`) | to Codex | yes | per project |
+| `user`, Codex | `[mcp_servers.<name>]` of `config.toml` | to Claude Code | yes | everywhere (`enabled`) |
+| `local` | `projects.<dir>.mcpServers` of `~/.claude.json` | no | yes | in its project |
+| `shared` | `<dir>/.mcp.json` | no | no | no |
+| `plugin` | an enabled plugin's `.mcp.json`, then `mcpServers` of its `plugin.json` (a later name replaces an earlier one) | no | no | per project |
+
+The user servers of both agents with one name are one row; every other source is a row of its own. Codex's project servers and managed settings of either agent are not read.
+
+## Rules that are easy to get wrong
+
+- **A definition with its secrets stays in the core.** `mcp.Entry.Raw` is the definition as the file holds it, for the writes only. What leaves is `Definition`, built by `definition()`: env and header values are never on it, only their names; the command and the address go through [mask.go](../../core/internal/mcp/mask.go), which is stricter than `redact.Command` (every query value, the user part, the value after a secret-looking flag, `-e NAME=value`, long keys in an argument, a path segment or a host). A key with a shape it does not know, such as a short word given as a bare argument, still shows.
+- **A shared server runs only after an approval, and a repository cannot approve itself.** `approvals.of`: a name in `disabledMcpjsonServers` of any settings file is Rejected; the project's own files count as an approval only when its folder, or one above it, has `hasTrustDialogAccepted`; otherwise it is Waiting. When one of those files cannot be read the state is Unknown.
+- **Unreadable is not empty.** When `~/.claude.json` or `config.toml` cannot be used, a server that agent does not show is `unknown`, not `missing`, a problem line says so, and no copy into it is made.
+- **`disabledMcpServers` holds names, not ids.** A plugin's server is `plugin:<plugin>:<server>` there. A user name in it also turns off a shared or local server of that name in that project.
+- **A copy refuses what the other agent would run differently.** [convert.go](../../core/internal/mcp/convert.go): Codex expands no `${NAME}`, so a definition with one is refused unless it is exactly a header's or variable's whole value, which becomes `env_http_headers`, `bearer_token_env_var` or `env_vars`; the other way, literal `${` text is refused, because Claude Code would expand it. A setting without which the server still works is dropped and named (`drops`).
+- **Last used is a match of tool names, so it can be ambiguous.** Both agents replace characters of a server's name in tool names. When two servers fit, or when Codex rewrote the name, the cell is `unmeasurable`, never "Never ran" ([usage.md](usage.md)).
+- **A missing script is only said of absolute script paths.** `npx`, `uvx`, a relative path or a `${…}` cannot be checked, so they are never reported missing.
+- **Claude Code rewrites `~/.claude.json` all the time.** An exact Undo therefore rarely fits after a while: `undoMCP` first tries to put the old bytes back, then reverses only its own change, and refuses when that server or switch changed since. A removed definition comes from the saved copy of the file; the journal holds no value of it. A write by Claude Code between Winch's check and its rename can still be lost ([mutations.md](mutations.md#rules-that-are-easy-to-get-wrong)), and a running session can write its older copy of the file back.
+- **A copy of `~/.claude.json` in Winch's trash holds everything that file holds**, account data included (0600, swept with the journal).
+
+## Verification
+
+`cd core && SPACEVIBE_TEST=1 go test -count=1 ./internal/mcp ./internal/toml ./internal/mutate` and `cd app && npm run build && npx playwright test mcp`.

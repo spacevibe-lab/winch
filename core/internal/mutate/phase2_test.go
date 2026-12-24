@@ -369,7 +369,7 @@ func TestServiceHasOnlyTheProtocolMethods(t *testing.T) {
 	for i := 0; i < typ.NumMethod(); i++ {
 		got = append(got, typ.Method(i).Name)
 	}
-	want := []string{"CopyTo", "CopyToOther", "History", "RemoveDeadHooks", "RemoveFrom", "RemoveItem", "RemoveMany", "Undo"}
+	want := []string{"CopyTo", "CopyToOther", "History", "MCPCopy", "MCPRemove", "MCPSetEnabled", "RemoveDeadHooks", "RemoveFrom", "RemoveItem", "RemoveMany", "Undo"}
 	if !slices.Equal(got, want) {
 		t.Errorf("service methods %v, want %v", got, want)
 	}
