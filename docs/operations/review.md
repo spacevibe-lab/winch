@@ -13,12 +13,17 @@ Read the final diff and take the first row that matches. A pull request with par
 | --- | --- | --- | --- |
 | **High** | touches a [high-risk area](#high-risk-areas) | find, check, then try to break it | the owner |
 | **Medium** | a page, a visible interface change, a new dependency, or behavior that no other row covers | find, then check | the owner |
-| **Light** | a bug fix with a confirmed cause, a regression test and no interface change; a script or tool that never ships | one reviewer, one pass | the agent, when the checks pass |
-| **None** | docs, tests only, a wording change, a small cleanup with the same behavior | none; [`scripts/test.sh`](../../scripts/test.sh) where code or tests changed | the agent, when the checks pass; the owner for wording the user sees |
+| **Light** | a bug fix with a confirmed cause, a regression test and no interface change; a script or tool that never ships; this repository's own agent rules, agent permissions and git hooks | one reviewer, one pass | the agent, when the checks pass |
+| **None** | other docs, tests only, a wording change, a small cleanup with the same behavior | none; [`scripts/test.sh`](../../scripts/test.sh) where code or tests changed | the agent, when the checks pass; the owner for wording the user sees |
 
 - Unsure between two rows: take the higher one and say so.
+- "The checks pass" means that every check the diff can break ran on the final commit and passed. One that was not run, was
+  skipped or was cancelled has not passed, and the merge waits for the owner.
+- This repository's own agent rules, agent permissions and git hooks are never None, however small the edit: `AGENTS.md`,
+  `CLAUDE.md`, `REVIEW.md`, this page, `.claude/` and `scripts/git-hooks/`. They need no approval from the owner, but one fresh
+  agent that did not write the change reads the final diff and asks what it now lets through (owner, 2026-12-24).
 - A change to the test guard of the real home (S-R1), or to the fixture that stands in for it, is not "tests only": it is High.
-- Dependency updates: a patch or minor bump with passing checks is Light; a major one, or any of Electron, is Medium.
+- Dependency updates: a patch or minor bump with passing checks is Light; a major one, or any of Electron, is Medium. The owner merges both.
 - A built page or a visible change also goes through the [`ui-review` skill](../../.claude/skills/ui-review/SKILL.md) before the owner's eye. That
   looks at the picture, this at the code; run both on the same commit.
 - The owner can raise or lower the level of any pull request.
