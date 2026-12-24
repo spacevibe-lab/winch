@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
 import { ItemPage } from './equipment/ItemPage'
+import { HooksPage } from './hooks/HooksPage'
 import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { AppSidebar } from './Sidebar'
@@ -54,6 +55,8 @@ export function App() {
         <main className="flex min-w-0 flex-1 flex-col" data-page={page} data-core={core.kind}>
           {page === 'skills' || page === 'subagents' ? (
             <ItemPage key={page} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'hooks' ? (
+            <HooksPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : (
             <>
               <PageHeader page={page} />

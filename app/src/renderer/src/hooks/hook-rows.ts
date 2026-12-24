@@ -1,0 +1,235 @@
+// Turns the hooks of `loadout.rows` into the rows of the Hooks page (HK1). Pure.
+import type { HookCell, HookDay, InventoryHook, ItemCell, LoadoutRows, RegistryAgent } from '../../../shared/wire'
+import { holds, lastSeen, type LastUsed, type SlotState, type Toggle } from '../equipment/item-rows'
+
+export interface HookSlot {
+  agent: RegistryAgent
+  state: SlotState // `notRead` is the empty slot: no such event, or a project file Winch does not read
+  title?: string // says which of the two an empty slot is
+  file: string | null // where the agent has it
+  copies: number // how often it stands there
+  sameFile: string[] // other agents whose hook file is this very file, through a link: they lose the hook too
+  cell: HookCell
+  copyTo: string | null // the file a copy would go into
+  hint?: string
+  copyDrops: string | null // a field this hook has and a copy leaves out
+  toggle: Toggle
+}
+
+export interface HookRow {
+  key: string
+  name: string // the first script's file name, else the command
+  event: string
+  matcher: string | null
+  command: string
+  owner: string
+  project: string | null
+  readOnly: 'plugin' | 'project' | null
+  file: string
+  missingScripts: string[] // the scripts of a hook that has none left
+  slots: HookSlot[]
+  members: InventoryHook[]
+  realFile: Record<string, string> // each hook file with links followed
+  hash: string
+  countShared: boolean // the logs cannot tell its runs from those of another row with this event and command
+}
+
+export type HookFilter =
+  | { kind: 'all' | 'errors' | 'scriptMissing' | 'neverRan' | 'ran' | 'addedRecently' | 'unmeasurable' }
+  | { kind: 'event'; event: string }
+
+const EVENT_TEXT: Record<string, string> = {
+  SessionStart: 'when a session starts',
+  UserPromptSubmit: 'when you send a prompt',
+  PreToolUse: 'before a tool runs',
+  PermissionRequest: 'when the agent asks for permission',
+  PostToolUse: 'after a tool runs',
+  PostToolUseFailure: 'after a tool fails',
+  Notification: 'when the agent asks for attention',
+  SubagentStart: 'when a subagent starts',
+  SubagentStop: 'when a subagent finishes',
+  Elicitation: 'when an MCP server asks for input',
+  ElicitationResult: 'after you answer an MCP server',
+  TeammateIdle: 'when a teammate is about to go idle',
+  PreCompact: 'before the conversation is compacted',
+  PostCompact: 'after the conversation is compacted',
+  Interrupt: 'when you interrupt the agent',
+  Stop: 'when the agent finishes a reply',
+  StopFailure: 'when a reply ends in an API error',
+  SessionEnd: 'when a session ends',
+}
+export const eventText = (event: string): string => EVENT_TEXT[event] ?? ''
+
+// Only these events match on a tool's name; the others match on a source, a type or an agent.
+export const matchesTools = (event: string) => ['PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure'].includes(event)
+
+// Claude Code's events in its own order, with each event only another agent has put before the one that follows it there.
+export function eventOrder(events: Record<string, string[]>): string[] {
+  const order = [...(events.claude ?? [])]
+  for (const [cli, own] of Object.entries(events)) {
+    if (cli === 'claude') continue
+    for (const [i, event] of [...own.entries()].reverse()) {
+      if (order.includes(event)) continue
+      const next = order.indexOf(own[i + 1])
+      order.splice(next < 0 ? order.length : next, 0, event)
+    }
+  }
+  return order
+}
+
+// The core lists only absolute script paths; `~/x.sh` and `${CLAUDE_PLUGIN_ROOT}/x.py` are found in the text.
+const SCRIPT = /(?:^|[\s'"=/])([^\s'"/;|&()]+\.(?:sh|bash|zsh|js|mjs|cjs|ts|py|rb))(?=$|[\s'";|&)])/
+const baseName = (path: string) => path.split('/').at(-1)!
+export const hookName = (hook: Pick<InventoryHook, 'command' | 'paths'>): string =>
+  (hook.paths[0] && baseName(hook.paths[0])) || SCRIPT.exec(hook.command)?.[1] || hook.command
+
+export function hookAgents(loadout: LoadoutRows, registry: RegistryAgent[]): RegistryAgent[] {
+  return registry.filter(
+    (a) =>
+      a.supports.hook &&
+      (loadout.folders.some((f) => f.kind === 'hook' && f.ownedBy === a.id && f.copyTarget) || loadout.hooks.some((h) => h.cliCells[a.id]?.state === 'unknown')),
+  )
+}
+
+// One row per event, matcher and command: Claude Code's and Codex's own hooks share one. A plugin's or a project's hook
+// is a row of its own, because the file it stands in is part of what it is. An empty matcher means the same as none.
+const rowKey = (h: InventoryHook) => JSON.stringify([h.removable ? 'own' : h.file, h.owner, h.key, h.matcher || null])
+
+// The core's cells say `scanning` until a scan has finished, also after one failed, so the caller says which it is.
+export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], scanFailed = false): HookRow[] {
+  const agents = hookAgents(loadout, registry)
+  const order = eventOrder(loadout.events)
+  const place = (event: string) => (order.includes(event) ? order.indexOf(event) : order.length)
+  const realFile = Object.fromEntries(loadout.folders.filter((f) => f.kind === 'hook').map((f) => [f.path, f.realPath]))
+  const groups = [...Map.groupBy(loadout.hooks, rowKey)]
+  // Rows an agent whose runs are counted has, by the identity the logs use.
+  const counted = Map.groupBy(groups.filter(([, members]) => members.some((m) => m.cliCells[m.cli]?.state === 'counted')), ([, members]) => members[0].hash)
+
+  const rows = groups.map(([key, members]): HookRow => {
+    const first = members[0]
+    const readOnly = first.removable ? null : first.project ? 'project' : 'plugin'
+    const slots = agents.map((agent): Omit<HookSlot, 'toggle'> => {
+      const own = members.filter((m) => m.cli === agent.id)
+      const reported = first.cliCells[agent.id] ?? { state: 'missing' }
+      const cell: HookCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
+      const base = { agent, cell, file: null, copies: own.length, sameFile: [], copyTo: null, copyDrops: null }
+      if (own.length > 0) {
+        const sameFile = members.filter((m) => m.cli !== agent.id && realFile[m.file] === realFile[own[0].file]).map((m) => m.cli)
+        return { ...base, state: 'has', file: own[0].file, sameFile: [...new Set(sameFile)] }
+      }
+      if (first.project) return { ...base, state: 'notRead', title: 'Winch does not read its project files' }
+      if (!loadout.events[agent.id]?.includes(first.event)) return { ...base, state: 'notRead', title: 'no such event' }
+      if (cell.state === 'unknown') return { ...base, state: 'unknown' }
+      // Winch copies hooks into Claude Code only (HK1).
+      const target = agent.id === 'claude' && !readOnly ? loadout.folders.find((f) => f.kind === 'hook' && f.ownedBy === agent.id && f.copyTarget) : undefined
+      return { ...base, state: 'missing', copyTo: target?.path ?? null, copyDrops: target && first.async ? 'async' : null }
+    })
+    return {
+      key,
+      name: hookName(first),
+      event: first.event,
+      matcher: first.matcher || null,
+      command: first.command,
+      owner: first.owner,
+      project: first.project,
+      readOnly,
+      file: first.file,
+      missingScripts: first.dead ? first.paths : [],
+      slots: slots.map((slot) => ({ ...slot, toggle: toggleOf(slot, slots, readOnly) })),
+      members,
+      realFile,
+      hash: first.hash,
+      countShared: (counted.get(first.hash)?.length ?? 0) > 1 && members.some((m) => m.cliCells[m.cli]?.state === 'counted'),
+    }
+  })
+  return rows.toSorted((a, b) => place(a.event) - place(b.event) || (place(a.event) === order.length ? a.event.localeCompare(b.event, 'en') : 0))
+}
+
+function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'>[], readOnly: HookRow['readOnly']): Toggle {
+  if (readOnly) return { does: 'none', why: `Read-only: it belongs to a ${readOnly}` }
+  if (slot.state === 'unknown' || slot.state === 'notRead') return { does: 'none', why: 'Some of its hook files could not be read' }
+  if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: `Winch does not copy hooks into ${slot.agent.name}` }
+  // AT3 and AT6: the last agent that has it, and a click that takes more than one, ask first.
+  if (slot.sameFile.length > 0) return { does: 'ask', agents: [slot.agent.id, ...slot.sameFile], why: 'another agent reads the same file' }
+  if (slots.filter(holds).length === 1) {
+    return { does: 'ask', agents: [slot.agent.id], why: slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it' }
+  }
+  if (slot.copies > 1) return { does: 'ask', agents: [slot.agent.id], why: `${slot.copies} copies go` }
+  return slot.agent.id === 'claude' ? { does: 'remove' } : { does: 'remove', why: `only Undo brings it back, Winch does not copy hooks into ${slot.agent.name}` }
+}
+
+// The ids a removal names. One hook that two agents read from one file is named once: it goes once.
+export function idsOf(row: HookRow, agents: string[]): string[] {
+  const byPlace = new Map<string, string>()
+  for (const m of row.members) {
+    const place = JSON.stringify([row.realFile[m.file] ?? m.file, m.matcher])
+    if (agents.includes(m.cli) && !byPlace.has(place)) byPlace.set(place, m.id)
+  }
+  return [...byPlace.values()]
+}
+
+// "PreToolUse for Edit": what a dialog calls the place a hook runs at.
+export const whenText = (row: HookRow) => (row.matcher ? `${row.event} for ${row.matcher}` : row.event)
+
+type Counted = Extract<HookCell, { state: 'counted' }>
+export const countedCell = (row: HookRow): Counted | null => row.slots.filter(holds).map((s) => s.cell).find((c) => c.state === 'counted') ?? null
+export const weekErrors = (row: HookRow) => countedCell(row)?.errorsLast7Days ?? 0
+
+export function lastRun(row: HookRow, now: Date): LastUsed {
+  const cells = row.slots.filter(holds).map(({ cell }): ItemCell => (cell.state === 'counted' ? { state: 'counted', sessions: cell.runs, days: [], last: cell.last, note: cell.note } : cell))
+  return lastSeen(cells, now)
+}
+
+function matches(row: HookRow, filter: HookFilter, now: Date): boolean {
+  switch (filter.kind) {
+    case 'all':
+      return true
+    case 'errors':
+      return weekErrors(row) > 0
+    case 'scriptMissing':
+      return row.missingScripts.length > 0
+    case 'event':
+      return row.event === filter.event
+    default:
+      return lastRun(row, now).state === filter.kind
+  }
+}
+
+export function countHooks(rows: HookRow[], now: Date) {
+  const count = (kind: Exclude<HookFilter['kind'], 'event'>) => rows.filter((r) => matches(r, { kind }, now)).length
+  // Rows with one event and command share one count in the logs, so the headline counts them once.
+  const distinct = (own: HookRow[]) => new Set(own.map((r) => r.hash)).size
+  return {
+    measured: distinct(rows.filter(countedCell)),
+    measuredErrors: distinct(rows.filter((r) => weekErrors(r) > 0)),
+    errors: count('errors'),
+    scriptMissing: count('scriptMissing'),
+    neverRan: count('neverRan'),
+    ran: count('ran'),
+    addedRecently: count('addedRecently'),
+    unmeasurable: count('unmeasurable'),
+    events: [...Map.groupBy(rows, (r) => r.event)].map(([event, own]) => ({ event, count: own.length })),
+  }
+}
+
+export function filterHooks(rows: HookRow[], filter: HookFilter, query: string, now: Date): HookRow[] {
+  const q = query.trim().toLowerCase()
+  return rows.filter(
+    (r) => matches(r, filter, now) && (!q || [r.name, r.command, r.event, r.matcher ?? '', r.owner, r.project ?? ''].some((t) => t.toLowerCase().includes(q))),
+  )
+}
+
+// What `Remove N hooks…` takes: the hooks with a missing script that Winch may edit.
+export const removableDead = (rows: HookRow[]) => rows.filter((r) => r.missingScripts.length > 0 && !r.readOnly)
+
+const CHART_HEIGHT = 56
+// The bars of the 7-day chart in pixels; an error is never too small to see.
+export function weekBars(days: HookDay[]) {
+  const max = Math.max(1, ...days.map((d) => d.runs))
+  return days.map((d) => {
+    const total = d.runs === 0 ? 0 : Math.max(2, Math.round((d.runs / max) * CHART_HEIGHT))
+    const errors = d.errors === 0 ? 0 : Math.min(total, Math.max(3, Math.round((d.errors / max) * CHART_HEIGHT)))
+    const label = new Date(d.day).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })
+    return { ...d, label, errorPx: errors, okPx: total - errors }
+  })
+}

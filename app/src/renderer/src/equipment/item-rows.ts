@@ -232,7 +232,10 @@ const DAY_MS = 86_400_000
 
 // The logs' days are UTC dates, so "today" is the UTC date too (docs/internals/inventory.md, CLI cells).
 export function lastUsed(row: ItemRow, now: Date): LastUsed {
-  const cells = row.slots.filter(holds).map((s) => s.cell)
+  return lastSeen(row.slots.filter(holds).map((s) => s.cell), now)
+}
+
+export function lastSeen(cells: ItemCell[], now: Date): LastUsed {
   if (cells.some((c) => c.state === 'scanning')) return { state: 'scanning', day: null, label: 'Scanning…' }
   const counted = cells.filter((c) => c.state === 'counted')
   if (counted.length === 0) return { state: 'unmeasurable', day: null, label: 'Unmeasurable' }

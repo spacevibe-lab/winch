@@ -1,0 +1,141 @@
+import type { ReactNode } from 'react'
+import { Copy } from 'lucide-react'
+import { cn } from 'cn'
+import { Button } from '@/components/ui/button'
+import type { HookDay } from '@shared/wire'
+import { AgentToggle } from '../equipment/AgentTile'
+import { holds } from '../equipment/item-rows'
+import { PanelFrame, readOnlyText } from '../equipment/PanelFrame'
+import { errorText } from './HookList'
+import { countedCell, matchesTools, weekBars, type HookRow, type HookSlot } from './hook-rows'
+
+const runText = (n: number) => `${n} ${n === 1 ? 'run' : 'runs'}`
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-2xs font-medium text-muted-foreground">{label}</dt>
+      {children}
+    </div>
+  )
+}
+
+function Week({ days, errors }: { days: HookDay[]; errors: number }) {
+  const runs = days.reduce((sum, d) => sum + d.runs, 0)
+  const dayTitle = (d: HookDay) => `${runText(d.runs)}${d.errors > 0 ? `, ${errorText(d.errors)}` : ''}`
+  const bars = weekBars(days)
+  return (
+    <section className="flex flex-col gap-2">
+      <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+        <h3 className="text-2xs font-medium">Last 7 days</h3>
+        <span className="text-xs tabular-nums">
+          {runText(runs)}
+          {errors > 0 && <> · <span className="text-warn-text">{errorText(errors)}</span></>}
+        </span>
+      </div>
+      <div className="flex items-end gap-1.5" role="img" aria-label={`Runs per day: ${bars.map((d) => `${d.label} ${dayTitle(d)}`).join('; ')}`}>
+        {bars.map((d) => (
+          <span key={d.day} className="flex flex-1 flex-col items-center gap-1" title={`${d.label}: ${dayTitle(d)}`}>
+            <span className="flex h-14 w-full flex-col justify-end">
+              {d.runs === 0 && <span className="h-px w-full bg-border" />}
+              {d.errorPx > 0 && <span className={cn('w-full rounded-t-sm bg-warn', d.okPx === 0 && 'rounded-b-sm')} style={{ height: d.errorPx }} />}
+              {d.okPx > 0 && <span className={cn('w-full rounded-b-sm bg-meter/60', d.errorPx === 0 && 'rounded-t-sm')} style={{ height: d.okPx }} />}
+            </span>
+            <span className="text-2xs font-medium text-muted-foreground">{d.label}</span>
+          </span>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function SlotLine({ slot, item, busy, short, onToggle }: { slot: HookSlot; item: string; busy: boolean; short: (p: string) => string; onToggle: (slot: HookSlot) => void }) {
+  const { agent, cell } = slot
+  const path = (p: string) => <span className="font-mono">{short(p)}</span>
+  return (
+    <li className="flex min-h-13 items-start gap-3 border-b py-2.5 last:border-b-0" data-agent={agent.id}>
+      {/* A missing agent's line has its own Copy button, so the logo is not a second stop for the Tab key. */}
+      <span className="mt-0.5 flex">
+        <AgentToggle slot={slot} item={item} busy={busy} tabbable={!slot.copyTo} onToggle={onToggle} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-medium">{agent.name}</span>
+        <span className="text-xs break-words text-muted-foreground">
+          {slot.file && path(slot.file)}
+          {slot.copies > 1 && <span className="block">Written {slot.copies} times in this file</span>}
+          {slot.state === 'missing' && (slot.copyTo ? <>Missing · a copy goes to {path(slot.copyTo)}</> : slot.toggle.does === 'none' && agent.id !== 'claude' ? `Missing · Winch does not copy hooks into ${agent.name}` : 'Missing')}
+          {slot.copyTo && <span className="mt-0.5 block">Keeps the matcher, command and timeout. Other fields{slot.copyDrops && `, such as ${slot.copyDrops},`} are dropped.</span>}
+          {slot.state === 'unknown' && 'Not known: some of its hook files could not be read'}
+          {slot.state === 'notRead' && slot.title && slot.title[0].toUpperCase() + slot.title.slice(1)}
+        </span>
+      </span>
+      {slot.copyTo && (
+        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Copy to ${agent.name}`}>
+          <Copy strokeWidth={1.75} />
+          Copy
+        </Button>
+      )}
+      {holds(slot) && (
+        <span className="shrink-0 self-center">
+          {cell.state === 'counted' && <span className="tabular-nums">{cell.runs}</span>}
+          {cell.state === 'unmeasurable' && <span className="text-xs text-muted-foreground" title={cell.reason}>Unmeasurable</span>}
+          {cell.state === 'scanning' && <span className="text-xs text-muted-foreground">Scanning…</span>}
+        </span>
+      )}
+    </li>
+  )
+}
+
+export function HookPanel({ row, since, busy, short, onClose, onToggle, onRemove }: {
+  row: HookRow
+  since: string | null
+  busy: boolean
+  short: (text: string) => string
+  onClose: () => void
+  onToggle: (slot: HookSlot) => void
+  onRemove: () => void
+}) {
+  const counted = countedCell(row)
+  return (
+    <PanelFrame name={row.name} mono busy={busy} removeBlocked={row.readOnly && readOnlyText(row.readOnly, '')} onRemove={onRemove} onClose={onClose}>
+      <dl className="flex flex-col gap-3">
+        <Field label="Event">
+          <dd className="break-words">
+            <span className="font-mono text-xs">{row.event}</span>
+            {row.matcher && (
+              <>
+                {' '}
+                <span className="text-muted-foreground">{matchesTools(row.event) ? 'for tools' : 'for'}</span> <span className="font-mono text-xs break-all">{row.matcher}</span>
+              </>
+            )}
+          </dd>
+        </Field>
+        <Field label="Command">
+          <dd className="font-mono text-xs break-all whitespace-pre-wrap">{short(row.command)}</dd>
+        </Field>
+        {row.missingScripts.length > 0 && (
+          <Field label="Script missing">
+            {row.missingScripts.map((path) => (
+              <dd key={path} className="font-mono text-xs break-all text-warn-text">{short(path)}</dd>
+            ))}
+          </Field>
+        )}
+      </dl>
+      {counted && <Week days={counted.last7Days} errors={counted.errorsLast7Days} />}
+      <section className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+          <h3 className="text-2xs font-medium">Agents</h3>
+          {counted && since && <span className="text-xs">Runs since {since}</span>}
+        </div>
+        <ul className="flex flex-col">
+          {row.slots.map((slot) => (
+            <SlotLine key={slot.agent.id} slot={slot} item={row.name} busy={busy} short={short} onToggle={onToggle} />
+          ))}
+        </ul>
+        {row.countShared && (
+          <p className="text-xs text-muted-foreground">These runs include another hook with the same event and command. The logs do not tell them apart.</p>
+        )}
+      </section>
+    </PanelFrame>
+  )
+}

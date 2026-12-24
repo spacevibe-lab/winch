@@ -173,3 +173,78 @@ func TestRemoveManyUnreadableJournal(t *testing.T) {
 		t.Fatal("removed with an unreadable journal")
 	}
 }
+
+// The same hook written twice in one file has one id: both copies go, and one Undo brings both back.
+func TestRemoveManyTakesEveryCopyOfAHook(t *testing.T) {
+	h := newHome(t)
+	h.write(".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo twice"},{"type":"command","command":"echo keep"},{"type":"command","command":"echo twice"}]}]}}`+"\n")
+	r := h.roots()
+	before := tree(t, h.root)
+	res := must(RemoveMany(r, []string{hookID(t, r, inventory.Claude, "echo twice")}))
+	if res.Entry.Label != "Removed Stop hook from Claude Code" || res.Entry.Count != 2 || !slices.Equal(res.Lost, []string{"claude"}) {
+		t.Fatalf("result %+v", res)
+	}
+	hooks := inventory.Read(r).Hooks
+	if len(hooks) != 1 || hooks[0].Command != "echo keep" {
+		t.Fatalf("hooks left %+v", hooks)
+	}
+	must(Undo(r, res.Entry.ID))
+	wantSameTree(t, before, tree(t, h.root))
+}
+
+// The same command under two matchers is two hooks: removing one is not removing "a copy".
+func TestRemoveManyTellsMatchersApart(t *testing.T) {
+	h := newHome(t)
+	h.write(".claude/settings.json", `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo x"}]},{"matcher":"Edit","hooks":[{"type":"command","command":"echo x"}]}]}}`+"\n")
+	r := h.roots()
+	res := must(RemoveMany(r, []string{hookID(t, r, inventory.Claude, "echo x")}))
+	if res.Entry.Label != "Removed PreToolUse hook from Claude Code" || !slices.Equal(res.Lost, []string{"claude"}) {
+		t.Fatalf("result %+v", res)
+	}
+}
+
+// With dead, a hook whose script is back is not removed.
+func TestRemoveManyDeadRefusesAScriptThatIsBack(t *testing.T) {
+	h := newHome(t)
+	script := h.path("work/gone.sh")
+	h.write(".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"sh '`+script+`'"}]}]}}`+"\n")
+	r := h.roots()
+	id := inventory.Read(r).Hooks[0].ID
+	h.write("work/gone.sh", "exit 0\n")
+	before := tree(t, h.root)
+	svc := NewService(r)
+	if _, err := svc.RemoveMany(t.Context(), IDsParams{IDs: []string{id}, Dead: true}); statusOf(err) != coreerr.StatusConflict {
+		t.Fatalf("err %v", err)
+	}
+	wantSameTree(t, before, tree(t, h.root))
+	if err := os.Remove(script); err != nil {
+		t.Fatal(err)
+	}
+	must(svc.RemoveMany(t.Context(), IDsParams{IDs: []string{id}, Dead: true}))
+}
+
+// Off, on again from the other CLI, then Undo of the "off": the hook is back already, so Undo refuses.
+func TestUndoDoesNotAddAHookTwice(t *testing.T) {
+	h := newHome(t)
+	// The outer space is part of the command, and so of its identity: the copy keeps it.
+	h.write(".claude/settings.json", `{"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"command","command":"echo x "}]}]}}`+"\n")
+	h.write(".codex/hooks.json", `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo x "}]}]}}`+"\n")
+	r := h.roots()
+	res := must(RemoveMany(r, []string{hookID(t, r, inventory.Claude, "echo x ")}))
+	codex := hookID(t, r, inventory.Codex, "echo x ")
+	copied := must(CopyToOther(r, codex))
+	hookID(t, r, inventory.Claude, "echo x ")
+	if _, err := CopyToOther(r, codex); statusOf(err) != coreerr.StatusConflict {
+		t.Fatalf("a second copy: %v", err)
+	}
+	after := h.read(".claude/settings.json")
+	if _, err := Undo(r, res.Entry.ID); statusOf(err) != coreerr.StatusConflict {
+		t.Fatalf("undo: %v", err)
+	}
+	if got := h.read(".claude/settings.json"); got != after {
+		t.Fatalf("settings changed: %s", got)
+	}
+	must(Undo(r, copied.ID))
+	must(Undo(r, res.Entry.ID))
+	hookID(t, r, inventory.Claude, "echo x ")
+}

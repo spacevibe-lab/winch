@@ -1,0 +1,181 @@
+// The Hooks page of the built app on a synthetic home (HK1): what it shows, and that every write reaches the hook file
+// and Undo takes it back byte for byte (EP-R3). WINCH_SHOT_DIR also writes a picture of each state.
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { launchApp } from '../launch'
+
+let home: FixtureHome
+let app: ElectronApplication
+let page: Page
+
+const row = (name: string) => page.locator(`[role="option"][data-name="${name}"]`)
+const panel = (name: string) => page.getByRole('complementary', { name })
+const toast = (text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text })
+const dialog = () => page.getByRole('alertdialog')
+const settings = () => join(home.dir, '.claude', 'settings.json')
+const codexHooks = () => join(home.dir, '.codex', 'hooks.json')
+const commandsIn = (file: string, event: string): string[] =>
+  (JSON.parse(readFileSync(file, 'utf8')).hooks[event] ?? []).flatMap((g: { hooks: { command: string }[] }) => g.hooks.map((h) => h.command))
+
+async function shot(name: string) {
+  const dir = process.env.WINCH_SHOT_DIR
+  if (!dir) return
+  mkdirSync(dir, { recursive: true })
+  await page.waitForTimeout(250) // let open and close animations finish
+  await page.screenshot({ path: join(dir, `hooks-${name}.png`) })
+}
+
+async function open() {
+  app = await launchApp(home.env)
+  page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 1024 })
+  await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Hooks', { exact: true }) }).click()
+  await expect(page.locator('main h1')).toContainText('measured hooks had errors')
+}
+
+test.beforeEach(() => {
+  home = makeFixtureHome()
+  // The rows of the mock the fixture has no hook for: Codex only, a plugin's, an event Codex lacks, a credential.
+  const config = JSON.parse(readFileSync(settings(), 'utf8'))
+  config.hooks.Notification = [{ hooks: [{ type: 'command', command: '~/.claude/hooks/notify-attention.sh' }] }]
+  config.hooks.Stop.push({ hooks: [{ type: 'command', command: 'curl -s -X POST -H "Authorization: Bearer fixture-secret-token" https://hooks.example.com/notify' }] })
+  writeFileSync(settings(), JSON.stringify(config, null, 2))
+  const codex = JSON.parse(readFileSync(codexHooks(), 'utf8'))
+  codex.hooks.SessionStart = [{ matcher: 'startup', hooks: [{ type: 'command', command: '~/.codex/codex-banner.sh', timeout: 5, async: true }] }]
+  writeFileSync(codexHooks(), JSON.stringify(codex))
+  const plugin = join(home.dir, '.claude', 'plugins', 'cache', 'neon', 'hooks')
+  mkdirSync(plugin)
+  writeFileSync(join(plugin, 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Edit|Write|MultiEdit', hooks: [{ type: 'command', command: 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/security_reminder.py"' }] }] } }))
+})
+
+test.afterEach(async () => {
+  await app.close()
+  home.remove()
+})
+
+test('lists the hooks by event, with errors, missing scripts and what cannot be measured', async () => {
+  await open()
+  await expect(page.locator('main h1')).toHaveText('2 of 11 measured hooks had errors in the last 7 days')
+  await expect(page.getByText(/^Runs from Claude Code logs since .+ · Codex hooks are unmeasurable$/)).toBeVisible()
+  await expect(page.getByRole('group').filter({ has: page.getByRole('option') }).locator('> :first-child > :first-child')).toHaveText(['SessionStart', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop'])
+  await expect(row('block-env-edit.sh')).toContainText('Edit|Write')
+  await expect(row('block-env-edit.sh')).toContainText('Global · 3 errors in 7 days')
+  await expect(row('tsc-watch.sh')).toContainText('script missing')
+  await expect(row('codex-banner.sh')).toContainText('Unmeasurable')
+  await expect(row('security_reminder.py')).toContainText('neon plugin')
+  await expect(row('echo checked')).toContainText('spacevibe-bench · settings.local.json')
+  await expect(row('notify-attention.sh').getByRole('img', { name: 'Codex: no such event' })).toHaveCount(1)
+  await expect(page.locator('main')).not.toContainText('fixture-secret-token')
+  await shot('list')
+
+  await row('block-env-edit.sh').click()
+  await expect(panel('block-env-edit.sh')).toContainText('PreToolUse for tools Edit|Write')
+  await expect(panel('block-env-edit.sh')).toContainText('3 errors')
+  await expect(panel('block-env-edit.sh').locator('[data-agent="claude"]')).toContainText('96')
+  await expect(panel('block-env-edit.sh').locator('[data-agent="codex"]')).toContainText('Missing · Winch does not copy hooks into Codex')
+  await shot('panel')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Errors/ }).click()
+  await expect(page.getByRole('option')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Event', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Notification/ }).click()
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('button', { name: 'All', exact: true }).click()
+  await page.getByRole('textbox', { name: 'Filter hooks' }).fill('zzz')
+  await expect(page.getByText('No hook matches this filter.')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear Filters' }).click()
+  await expect(page.getByRole('option')).toHaveCount(12)
+})
+
+test('copies a Codex hook into Claude Code from the logo, and Undo takes it away', async () => {
+  const before = readFileSync(settings())
+  await open()
+  await row('codex-banner.sh').click()
+  await expect(panel('codex-banner.sh').locator('[data-agent="claude"]')).toContainText('Missing · a copy goes to ~/.claude/settings.json')
+  await expect(panel('codex-banner.sh')).toContainText('SessionStart for startup')
+  await expect(panel('codex-banner.sh')).toContainText('Other fields, such as async, are dropped.')
+  await page.keyboard.press('Escape')
+  const tile = row('codex-banner.sh').getByRole('button', { name: 'Copy codex-banner.sh to Claude Code' })
+  await tile.hover()
+  await expect(page.getByText('Copy to Claude Code · ~/.claude/settings.json · some fields are dropped')).toBeVisible()
+  await shot('copy-hover')
+  await tile.click()
+  await expect(toast('Added SessionStart hook to Claude Code')).toBeVisible()
+  const groups = JSON.parse(readFileSync(settings(), 'utf8')).hooks.SessionStart
+  expect(groups.at(-1)).toEqual({ matcher: 'startup', hooks: [{ type: 'command', command: '~/.codex/codex-banner.sh', timeout: 5 }] })
+
+  await toast('Added SessionStart hook to Claude Code').getByRole('button', { name: 'Undo' }).click()
+  await expect(tile).toBeVisible()
+  expect(readFileSync(settings())).toEqual(before)
+})
+
+test('takes a hook both agents have from one at once, and from the last one after asking', async () => {
+  const before = [settings(), codexHooks()].map((f) => readFileSync(f))
+  await open()
+  await row('notify-done.sh').getByRole('button', { name: 'Remove notify-done.sh from Codex' }).click()
+  await expect(toast('Removed Stop hook from Codex')).toBeVisible()
+  expect(commandsIn(codexHooks(), 'Stop')).toEqual([])
+  await toast('Removed Stop hook from Codex').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('notify-done.sh').getByRole('button', { name: 'Remove notify-done.sh from Codex' })).toBeVisible()
+  expect(readFileSync(codexHooks())).toEqual(before[1])
+
+  await row('notify-done.sh').click()
+  await panel('notify-done.sh').getByRole('button', { name: 'Remove…', exact: true }).click()
+  await expect(dialog().getByRole('button', { name: 'Remove' })).toBeDisabled()
+  await dialog().getByRole('checkbox', { name: 'Claude Code' }).click()
+  await dialog().getByRole('checkbox', { name: 'Codex' }).click()
+  await expect(dialog()).toContainText('Claude Code and Codex will no longer run it on Stop. No script is deleted.')
+  await shot('remove')
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(row('notify-done.sh')).toHaveCount(0)
+  await toast('Removed Stop hook from Claude Code and Codex').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('notify-done.sh')).toBeVisible()
+  expect([settings(), codexHooks()].map((f) => readFileSync(f))).toEqual(before)
+
+  await row('load-context.sh').getByRole('button', { name: 'Remove load-context.sh from Claude Code…' }).click()
+  await expect(dialog()).toContainText('SessionStart in ~/.claude/settings.json')
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(row('load-context.sh')).toHaveCount(0)
+  await toast('Removed SessionStart hook from Claude Code').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('load-context.sh')).toBeVisible()
+  expect(readFileSync(settings())).toEqual(before[0])
+})
+
+test('removes every hook whose script is missing, and one Undo brings them back', async () => {
+  const codex = JSON.parse(readFileSync(codexHooks(), 'utf8'))
+  codex.hooks.Stop.push({ hooks: [{ type: 'command', command: `sh '${home.dir}/work/gone.sh'` }] })
+  writeFileSync(codexHooks(), JSON.stringify(codex))
+  const before = [settings(), codexHooks()].map((f) => readFileSync(f))
+  await open()
+  await page.getByRole('button', { name: /^Script missing/ }).click()
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await expect(page.getByText('The scripts of 3 hooks are missing.')).toBeVisible()
+  await shot('missing')
+  await page.getByRole('button', { name: 'Remove 3 hooks…' }).click()
+  await expect(dialog().getByRole('list', { name: 'Removes' }).getByRole('listitem')).toHaveText(['tsc-watch.sh on PostToolUse for Edit', 'notify.sh on Stop', 'gone.sh on Stop'])
+  await shot('missing-dialog')
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByText('No hook matches this filter.')).toBeVisible()
+  expect(readFileSync(settings(), 'utf8')).not.toContain('tsc-watch.sh')
+  await toast('Removed 3 hooks from Claude Code and Codex').getByRole('button', { name: 'Undo' }).click()
+  await expect(page.getByRole('option')).toHaveCount(3)
+  expect([settings(), codexHooks()].map((f) => readFileSync(f))).toEqual(before)
+})
+
+test('offers no write on a plugin hook, and says when a hook file cannot be read', async () => {
+  chmodSync(codexHooks(), 0o000)
+  await open()
+  await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.codex/hooks.json cannot be read')
+  await expect(row('load-context.sh').getByRole('img', { name: /^Codex: not known/ })).toBeVisible()
+  await expect(row('security_reminder.py').getByRole('button')).toHaveCount(0)
+  await row('security_reminder.py').click()
+  await expect(panel('security_reminder.py')).toContainText('Read-only: it belongs to a plugin.')
+  await expect(panel('security_reminder.py').getByRole('button', { name: /Remove|Copy/ })).toHaveCount(0)
+  await shot('read-only')
+  await page.setViewportSize({ width: 960, height: 800 })
+  await shot('narrow')
+})
