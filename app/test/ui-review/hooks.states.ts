@@ -69,10 +69,10 @@ export const hooksStates: PageStates = {
     { name: 'row-hover', about: 'the pointer on a row', pointer: true, home: addMockHooks, go: (page) => row(page, 'guard-destructive.sh').hover({ position: { x: 300, y: 10 } }) },
     {
       name: 'focus-chip',
-      about: 'keyboard focus on the Errors chip',
+      about: 'keyboard focus on the Errors figure',
       home: addMockHooks,
       go: async (page) => {
-        await page.getByRole('button', { name: 'All', exact: true }).focus()
+        await page.getByRole('button', { name: /^All hooks/ }).focus()
         await page.keyboard.press('Tab')
       },
     },

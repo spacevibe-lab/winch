@@ -14,6 +14,7 @@ let page: Page
 const row = (name: string) => page.locator(`[role="option"][data-name="${name}"]`)
 const panel = (name: string) => page.getByRole('complementary', { name })
 const toast = (text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text })
+const metric = (name: string) => page.getByRole('group', { name: 'Summary' }).getByRole('button', { name, exact: true })
 const dialog = () => page.getByRole('alertdialog')
 const goingFrom = (file: string) => dialog().getByRole('list', { name: `From ${file}`, exact: true }).getByRole('listitem')
 const settings = () => join(home.dir, '.claude', 'settings.json')
@@ -34,7 +35,8 @@ async function open() {
   page = await app.firstWindow()
   await page.setViewportSize({ width: 1280, height: 1024 })
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Hooks', { exact: true }) }).click()
-  await expect(page.locator('main h1')).toContainText('measured hooks had errors')
+  await expect(page.locator('main h1')).toHaveText('Hooks')
+  await expect(page.getByText(/^Runs from Claude Code logs since/)).toBeVisible()
 }
 
 test.beforeEach(() => {
@@ -49,16 +51,22 @@ test.afterEach(async () => {
 
 test('lists the hooks by event, with errors, missing scripts and what cannot be measured', async () => {
   await open()
-  await expect(page.locator('main h1')).toHaveText('2 of 11 measured hooks had errors in the last 7 days')
+  await expect(metric('All hooks: 12, 10 global')).toHaveAttribute('aria-pressed', 'true')
+  await expect(metric('Errors: 2, in 7 days')).toBeVisible()
+  await expect(metric('Script missing: 2')).toBeVisible()
   await expect(page.getByText(/^Runs from Claude Code logs since .+ · Codex hooks are unmeasurable$/)).toBeVisible()
   await expect(page.getByRole('group').filter({ has: page.getByRole('option') }).locator('> :first-child > :first-child')).toHaveText(['SessionStart', 'PreToolUse', 'PostToolUse', 'Notification', 'Stop'])
   await expect(row('block-env-edit.sh')).toContainText('Edit|Write')
-  await expect(row('block-env-edit.sh')).toContainText('Global · 3 errors in 7 days')
-  await expect(row('tsc-watch.sh')).toContainText('script missing')
+  await expect(row('block-env-edit.sh')).toContainText('3 errors in 7 days')
+  await expect(row('tsc-watch.sh')).toContainText('Its script is missing')
   await expect(row('codex-banner.sh')).toContainText('Unmeasurable')
   await expect(row('security_reminder.py')).toContainText('neon plugin')
   await expect(row('echo checked')).toContainText('spacevibe-bench · settings.local.json')
   await expect(row('notify-attention.sh').getByRole('img', { name: 'Codex: no such event' })).toHaveCount(1)
+  await row('notify-attention.sh').getByRole('img', { name: 'Codex: no such event' }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Codex: no such event')
+  await row('security_reminder.py').getByRole('img', { name: 'Read-only' }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Read-only: it belongs to a plugin.')
   await expect(page.locator('main')).not.toContainText('fixture-secret-token')
   await shot('list')
 
@@ -76,7 +84,7 @@ test('lists the hooks by event, with errors, missing scripts and what cannot be 
   await page.getByRole('button', { name: 'Event', exact: true }).click()
   await page.getByRole('menuitem', { name: /^Notification/ }).click()
   await expect(page.getByRole('option')).toHaveCount(1)
-  await page.getByRole('button', { name: 'All', exact: true }).click()
+  await page.getByRole('button', { name: /^All hooks/ }).click()
   await page.getByRole('textbox', { name: 'Filter hooks' }).fill('zzz')
   await expect(page.getByText('No hook matches this filter.')).toBeVisible()
   await page.getByRole('button', { name: 'Clear Filters' }).click()
@@ -168,6 +176,12 @@ test('takes a hook both agents have from one at once, and from the last one afte
   await expect(row('notify-done.sh')).toBeVisible()
   expect([settings(), codexHooks()].map((f) => readFileSync(f))).toEqual(before)
 
+  await page.getByRole('button', { name: 'Close', exact: true }).click() // beside the panel a row has no room for its actions
+  await row('load-context.sh').hover({ position: { x: 60, y: 20 } })
+  await row('load-context.sh').getByRole('button', { name: 'Remove load-context.sh…', exact: true }).click()
+  await expect(dialog()).toContainText('load-context.sh')
+  await expect(page.getByRole('complementary')).toHaveCount(0) // the click is the button's, not the row's
+  await dialog().getByRole('button', { name: 'Cancel' }).click()
   await row('load-context.sh').getByRole('button', { name: 'Remove load-context.sh from Claude Code…' }).click()
   await expect(goingFrom('~/.claude/settings.json')).toHaveText(['load-context.shRuns on SessionStart'])
   await expect(dialog()).toContainText('You can undo this for 10 seconds. After that, Winch cannot bring it back.')
@@ -210,7 +224,7 @@ test('offers no write on a plugin hook, and says when a hook file cannot be read
   chmodSync(codexHooks(), 0o000)
   await open()
   await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.codex/hooks.json cannot be read (permission denied), so its hooks cannot be shown.')
-  await expect(page.getByRole('button', { name: 'Unmeasurable ?' })).toBeVisible()
+  await expect(metric('Script missing: 2')).toBeVisible()
   await expect(row('load-context.sh').getByRole('img', { name: /^Codex: not known/ })).toBeVisible()
   await expect(row('security_reminder.py').getByRole('button')).toHaveCount(0)
   await row('security_reminder.py').click()
@@ -226,7 +240,7 @@ test("shows the hooks of Codex's config.toml, copies them, and never changes tha
   const config = join(home.dir, '.codex', 'config.toml')
   const before = [config, codexHooks(), settings()].map((f) => readFileSync(f))
   await open()
-  await expect(row('save-notes.sh')).toContainText('Global · config.toml')
+  await expect(row('save-notes.sh')).toContainText('config.toml')
   await row('save-notes.sh').click()
   await expect(panel('save-notes.sh')).toContainText('PreCompact')
   await expect(panel('save-notes.sh')).toContainText('Read-only: Winch does not change Codex\'s config.toml.')
@@ -260,7 +274,7 @@ test('does not call a hook dead for a missing file that is only an argument', as
   writeFileSync(settings(), JSON.stringify(config))
   await open()
   await expect(row('report.mjs')).toBeVisible()
-  await expect(row('report.mjs')).not.toContainText('script missing')
+  await expect(row('report.mjs')).not.toContainText('script is missing')
 })
 
 test("does not say Codex loses a hook while its config.toml cannot be read", async () => {

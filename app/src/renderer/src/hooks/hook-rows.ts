@@ -1,6 +1,6 @@
 // Turns the hooks of `loadout.rows` into the rows of the Hooks page (HK1). Pure.
 import type { HookCell, HookDay, InventoryHook, ItemCell, LoadoutRows, RegistryAgent } from '../../../shared/wire'
-import { holds, lastSeen, type LastUsed, type SlotState, type Toggle } from '../equipment/item-rows'
+import { holds, lastSeen, type LastUsed, type SlotState, type Source, type Toggle } from '../equipment/item-rows'
 
 export interface HookSlot {
   agent: RegistryAgent
@@ -38,7 +38,7 @@ export interface HookRow {
 }
 
 export type HookFilter =
-  | { kind: 'all' | 'errors' | 'scriptMissing' | 'neverRan' | 'ran' | 'addedRecently' | 'unmeasurable' }
+  | { kind: 'all' | 'errors' | 'scriptMissing' | 'neverRan' | 'addedRecently' }
   | { kind: 'event'; event: string }
 
 const EVENT_TEXT: Record<string, string> = {
@@ -237,28 +237,27 @@ function matches(row: HookRow, filter: HookFilter, now: Date): boolean {
 
 export function countHooks(rows: HookRow[], now: Date) {
   const count = (kind: Exclude<HookFilter['kind'], 'event'>) => rows.filter((r) => matches(r, { kind }, now)).length
-  // Rows with one event and command share one count in the logs, so the headline counts them once.
-  const distinct = (own: HookRow[]) => new Set(own.map((r) => r.hash)).size
   return {
-    measured: distinct(rows.filter(countedCell)),
-    measuredErrors: distinct(rows.filter((r) => weekErrors(r) > 0)),
+    global: rows.filter((r) => hookSource(r) === 'global').length,
     errors: count('errors'),
     scriptMissing: count('scriptMissing'),
     neverRan: count('neverRan'),
-    ran: count('ran'),
     addedRecently: count('addedRecently'),
-    unmeasurable: count('unmeasurable'),
     events: [...Map.groupBy(rows, (r) => r.event)].map(([event, own]) => ({ event, count: own.length })),
   }
 }
 
-// The number on a filter chip. "?" instead of 0 when the hooks of an agent that could be behind it were not all read:
-// only Claude Code's runs are counted, so another agent's hooks are the unmeasurable ones.
-export function chipCount(kind: Exclude<HookFilter['kind'], 'all' | 'event'>, count: number, unreadable: LoadoutRows['unreadable'] = {}): number | '?' {
+// The figure over the list. Null, not 0, when hooks that could be behind it were not all read: only Claude Code's runs
+// are counted, so another agent's hooks change none of the others.
+export function knownCount(kind: Exclude<HookFilter['kind'], 'all' | 'event'>, count: number, unreadable: LoadoutRows['unreadable'] = {}): number | null {
   const unread = Object.keys(unreadable).filter((id) => unreadable[id].includes('hook'))
-  const hides = kind === 'scriptMissing' ? unread.length > 0 : unread.some((id) => (id === 'claude') !== (kind === 'unmeasurable'))
-  return count === 0 && hides ? '?' : count
+  const hides = kind === 'scriptMissing' ? unread.length > 0 : unread.includes('claude')
+  return count === 0 && hides ? null : count
 }
+
+export const hookSource = (row: HookRow): Source => (row.readOnly === 'plugin' ? 'plugin' : row.project ? 'project' : 'global')
+// Some agent's hook can go from the row.
+export const canRemoveHook = (row: HookRow) => row.slots.some((s) => holds(s) && s.toggle.does !== 'none')
 
 export function filterHooks(rows: HookRow[], filter: HookFilter, query: string, now: Date): HookRow[] {
   const q = query.trim().toLowerCase()

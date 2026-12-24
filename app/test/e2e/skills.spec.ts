@@ -3,7 +3,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { coreBinary, makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
 
 let home: FixtureHome
@@ -218,6 +218,25 @@ test('a click on a lit logo removes, a click on it again copies, and each is und
   await toast('Added skill explain').getByRole('button', { name: 'Undo' }).click()
   await expect(dashed).toBeVisible()
   expect(existsSync(skillFile('claude', 'explain'))).toBe(false)
+})
+
+test('does not move the rows under the pointer when the scan ends', async () => {
+  // A core that takes its time to scan the logs.
+  const slow = join(home.dir, 'slow-core')
+  writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"usage.scan"'*) sleep 3 ;; esac\n  printf '%s\\n' "$line"\ndone | '${coreBinary()}' "$@"\n`)
+  chmodSync(slow, 0o755)
+  app = await launchApp(home.env, { core: slow })
+  page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 1024 })
+  const names = () => page.getByRole('option').evaluateAll((all) => all.map((o) => o.getAttribute('data-name')))
+  await row('review-change').hover(NAME)
+  const before = await names()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  await expect(row('ponytail')).toContainText('142')
+  expect(await names()).toEqual(before)
+  await page.mouse.move(5, 5)
+  await expect(page.getByRole('option').first()).toHaveAttribute('data-name', 'ponytail')
+  expect(await names()).not.toEqual(before)
 })
 
 test('a double click on a logo acts once', async () => {

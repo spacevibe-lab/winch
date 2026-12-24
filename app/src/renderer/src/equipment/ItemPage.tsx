@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CalendarPlus, Clock, Search } from 'lucide-react'
 import { AgentMark } from '@/components/agent-mark'
 import { PageHeader } from '@/components/page-header'
@@ -33,11 +33,19 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
     () => (loadout.rows ? buildItemRows(loadout.rows, loadout.registry, kind, scanFailed) : []),
     [loadout.rows, loadout.registry, kind, scanFailed],
   )
+  // The order must not change under the pointer: a click would land on another row than the one aimed at.
+  const list = useRef<HTMLDivElement>(null)
+  const ready = loadout.rows?.usage === 'ready'
+  const [settled, setSettled] = useState(ready)
+  useLayoutEffect(() => {
+    if (ready && !list.current?.matches(':hover')) setSettled(true)
+  }, [ready])
   const counts = useMemo(() => countFilters(all, now), [all, now])
   const agents = all[0]?.slots.map((s) => s.agent) ?? []
-  // Until the person picks an order: the first agent's most used first.
+  // Until the person picks an order: the first agent's most used first, once the logs are scanned.
   const first = agents[0]?.id
-  const order = useMemo((): Sort => sort ?? (first ? { by: 'sessions', agent: first, dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, first])
+  const byUse = first && settled
+  const order = useMemo((): Sort => sort ?? (byUse ? { by: 'sessions', agent: first, dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, first, byUse])
   const groups = useMemo(() => groupRows(sortRows(filterRows(all, filter, query, now), order, now)), [all, filter, query, order, now])
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups])
   const copies = useMemo(() => (loadout.rows ? allCopies(loadout.rows) : NO_COPIES), [loadout.rows])
@@ -147,18 +155,20 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
                       </DropdownMenu>
                     </div>
                     {rows.length > 0 ? (
-                      <ItemList
-                        words={words}
-                        groups={groups}
-                        selected={selected}
-                        sort={order}
-                        now={now}
-                        busy={loadout.busy}
-                        onSort={setSort}
-                        onSelect={setSelected}
-                        onToggle={toggle}
-                        onRemove={(r) => setRemoving({ key: r.key, agents: [] })}
-                      />
+                      <div ref={list} onPointerLeave={() => ready && setSettled(true)}>
+                        <ItemList
+                          words={words}
+                          groups={groups}
+                          selected={selected}
+                          sort={order}
+                          now={now}
+                          busy={loadout.busy}
+                          onSort={setSort}
+                          onSelect={setSelected}
+                          onToggle={toggle}
+                          onRemove={(r) => setRemoving({ key: r.key, agents: [] })}
+                        />
+                      </div>
                     ) : (
                       <NoMatch
                         noun={words.one}

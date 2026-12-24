@@ -1,28 +1,10 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, CalendarPlus, ChevronRight, Clock, Lock, Trash2 } from 'lucide-react'
+import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { ArrowDown, ArrowUp, ChevronRight, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
-import { Button } from '@/components/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { AgentToggle } from './AgentTile'
-import { canRemove, holds, lastUsed, shortAge, sourceOf, type Group, type ItemRow, type LastUsed, type Slot, type SlotState, type Sort } from './item-rows'
+import { ACTIONS, AGENT, AgentCell, COLUMN, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from './cells'
+import { canRemove, lastUsed, sourceOf, type Group, type ItemRow, type Slot, type Sort } from './item-rows'
 import { SourceIcon } from './SourceIcon'
 import type { KindWords } from './kind-words'
-
-export const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block', end: 'w-3.5 shrink-0' }
-
-// A row of a list in a card (Hooks and Rules), inside a `group/listbox`.
-export const ROW =
-  'relative flex h-14 items-center gap-3 border-b pr-3 pl-4 hover:bg-raised aria-selected:bg-raised aria-selected:before:absolute aria-selected:before:inset-y-2 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-primary group-focus-visible/listbox:aria-selected:ring-2 group-focus-visible/listbox:aria-selected:ring-ring group-focus-visible/listbox:aria-selected:ring-inset'
-
-// A row of the list without a card (LB1): no lines between rows, and a frame around the selected one only.
-const OPEN_ROW =
-  'group/row relative flex h-14 items-center gap-4 rounded-xl px-3 transition-colors duration-75 ring-inset hover:bg-card aria-selected:bg-card aria-selected:ring-1 aria-selected:ring-tile-line group-focus-visible/listbox:aria-selected:ring-2 group-focus-visible/listbox:aria-selected:ring-ring'
-
-// One column per agent: its logo and right beside it its sessions, read as one (LB4).
-const AGENT = 'w-16 shrink-0 @[760px]/list:w-36'
-const ACTIONS = 'hidden w-14 shrink-0 @[760px]/list:flex'
-
-const STATE_WORDS: Partial<Record<SlotState, string>> = { has: 'Has it', via: "Reads another agent's folder", missing: 'Missing', unknown: 'Not known' }
 
 function SortHeader({ label, short, to, sort, onSort }: {
   label: string
@@ -44,62 +26,6 @@ function SortHeader({ label, short, to, sort, onSort }: {
       <span className={cn('truncate', short && 'hidden @[760px]/list:inline')}>{label}</span>
       {on && <Arrow className="size-3 shrink-0" strokeWidth={1.75} aria-hidden />}
     </button>
-  )
-}
-
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
-
-function Short({ icon, hint, muted = false, children }: { icon?: ReactNode; hint: string; muted?: boolean; children: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <span
-            className={cn('flex h-5 w-fit items-center gap-1.5 whitespace-nowrap [&_svg]:size-3.5 [&_svg]:stroke-[1.75] [&_svg:not([class*=text-])]:text-muted-foreground', muted && 'text-muted-foreground')}
-          />
-        }
-      >
-        {icon && <span aria-hidden>{icon}</span>}
-        <span aria-hidden>{children}</span>
-        <span className="sr-only">{hint}</span>
-      </TooltipTrigger>
-      <TooltipContent>{hint}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-function AgentCell({ slot, item, busy, onToggle }: { slot: Slot; item: string; busy: boolean; onToggle: (slot: Slot) => void }) {
-  const { cell } = slot
-  return (
-    <span className={cn(AGENT, 'flex items-center gap-2')}>
-      <AgentToggle slot={slot} item={item} busy={busy} state={STATE_WORDS[slot.state]} invites onToggle={onToggle} />
-      {holds(slot) && cell.state === 'counted' && (
-        <span className={cn('tabular-nums', cell.sessions === 0 && 'text-muted-foreground')}>{compact.format(cell.sessions)}</span>
-      )}
-      {holds(slot) && cell.state !== 'counted' && (
-        <Short hint={cell.state === 'scanning' ? 'Scanning the session logs' : `Unmeasurable${cell.state === 'unmeasurable' ? `: ${cell.reason}` : ''}`} muted>
-          {cell.state === 'scanning' ? '…' : 'n/a'}
-        </Short>
-      )}
-    </span>
-  )
-}
-
-// Said as short as a figure, so that every row keeps the same rhythm (LB4). Each has its words in a hint.
-function LastUsedCell({ used, now }: { used: LastUsed; now: Date }) {
-  const say = {
-    ran: used.day
-      ? { icon: <Clock />, text: shortAge(used.day, now), hint: `Last used ${used.label.toLowerCase()}` }
-      : { icon: <Clock />, text: 'Ran', hint: 'It ran, but the logs do not say when' },
-    neverRan: { icon: <Clock className="text-warn" />, text: 'Never', hint: 'Never ran' },
-    addedRecently: { icon: <CalendarPlus />, text: 'New', hint: 'Added recently, so it may not have had time to run' },
-    unmeasurable: { icon: <Clock />, text: 'n/a', hint: 'Unmeasurable' },
-    scanning: { icon: <Clock />, text: '…', hint: 'Scanning the session logs' },
-  }[used.state]
-  return (
-    <span className={COLUMN.used}>
-      <Short icon={say.icon} hint={say.hint} muted={used.state !== 'ran'}>{say.text}</Short>
-    </span>
   )
 }
 
@@ -146,7 +72,7 @@ export function ItemList({ words, groups, selected, sort, now, busy, onSort, onS
         <span className={COLUMN.used}>
           <SortHeader label="Last used" to={{ by: 'lastUsed', dir: 'desc' }} sort={sort} onSort={onSort} />
         </span>
-        <span className={ACTIONS} />
+        <span className={cn(ACTIONS, 'w-14')} />
       </div>
       <div
         ref={listRef}
@@ -171,21 +97,14 @@ export function ItemList({ words, groups, selected, sort, now, busy, onSort, onS
                   role="option"
                   aria-selected={i === at}
                   data-name={row.name}
-                  className={OPEN_ROW}
+                  className={ROW}
                   // Opening the panel can move the list, so the second click of a double click may land on another row.
                   onClick={(e) => e.detail < 2 && onSelect(row.key)}
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-center gap-1.5">
                       <span className="truncate font-medium">{row.name}</span>
-                      {row.readOnly && (
-                        <Tooltip>
-                          <TooltipTrigger render={<span className="shrink-0" />}>
-                            <Lock className="size-3 text-muted-foreground" strokeWidth={1.75} role="img" aria-label="Read-only" />
-                          </TooltipTrigger>
-                          <TooltipContent>{words.readOnly(row.readOnly)}</TooltipContent>
-                        </Tooltip>
-                      )}
+                      {row.readOnly && <ReadOnlyLock hint={words.readOnly(row.readOnly)} />}
                     </span>
                     <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                       {from && <SourceIcon source={sourceOf(row)} className="size-3" />}
@@ -193,32 +112,11 @@ export function ItemList({ words, groups, selected, sort, now, busy, onSort, onS
                     </span>
                   </span>
                   {row.slots.map((slot) => (
-                    <AgentCell key={slot.agent.id} slot={slot} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
+                    <AgentCell key={slot.agent.id} slot={slot} count={slot.cell.state === 'counted' ? slot.cell.sessions : null} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
                   ))}
-                  <LastUsedCell used={used} now={now} />
-                  <span className={cn(ACTIONS, 'invisible items-center justify-end gap-1 text-muted-foreground group-hover/row:visible')}>
-                    {canRemove(row) && (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              tabIndex={-1} // the detail panel is the keyboard path, as for the logos
-                              disabled={busy}
-                              aria-label={`Remove ${row.name}…`}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                if (e.detail < 2) onRemove(row)
-                              }}
-                            />
-                          }
-                        >
-                          <Trash2 className="size-3.5" strokeWidth={1.75} />
-                        </TooltipTrigger>
-                        <TooltipContent>Remove…</TooltipContent>
-                      </Tooltip>
-                    )}
+                  <LastUsedCell used={used} verb="used" now={now} />
+                  <span className={cn(ACTIONS, 'w-14', ROW_ACTIONS)}>
+                    {canRemove(row) && <RowAction label={`Remove ${row.name}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(row)} />}
                     <ChevronRight className="size-3.5" strokeWidth={1.75} aria-hidden />
                   </span>
                 </div>

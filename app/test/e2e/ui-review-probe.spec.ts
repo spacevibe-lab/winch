@@ -12,18 +12,18 @@ test('measures the running page: nothing on a clean one, every planted fault on 
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Hooks', { exact: true }) }).click()
-    await expect(page.locator('main h1')).toContainText('measured hooks had errors')
+    await expect(page.locator('main h1')).toHaveText('Hooks')
     const clean = await page.evaluate(measure)
     expect(clean.faults).toEqual([])
     expect(clean.texts.length).toBeGreaterThan(40)
-    expect(clean.texts.find((t) => t.text === 'SessionStart')).toMatchObject({ size: 12, weight: 400, mono: true, color: '#f5f5f5' })
+    expect(clean.texts.find((t) => t.text === 'SessionStart')).toMatchObject({ size: 13, weight: 500, mono: false, color: '#f5f5f5' })
 
     await page.addStyleTag({
       content: `main h1 { font-size: 21px !important; font-weight: 700 !important }
         main h1 + p { color: rgb(245 245 245 / 30%) !important }
-        [data-slot=chip]:nth-of-type(1) { border-radius: 3px !important }
-        [data-slot=chip]:nth-of-type(2) { width: 20px !important; overflow: hidden !important }
-        main .overflow-y-auto > div { width: 3000px }`,
+        main [aria-label=Summary] { border-radius: 3px !important }
+        main [data-slot=dropdown-menu-trigger] { width: 20px !important; padding: 0 !important; overflow: hidden !important }
+        main .overflow-y-auto::after { content: ''; display: block; width: 3000px; height: 1px }`,
     })
     const rules = new Set((await page.evaluate(measure)).faults.map((f) => f.rule))
     expect([...rules].sort()).toEqual(['contrast', 'cut', 'radius', 'sideways', 'target', 'type-size', 'type-weight'])
