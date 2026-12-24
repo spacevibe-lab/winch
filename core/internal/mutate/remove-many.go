@@ -68,7 +68,7 @@ func (tx *Tx) removeMany(ids []string, dead bool) (RemoveManyResult, error) {
 			if hook.ID != id {
 				continue
 			}
-			if err := requireRemovable(hook.Removable, hook.Scope); err != nil {
+			if err := requireHookRemovable(hook); err != nil {
 				return RemoveManyResult{}, err
 			}
 			hooks = append(hooks, hook)

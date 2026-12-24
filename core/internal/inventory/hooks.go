@@ -57,9 +57,9 @@ func parseHooks(config ojson.Value, cli CLI, owner *string, sourceFile string, p
 				if !ok {
 					continue
 				}
-				paths := ScriptPaths(command)
+				paths, others := ScriptPaths(command)
 				// Dead only when every script is known to be gone: a script under a folder Winch cannot stat
-				// may well work.
+				// may well work, and so may a command that also runs something Winch cannot place.
 				allMissing, anyUnknown := true, false
 				for _, p := range paths {
 					switch fsx.PathPresence(p) {
@@ -69,7 +69,7 @@ func parseHooks(config ojson.Value, cli CLI, owner *string, sourceFile string, p
 						allMissing, anyUnknown = false, true
 					}
 				}
-				dead := len(paths) > 0 && allMissing
+				dead := len(paths) > 0 && allMissing && !others
 				if anyUnknown {
 					note := "A script named in " + sourceFile + " cannot be checked, so its hook is not marked dead."
 					if !slices.Contains(*problems, note) {

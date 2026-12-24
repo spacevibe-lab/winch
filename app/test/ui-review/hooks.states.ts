@@ -3,7 +3,7 @@ import { expect, type Page } from '@playwright/test'
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FixtureHome } from '../fixture'
-import { addMockHooks } from '../hooks-home'
+import { addInlineHooks, addMockHooks } from '../hooks-home'
 import type { PageStates } from './states'
 
 const row = (page: Page, name: string) => page.locator(`[role="option"][data-name="${name}"]`)
@@ -31,6 +31,11 @@ function longNames(home: FixtureHome) {
   })
 }
 
+function withInline(home: FixtureHome) {
+  addMockHooks(home)
+  addInlineHooks(home)
+}
+
 export const hooksStates: PageStates = {
   label: 'Hooks',
   ready: async (page) => {
@@ -48,6 +53,8 @@ export const hooksStates: PageStates = {
     { name: 'list-wide', about: 'the list in a wide window', size: [1728, 1000], home: addMockHooks },
     { name: 'panel-copy', about: 'a Codex-only hook selected: Copy is offered', home: addMockHooks, go: select('codex-banner.sh') },
     { name: 'panel-read-only', about: "a plugin's hook selected: no Copy, no Remove", home: addMockHooks, go: select('security_reminder.py') },
+    { name: 'panel-config', about: "a hook of Codex's config.toml selected: Copy, no Remove", home: withInline, go: select('save-notes.sh') },
+    { name: 'panel-both-files', about: 'a hook Codex has in hooks.json and in config.toml selected', home: withInline, go: select('notify-done.sh') },
     { name: 'panel-dead', about: 'a hook whose script is missing selected', home: addMockHooks, go: select('tsc-watch.sh') },
     {
       name: 'copy-hover',
@@ -93,6 +100,17 @@ export const hooksStates: PageStates = {
       go: async (page) => {
         await select('notify-done.sh')(page)
         await page.getByRole('button', { name: 'Remove…', exact: true }).click()
+        await page.getByRole('alertdialog').getByRole('checkbox', { name: 'Codex' }).click()
+      },
+    },
+    {
+      name: 'remove-kept-dialog',
+      about: "Remove… on a hook that also stands in Codex's config.toml",
+      home: withInline,
+      go: async (page) => {
+        await select('notify-done.sh')(page)
+        await page.getByRole('button', { name: 'Remove…', exact: true }).click()
+        await page.getByRole('alertdialog').getByRole('checkbox', { name: 'Claude Code' }).click()
         await page.getByRole('alertdialog').getByRole('checkbox', { name: 'Codex' }).click()
       },
     },

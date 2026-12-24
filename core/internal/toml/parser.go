@@ -44,7 +44,9 @@ func (p *parser) run() Document {
 			break
 		}
 		if p.b[p.i] == '[' {
+			line := p.lineAt(p.i)
 			if header, ok := p.parseHeader(); ok {
+				header.Line = line
 				doc.Tables = append(doc.Tables, header)
 				table = header.Path
 				inArrayTable = header.IsArray

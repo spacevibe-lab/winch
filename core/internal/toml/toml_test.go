@@ -187,7 +187,7 @@ func TestHashInString(t *testing.T) {
 // Swift: TOMLReaderTests.swift "array tables are marked and keep their path"
 func TestArrayTables(t *testing.T) {
 	doc := Read("[[servers]]\nname = \"a\"\n[[servers]]\nname = \"b\"\n")
-	wantEqual(t, "tables", doc.Tables, []TableHeader{{Path: []string{"servers"}, IsArray: true}, {Path: []string{"servers"}, IsArray: true}})
+	wantEqual(t, "tables", doc.Tables, []TableHeader{{Path: []string{"servers"}, IsArray: true, Line: 1}, {Path: []string{"servers"}, IsArray: true, Line: 3}})
 	var marks []bool
 	for _, e := range doc.Entries {
 		marks = append(marks, e.InArrayTable)

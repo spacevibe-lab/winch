@@ -1,8 +1,25 @@
 // The rows of the approved Hooks mock (HK1) the fixture home has no hook for: Codex only, a plugin's, an event Codex
 // lacks, a credential in a command.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { FixtureHome } from './fixture'
+
+// Hooks of Codex's config.toml: one that stands in hooks.json too, one of its own on an event Codex got later.
+export function addInlineHooks(home: FixtureHome): void {
+  const notify = JSON.parse(readFileSync(join(home.dir, '.codex', 'hooks.json'), 'utf8')).hooks.Stop[0].hooks[0].command
+  appendFileSync(
+    join(home.dir, '.codex', 'config.toml'),
+    `
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = ${JSON.stringify(notify)}
+
+[[hooks.PreCompact]]
+hooks = [{ type = "command", command = "~/.codex/save-notes.sh" }]
+`,
+  )
+}
 
 export function addMockHooks(home: FixtureHome): void {
   const settings = join(home.dir, '.claude', 'settings.json')

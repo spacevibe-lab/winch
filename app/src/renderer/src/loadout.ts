@@ -7,7 +7,7 @@ import type { JournalEntryRef, LoadoutRows, RegistryAgent, UsageResult } from '@
 import { coreText } from './core-text'
 
 const RESCAN_AFTER_MS = 5 * 60_000
-const UNDO_MS = 10_000
+export const UNDO_MS = 10_000
 const SCAN_RUNNING = 409
 
 export interface LoadoutState {

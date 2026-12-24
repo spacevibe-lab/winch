@@ -7,7 +7,7 @@ import { AgentToggle } from '../equipment/AgentTile'
 import { holds } from '../equipment/item-rows'
 import { PanelFrame, readOnlyText } from '../equipment/PanelFrame'
 import { errorText } from './HookList'
-import { countedCell, isNew, matchesTools, weekBars, type HookRow, type HookSlot } from './hook-rows'
+import { countedCell, isNew, matchesTools, CONFIG_READ_ONLY, weekBars, type HookRow, type HookSlot } from './hook-rows'
 
 const runText = (n: number) => `${n} ${n === 1 ? 'run' : 'runs'}`
 
@@ -68,6 +68,7 @@ function SlotLine({ slot, item, busy, short, onToggle }: { slot: HookSlot; item:
         <span className="font-medium">{agent.name}</span>
         <span className="text-xs break-words text-muted-foreground">
           {slot.file && path(slot.file)}
+          {slot.removable && slot.keeps && <span className="block">Also in {path(slot.keeps)}, which Winch only reads</span>}
           {slot.copies > 1 && <span className="block">Written {slot.copies} times in this file</span>}
           {slot.state === 'missing' && (slot.copyTo ? <>Missing · a copy goes to {path(slot.copyTo)}</> : slot.toggle.does === 'none' && agent.id !== 'claude' ? `Missing · Winch does not copy hooks into ${agent.name}` : 'Missing')}
           {slot.copyTo && <span className="mt-0.5 block">Keeps the matcher, command and timeout. Other fields{slot.copyDrops && `, such as ${slot.copyDrops},`} are dropped.</span>}
@@ -103,7 +104,7 @@ export function HookPanel({ row, since, busy, short, onClose, onToggle, onRemove
 }) {
   const counted = countedCell(row)
   return (
-    <PanelFrame name={row.name} mono busy={busy} removeBlocked={row.readOnly && readOnlyText(row.readOnly, '')} onRemove={onRemove} onClose={onClose}>
+    <PanelFrame name={row.name} mono busy={busy} removeBlocked={row.readOnly === 'config' ? `${CONFIG_READ_ONLY}.` : row.readOnly && readOnlyText(row.readOnly, '')} onRemove={onRemove} onClose={onClose}>
       <dl className="flex flex-col gap-3">
         <Field label="Event">
           <dd className="break-words">

@@ -119,6 +119,14 @@ func requireRemovable(removable bool, scope inventory.Scope) error {
 	return fail("This one belongs to a plugin. Remove the plugin instead.", coreerr.StatusForbidden)
 }
 
+// requireHookRemovable is requireRemovable, with a sentence of its own for a hook of Codex's config.toml.
+func requireHookRemovable(hook inventory.Hook) error {
+	if !hook.Removable && hook.Scope == inventory.ScopeGlobal && hook.Owner == "user" {
+		return fail("This hook is in Codex's config.toml, which Winch only reads. Remove it there.", coreerr.StatusForbidden)
+	}
+	return requireRemovable(hook.Removable, hook.Scope)
+}
+
 // RemoveItem removes a skill, an agent or a hook. Plugin-owned and project-scoped items are read-only (403).
 func RemoveItem(r roots.Roots, id string) (Entry, error) {
 	return removeItem(context.Background(), r, id)
@@ -131,7 +139,7 @@ func removeItem(ctx context.Context, r roots.Roots, id string) (Entry, error) {
 			return Entry{}, err
 		}
 		if f.hook != nil {
-			if err := requireRemovable(f.hook.Removable, f.hook.Scope); err != nil {
+			if err := requireHookRemovable(*f.hook); err != nil {
 				return Entry{}, err
 			}
 			return tx.removeHook(*f.hook)

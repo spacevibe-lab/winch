@@ -27,27 +27,80 @@ func TestShaAndBare(t *testing.T) {
 	}
 }
 
-// Swift: InventoryTests.swift "scriptPaths finds quoted and bare absolute script paths and nothing else"
+// Only a script the command runs counts: a hook is dead when all of them are gone, so a path that is an argument would
+// call a working hook dead. The Swift version took every absolute path with a script extension.
 func TestScriptPaths(t *testing.T) {
-	for command, want := range map[string][]string{
-		"sh '/a/b/c.sh'":                           {"/a/b/c.sh"},
-		"node \"/x/y.mjs\" --flag":                 {"/x/y.mjs"},
-		"/usr/bin/env python3 /opt/t/run.py":       {"/opt/t/run.py"},
-		"echo hi":                                  {},
-		"cat /etc/hosts":                           {},
-		"sh /a.sh && sh /a.sh; sh /b.bash":         {"/a.sh", "/b.bash"},
-		"sh \"$HOME/x.sh\"":                        {},
-		"sh /nbsp.sh":                              {"/nbsp.sh"}, // ICU's \s counts U+00A0; so does this port
-		"sh\v/vt.sh":                               {"/vt.sh"},
-		"echo a;/semi.sh":                          {},
-		"sh '/with space/x.py' \"/q/y.rb\"":        {"/with space/x.py", "/q/y.rb"},
-		"sh /a/b.sh)/c/d.ts":                       {"/a/b.sh"},
-		"/lead.zsh trailing":                       {"/lead.zsh"},
-		"sh /not-a-script.txt '/also.cjs' /x.mjs;": {"/also.cjs", "/x.mjs"},
+	none := []string{}
+	for _, c := range []struct {
+		command string
+		want    []string
+		others  bool
+	}{
+		{"sh '/a/b/c.sh'", []string{"/a/b/c.sh"}, false},
+		{"node \"/x/y.mjs\" --flag", []string{"/x/y.mjs"}, false},
+		{"/usr/bin/env python3 /opt/t/run.py", []string{"/opt/t/run.py"}, false},
+		{"/lead.zsh trailing", []string{"/lead.zsh"}, false},
+		{"sh /a.sh && sh /a.sh; sh /b.bash", []string{"/a.sh", "/b.bash"}, false},
+		{"echo a;/semi.sh", []string{"/semi.sh"}, false},
+		{"(cd /w && sh /a/b.sh) || true", []string{"/a/b.sh"}, false},
+		{"sh\u00a0/nbsp.sh", []string{"/nbsp.sh"}, false},
+		{"sh\v/vt.sh", []string{"/vt.sh"}, false},
+		{"sh /My\\ Hooks/x.sh", []string{"/My Hooks/x.sh"}, false},
+		{"A=1 B='2 3' timeout 10 node --no-warnings /x.mjs", []string{"/x.mjs"}, false},
+		{"bash -euo pipefail /x.sh", []string{"/x.sh"}, false},
+		{"bash -lc 'node /x.mjs --out /tmp/y.js'", []string{"/x.mjs"}, false},
+		{"node --require /setup.js /x.mjs", []string{"/x.mjs"}, false},
+		{"bun run /x.ts", []string{"/x.ts"}, false},
+		{"uv run /x.py", []string{"/x.py"}, false},
+		{"if [ -f /cfg.sh ]; then . /x.sh; fi", []string{"/x.sh"}, false},
+		{"OUT=$(node /in.mjs) sh /x.sh", []string{"/in.mjs", "/x.sh"}, false},
+		{"eval \"/usr/bin/node /x.mjs\"", []string{"/x.mjs"}, false},
+		{"sh /x.sh 2>/tmp/log.js >>/tmp/out.js", []string{"/x.sh"}, false},
+
+		// A path that is only an argument, a value or a target.
+		{"echo hi", none, false},
+		{"cat /etc/hosts /a.sh", none, false},
+		{"esbuild src/a.ts --outfile /tmp/x.js", none, false},
+		{"prettier --write /w/a.ts", none, false},
+		{"sh '/with space/x.py' \"/q/y.rb\"", []string{"/with space/x.py"}, false},
+		{"sh /not-a-script.txt '/also.cjs' /x.mjs;", none, false},
+		{"node -e 'x' /x.js", none, false},
+		{"python3 -m black /x.py", none, false},
+		{"echo hi # sh /x.sh", none, false},
+		{"echo '; sh /x.sh'", none, false},
+		{"for f in /a.sh /b.sh; do cat $f; done", none, false},
+
+		// It runs something Winch cannot place.
+		{"node ~/.claude/x.mjs --out /tmp/x.js", none, true},
+		{"sh \"$HOME/x.sh\"", none, true},
+		{"\"${CLAUDE_PLUGIN_ROOT}\"/x.sh /gone.sh", none, true},
+		{"cd /w && ./x.sh && sh /gone.sh", []string{"/gone.sh"}, true},
+		{"sh /hooks/*.sh", none, true},
+		{"files=(/a.sh /b.sh); wc $files", []string{"/a.sh"}, true},
+		{"cat <<EOF\nsh /x.sh\nEOF", []string{"/x.sh"}, true},
+		{"sh $(dirname /a", none, true},
 	} {
-		if got := ScriptPaths(command); !reflect.DeepEqual(got, want) {
-			t.Errorf("ScriptPaths(%q) = %q, want %q", command, got, want)
+		got, others := ScriptPaths(c.command)
+		if !reflect.DeepEqual(got, c.want) || others != c.others {
+			t.Errorf("ScriptPaths(%q) = %q, %v, want %q, %v", c.command, got, others, c.want, c.others)
 		}
+	}
+}
+
+// The script is there, or not known; only a file it writes is missing.
+func TestHookWithAMissingArgumentIsNotDead(t *testing.T) {
+	h := newTempHome(t)
+	h.write("bin/x.mjs", "")
+	h.write(".claude/settings.json", `{"hooks":{"Stop":[{"hooks":[
+		{"type":"command","command":"node ~/bin/x.mjs --outfile /nowhere/out.js"},
+		{"type":"command","command":"tool --outfile /nowhere/out.js"},
+		{"type":"command","command":"node /nowhere/gone.mjs --config `+h.path("bin/x.mjs")+`"}]}]}}`)
+	var dead []bool
+	for _, hook := range Read(h.roots()).Hooks {
+		dead = append(dead, hook.Dead)
+	}
+	if want := []bool{false, false, true}; !reflect.DeepEqual(dead, want) {
+		t.Errorf("dead = %v, want %v", dead, want)
 	}
 }
 
@@ -168,7 +221,7 @@ func TestDeadHooks(t *testing.T) {
 	h := newTempHome(t)
 	h.write("bin/alive.sh", "#!/bin/sh\n")
 	alive, gone := h.path("bin/alive.sh"), h.path("bin/gone.sh")
-	commands := []string{"sh '" + alive + "'", "sh '" + gone + "'", "echo no-path", "sh '" + gone + "' '" + alive + "'"}
+	commands := []string{"sh '" + alive + "'", "sh '" + gone + "'", "echo no-path", "sh '" + gone + "' || sh '" + alive + "'"}
 	var groups []string
 	for _, c := range commands {
 		q, _ := json.Marshal(c)

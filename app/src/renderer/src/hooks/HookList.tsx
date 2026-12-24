@@ -9,6 +9,7 @@ export const errorText = (n: number) => `${n} ${n === 1 ? 'error' : 'errors'}`
 
 export function originText(row: HookRow): string {
   if (row.readOnly === 'plugin') return `${row.owner} plugin`
+  if (row.readOnly === 'config') return `Global · ${row.file.split('/').at(-1)}`
   return row.project ? `${row.project.split('/').at(-1)} · ${row.file.split('/').at(-1)}` : 'Global'
 }
 

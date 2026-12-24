@@ -53,12 +53,12 @@ const (
 	ScanNotFinished = "Usage scan has not finished"
 )
 
-// Events are the hook events each CLI documents. Claude's list comes from its docs; Codex's from
-// observation only.
+// Events are the hook events each CLI has. Claude's list comes from its docs; Codex's from HookEventsToml in
+// codex-rs/protocol/src/hooks.rs, checked against codex-cli 0.179.0.
 func Events() map[string][]string {
 	return map[string][]string{
 		"claude": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "Notification", "SubagentStart", "SubagentStop", "Elicitation", "ElicitationResult", "TeammateIdle", "PreCompact", "PostCompact", "Stop", "StopFailure", "SessionEnd"},
-		"codex":  {"SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "SubagentStart", "SubagentStop", "Interrupt", "Stop", "SessionEnd"},
+		"codex":  {"SessionStart", "UserPromptSubmit", "PreModelRequest", "PostModelRequest", "PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SubagentStart", "SubagentStop", "Interrupt", "Stop", "SessionEnd"},
 	}
 }
 
@@ -227,7 +227,7 @@ type HookUsage struct {
 	Last    *string `json:"last"`
 }
 
-// Hook is one hook command in a settings file (Claude settings.json, Codex hooks.json, a plugin's hooks.json).
+// Hook is one hook command in a settings file (Claude settings.json, Codex hooks.json or config.toml, a plugin's hooks.json).
 type Hook struct {
 	ID      string   `json:"id"`
 	CLI     CLI      `json:"cli"`

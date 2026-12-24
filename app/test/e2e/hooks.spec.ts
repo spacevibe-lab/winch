@@ -4,7 +4,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
-import { addMockHooks } from '../hooks-home'
+import { addInlineHooks, addMockHooks } from '../hooks-home'
 import { launchApp } from '../launch'
 
 let home: FixtureHome
@@ -116,7 +116,7 @@ test('says what a hook is and where it looked when there is none', async () => {
   page = await app.firstWindow()
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Hooks', { exact: true }) }).click()
   await expect(page.locator('main h1')).toHaveText('No hooks yet')
-  await expect(page.locator('main')).toContainText('Winch looked in ~/.claude/settings.json, ~/.codex/hooks.json, and your Claude Code plugins and projects.')
+  await expect(page.locator('main')).toContainText('Winch looked in ~/.claude/settings.json, ~/.codex/hooks.json, ~/.codex/config.toml, and your Claude Code plugins and projects.')
 })
 
 test('copies a Codex hook into Claude Code from the logo, and Undo takes it away', async () => {
@@ -156,7 +156,7 @@ test('takes a hook both agents have from one at once, and from the last one afte
   await expect(dialog().getByRole('button', { name: 'Remove' })).toBeDisabled()
   await dialog().getByRole('checkbox', { name: 'Claude Code' }).click()
   await dialog().getByRole('checkbox', { name: 'Codex' }).click()
-  await expect(dialog()).toContainText('Claude Code and Codex will no longer run it on Stop. No script is deleted. Only Undo brings it back to Codex, because Winch does not copy hooks there.')
+  await expect(dialog()).toContainText('Claude Code and Codex will no longer run it on Stop. No script is deleted. You can undo this for 10 seconds. After that, Winch cannot bring it back to Codex, because it does not copy hooks there.')
   await expect(dialog()).toContainText('Hooks to remove (1)')
   await expect(goingFrom('~/.claude/settings.json')).toHaveText(['notify-done.shRuns on Stop'])
   await expect(goingFrom('~/.codex/hooks.json')).toHaveText(['notify-done.shRuns on Stop'])
@@ -169,7 +169,7 @@ test('takes a hook both agents have from one at once, and from the last one afte
 
   await row('load-context.sh').getByRole('button', { name: 'Remove load-context.sh from Claude Code…' }).click()
   await expect(goingFrom('~/.claude/settings.json')).toHaveText(['load-context.shRuns on SessionStart'])
-  await expect(dialog()).toContainText('You can undo this.')
+  await expect(dialog()).toContainText('You can undo this for 10 seconds.')
   await dialog().getByRole('button', { name: 'Remove' }).click()
   await expect(row('load-context.sh')).toHaveCount(0)
   await toast('Removed SessionStart hook from Claude Code').getByRole('button', { name: 'Undo' }).click()
@@ -214,4 +214,47 @@ test('offers no write on a plugin hook, and says when a hook file cannot be read
   await shot('read-only')
   await page.setViewportSize({ width: 960, height: 800 })
   await shot('narrow')
+})
+
+test("shows the hooks of Codex's config.toml, copies them, and never changes that file", async () => {
+  addInlineHooks(home)
+  const config = join(home.dir, '.codex', 'config.toml')
+  const before = [config, codexHooks(), settings()].map((f) => readFileSync(f))
+  await open()
+  await expect(row('save-notes.sh')).toContainText('Global · config.toml')
+  await row('save-notes.sh').click()
+  await expect(panel('save-notes.sh')).toContainText('PreCompact')
+  await expect(panel('save-notes.sh')).toContainText('Read-only: Winch does not change config.toml.')
+  await expect(panel('save-notes.sh').getByRole('button', { name: /Remove/ })).toHaveCount(0)
+  await shot('config-toml')
+  await row('save-notes.sh').getByRole('button', { name: 'Copy save-notes.sh to Claude Code' }).click()
+  await expect(toast('Added PreCompact hook to Claude Code')).toBeVisible()
+  expect(commandsIn(settings(), 'PreCompact')).toEqual(['~/.codex/save-notes.sh'])
+  await toast('Added PreCompact hook to Claude Code').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('save-notes.sh').getByRole('button', { name: 'Copy save-notes.sh to Claude Code' })).toBeVisible()
+
+  // A hook in both files goes from hooks.json only, and Codex still has it.
+  await expect(row('notify-done.sh')).toHaveCount(1)
+  await row('notify-done.sh').click()
+  await expect(panel('notify-done.sh').locator('[data-agent="codex"]')).toContainText('Also in ~/.codex/config.toml, which Winch only reads')
+  await panel('notify-done.sh').getByRole('button', { name: 'Remove…', exact: true }).click()
+  await dialog().getByRole('checkbox', { name: 'Codex' }).click()
+  await expect(dialog()).toContainText('Codex still has it in ~/.codex/config.toml, which Winch only reads.')
+  await expect(dialog()).not.toContainText('will no longer run it')
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(toast('Removed a copy of Stop hook')).toBeVisible()
+  expect(commandsIn(codexHooks(), 'Stop')).toEqual([])
+  await expect(panel('notify-done.sh').locator('[data-agent="codex"]')).toContainText('~/.codex/config.toml')
+  await toast('Removed a copy of Stop hook').getByRole('button', { name: 'Undo' }).click()
+  await expect(panel('notify-done.sh').locator('[data-agent="codex"]')).toContainText('Also in ~/.codex/config.toml')
+  expect([config, codexHooks(), settings()].map((f) => readFileSync(f))).toEqual(before)
+})
+
+test('does not call a hook dead for a missing file that is only an argument', async () => {
+  const config = JSON.parse(readFileSync(settings(), 'utf8'))
+  config.hooks.Stop.push({ hooks: [{ type: 'command', command: `node ~/bin/report.mjs --outfile ${home.dir}/work/out.js` }] })
+  writeFileSync(settings(), JSON.stringify(config))
+  await open()
+  await expect(row('report.mjs')).toBeVisible()
+  await expect(row('report.mjs')).not.toContainText('script missing')
 })

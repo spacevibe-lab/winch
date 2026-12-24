@@ -108,6 +108,8 @@ type TableHeader struct {
 	Path []string
 	// IsArray is true for [[name]] rather than [name].
 	IsArray bool
+	// Line is the 1-based line of the header. An array table can be empty, so only this tells which one an entry is in.
+	Line int
 }
 
 // Document is the result of reading one file.

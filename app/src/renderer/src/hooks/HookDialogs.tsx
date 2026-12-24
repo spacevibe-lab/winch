@@ -10,15 +10,24 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
-import { holds } from '../equipment/item-rows'
+import { UNDO_MS } from '../loadout'
 import { removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
+const UNDO = `You can undo this for ${UNDO_MS / 1000} seconds.`
+
 // Winch copies hooks into Claude Code only (HK1), so a removal elsewhere has no other way back.
 function undoText(slots: HookSlot[], it: string): string {
   const oneWay = [...new Set(slots.filter((s) => s.agent.id !== 'claude').map((s) => s.agent.name))]
-  return oneWay.length === 0 ? 'You can undo this.' : `Only Undo brings ${it} back to ${list.format(oneWay)}, because Winch does not copy hooks there.`
+  return oneWay.length === 0 ? UNDO : `${UNDO} After that, Winch cannot bring ${it} back to ${list.format(oneWay)}, because it does not copy hooks there.`
+}
+
+// Which agents stop running it, and which one still does, because the hook stands in a file Winch only reads too.
+function lossText(slots: HookSlot[], stops: string, it: string, short: (path: string) => string): string {
+  const named = (own: HookSlot[]) => list.format(new Set(own.map((s) => s.agent.name)))
+  const [stays, goes] = [slots.filter((s) => s.keeps), slots.filter((s) => !s.keeps)]
+  return [goes.length > 0 && `${named(goes)} ${stops}.`, stays.length > 0 && `${named(stays)} still has ${it} in ${short(stays[0].keeps!)}, which Winch only reads.`].filter(Boolean).join(' ')
 }
 
 // One light frame around the hooks of each file, so that they read as things that go and not as commands that will run.
@@ -89,7 +98,7 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   onClose: () => void
   onRemove: (agentIds: string[]) => void
 }) {
-  const choices = row.slots.filter(holds)
+  const choices = row.slots.filter((s) => s.removable)
   const [ticked, setTicked] = useState<string[]>(() => (choices.length === 1 ? [choices[0].agent.id] : asked))
   // The list can refresh under the open dialog, so a tick counts only while its agent still has the hook.
   const going = choices.filter((s) => ticked.includes(s.agent.id))
@@ -97,7 +106,7 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   return (
     <Confirm
       title={`Remove ${row.name}?`}
-      text={going.length === 0 ? 'Choose where to remove it from. You can undo this.' : `${list.format(going.map((s) => s.agent.name))} will no longer run it on ${whenText(row)}. No script is deleted. ${undoText(going, 'it')}`}
+      text={going.length === 0 ? `Choose where to remove it from. ${UNDO}` : `${lossText(going, `will no longer run it on ${whenText(row)}`, 'it', short)} No script is deleted. ${undoText(going, 'it')}`}
       going={going.map((slot) => ({ row, slot }))}
       short={short}
       ready={going.length > 0}
@@ -126,13 +135,13 @@ export function RemoveDeadDialog({ rows, busy, short, onClose, onRemove }: {
   onClose: () => void
   onRemove: () => void
 }) {
-  const going = rows.flatMap((row) => row.slots.filter(holds).map((slot) => ({ row, slot })))
-  const agents = [...new Set(going.map(({ slot }) => slot.agent.name))]
+  const going = rows.flatMap((row) => row.slots.filter((s) => s.removable).map((slot) => ({ row, slot })))
+  const slots = going.map(({ slot }) => slot)
   const it = rows.length === 1 ? 'it' : 'them'
   return (
     <Confirm
       title={`Remove ${rows.length} ${rows.length === 1 ? 'hook' : 'hooks'}?`}
-      text={`${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing. ${list.format(agents)} will no longer try to run ${it}. ${undoText(going.map((g) => g.slot), it)}`}
+      text={`${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing. ${lossText(slots, `will no longer try to run ${it}`, it, short)} ${undoText(slots, it)}`}
       going={going}
       short={short}
       ready
