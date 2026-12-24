@@ -15,6 +15,7 @@ import {
   stayedText,
   tickAge,
   validPicks,
+  withoutPicks,
 } from '../../src/renderer/src/storage/storage-rows'
 
 const lock: CleanLock = { reason: 'sessions', sessions: ['s1'], message: 'Claude Code has 1 open session, so its caches are in use.' }
@@ -58,6 +59,16 @@ describe('the rows', () => {
     const odd: CleanScan = { ...scan, clis: scan.clis.map((c, i) => ({ ...c, logs: { state: i === 0 ? 'missing' : 'unreadable', buckets: [] } })) }
     expect(logRows(odd, {}).map((r) => [r.cli, r.state, r.path])).toEqual([['codex', 'unreadable', null]])
   })
+  it('does not call a linked logs folder empty', () => {
+    const linked: CleanScan = { ...scan, problems: ['/h/.codex/sessions is a link to another place, so Winch does not count or move its files.'] }
+    expect(logRows(linked, { claude: '/h/.claude', codex: '/h/.codex' }).map((r) => r.state)).toEqual(['measured', 'unreadable'])
+  })
+  it('does not count as in use what a failed process check locked', () => {
+    const unsure = caches.map((c) => ({ ...c, lock: c.lock && { ...c.lock, reason: 'processUnknown' as const, sessions: [] } }))
+    expect(countStorage(logs, unsure).used.bytes).toBe(0)
+    expect(filterStorage(logs, unsure, 'used').caches).toEqual([])
+    expect(filterStorage(logs, unsure, 'caches').caches).toHaveLength(2)
+  })
   it('names the caches, the biggest first', () => {
     expect(caches.map((c) => c.name)).toEqual(['Debug logs', 'App and plugin catalogs', 'Shell snapshots'])
   })
@@ -83,6 +94,10 @@ describe('the picks', () => {
     expect(one.logs).toEqual({ claude: 90 })
     expect(pickAge(one, 'claude', 90).logs).toEqual({})
   })
+  it('keeps the ticks a move did not take', () => {
+    const all = { logs: { claude: 90 as const, codex: 30 as const }, caches: ['a', 'b'] }
+    expect(withoutPicks(all, { logs: { codex: 30 }, caches: ['b'] })).toEqual({ logs: { claude: 90 }, caches: ['a'] })
+  })
   it('sends and sums only what a new scan still lets go', () => {
     const picks = pickCache(pickCache(pickAge(pickAge(NO_PICKS, 'claude', 90), 'codex', 90), 'claude:debug'), 'codex:cache')
     const valid = validPicks(picks, logs, caches)
@@ -103,9 +118,9 @@ describe('the move', () => {
     const group = (id: string, files: number, stayed: number, reason: string | null) => ({ id, moved: { files, bytes: files }, stayed, reason })
     // A cache counts the entries of its folder, not its files, so one entry moved is all of it.
     expect(say(group('logs:claude', 2, 0, null), group('codex:cache', 1, 0, null))).toBeNull()
-    expect(say(group('logs:claude', 0, 2, 'It runs.'), group('codex:cache', 0, 1, 'In use.'))).toBe('2 logs of Claude Code stayed. It runs. App and plugin catalogs of Codex stayed. In use.')
+    expect(say(group('logs:claude', 0, 2, 'It runs.'), group('codex:cache', 0, 1, 'In use.'))).toBe('2 logs of Claude Code not moved. It runs. App and plugin catalogs of Codex was not moved. In use.')
     // A log whose session has opened since the scan is left out with no word from the core.
-    expect(say(group('logs:claude', 1, 0, null))).toBe('1 log of Claude Code stayed. It changed or was opened after the last scan.')
-    expect(say(group('codex:cache', 0, 0, null))).toBe('App and plugin catalogs of Codex stayed. It changed after the last scan.')
+    expect(say(group('logs:claude', 1, 0, null))).toBe('1 log of Claude Code not moved. Something changed or was opened after the last scan.')
+    expect(say(group('codex:cache', 0, 0, null))).toBe('App and plugin catalogs of Codex was not moved. It changed after the last scan.')
   })
 })

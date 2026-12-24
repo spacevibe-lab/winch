@@ -24,6 +24,7 @@ import {
   progressText,
   stayedText,
   validPicks,
+  withoutPicks,
   type Picks,
   type StorageFilter,
 } from './storage-rows'
@@ -62,7 +63,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
       return { about: byteText(result.moved.bytes), partial: partial && sentence(partial, home) }
     })
     clearProgress()
-    if (moved) setPicked(NO_PICKS)
+    if (moved) setPicked((p) => withoutPicks(p, picks))
   }
 
   const rowsIn = (key: StorageFilter) => {
@@ -80,7 +81,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
   const filesHint = (n: number) => (n > 0 ? fileText(n) : undefined)
   const unread = logs.some((r) => r.state === 'unreadable') || (scan?.problems ?? []).length > 0
   const metrics = [
-    metric('all', 'Can be moved', unread ? 'not all could be read' : undefined),
+    metric('all', 'Can be moved', unread ? 'not all is counted' : undefined),
     metric('logs', 'Session logs', filesHint(count.logs.files), icon(MessagesSquare)),
     metric('caches', 'Caches', filesHint(count.caches.files), icon(Archive)),
     metric('used', 'In use', count.sessions > 0 ? `${count.sessions} open ${count.sessions === 1 ? 'session' : 'sessions'}` : undefined, icon(Lock)),
@@ -118,7 +119,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
               {error && <p className="text-destructive-text">These sizes may be out of date. {error}</p>}
               <Problems problems={scan.problems ?? []} home={home} />
               {nothing ? (
-                <p className="text-muted-foreground">{unread ? 'Nothing Winch could read can be moved.' : 'Nothing to move. Session logs older than 30 days and caches show here.'}</p>
+                <p className="text-muted-foreground">{unread ? 'Winch found nothing it can move.' : 'Nothing to move. Session logs older than 30 days and caches show here.'}</p>
               ) : (
                 <>
                   <MetricTabs metrics={metrics} selected={filter} onSelect={(key) => setFilter(key as StorageFilter)} />

@@ -98,7 +98,7 @@ test('leaves the logs of a session that started after the scan, and says so', as
   await tick('App and plugin catalogs of Codex').click()
   editStatus(home, 41001, { status: 'shell' })
   await moveButton().click()
-  await expect(toast(/^Moved 1 file to the Trash: Codex caches/)).toContainText('2 logs of Claude Code stayed. Claude Code has 1 running session, so its logs stay until it ends.')
+  await expect(toast(/^Moved 1 file to the Trash: Codex caches/)).toContainText('2 logs of Claude Code not moved. Claude Code has 1 running session, so its logs stay until it ends.')
   expect(existsSync(join(home.dir, OLD_CLAUDE_LOG))).toBe(true)
   await expect(page.getByRole('region', { name: 'Session logs' }).getByRole('img', { name: /^Locked/ })).toHaveCount(1)
 })
@@ -125,6 +125,8 @@ test('moves only the ticks that show', async () => {
   await moveButton().click()
   await expect(toast(/^Moved 1 file to the Trash: Codex logs/)).toBeVisible()
   expect(existsSync(join(home.dir, '.claude', 'debug', 'old.txt'))).toBe(true)
+  await metric(/^Can be moved/).click()
+  await expect(tick('Debug logs of Claude Code')).toBeChecked()
 })
 
 test('names a folder it could not read instead of showing it as empty', async () => {
@@ -132,8 +134,8 @@ test('names a folder it could not read instead of showing it as empty', async ()
   const closed = [join(home.dir, '.codex', 'sessions'), join(home.dir, '.claude', 'debug')]
   for (const dir of closed) chmodSync(dir, 0)
   await open()
-  await expect(page.getByRole('region', { name: 'Session logs' })).toContainText('This folder could not be read')
+  await expect(page.getByRole('region', { name: 'Session logs' })).toContainText('This folder could not be counted')
   await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.claude/debug could not be read')
-  await expect(metric(/^Can be moved/)).toHaveAccessibleName(/not all could be read/)
+  await expect(metric(/^Can be moved/)).toHaveAccessibleName(/not all is counted/)
   for (const dir of closed) chmodSync(dir, 0o755) // so that the home can be removed
 })

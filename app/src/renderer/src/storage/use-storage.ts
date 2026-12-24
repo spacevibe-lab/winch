@@ -21,17 +21,17 @@ export function useStorage(writing: boolean): StorageState {
   const [error, setError] = useState<string | null>(null)
   const [progress, setProgress] = useState<CleanProgress | null>(null)
   const latest = useRef(0)
-  const scannedAt = useRef(0)
+  const askedAt = useRef(0)
 
   const rescan = useCallback(async () => {
     const turn = ++latest.current
+    askedAt.current = Date.now()
     setScanning(true)
     setError(null)
     try {
       const next = await window.winch.call<CleanScan>('clean.scan')
       if (turn !== latest.current) return
       setScan(next)
-      scannedAt.current = Date.now()
     } catch (failure) {
       if (turn === latest.current) setError((failure as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
     } finally {
@@ -52,11 +52,11 @@ export function useStorage(writing: boolean): StorageState {
   // Logs pass an age line while the window is away, so an old scan is asked again when it comes back.
   useEffect(() => {
     const onFocus = () => {
-      if (!writing && scannedAt.current > 0 && Date.now() - scannedAt.current > OLD_MS) void rescan()
+      if (!writing && !scanning && Date.now() - askedAt.current > OLD_MS) void rescan()
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [writing, rescan])
+  }, [writing, scanning, rescan])
 
   // An answer that arrives after the page is left changes nothing.
   useEffect(() => () => void latest.current++, [])

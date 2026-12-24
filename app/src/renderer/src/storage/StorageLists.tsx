@@ -8,7 +8,7 @@ import type { LogAge } from '@shared/wire'
 import { AgentLogo } from '../activity/SessionList'
 import { GROUP_TITLE, ROW, Short } from '../equipment/cells'
 import { shortPath } from '../equipment/item-rows'
-import { AGES, allOf, byteText, canPickLogs, fileText, tickAge, type CacheRow, type LogRow, type Picks } from './storage-rows'
+import { AGES, allOf, byteText, canPickLogs, fileText, inUse, tickAge, type CacheRow, type LogRow, type Picks } from './storage-rows'
 
 const GRID = 'grid grid-cols-[minmax(0,1fr)_88px_88px_88px] gap-4 @[760px]/list:grid-cols-[minmax(0,1fr)_112px_112px_112px]'
 
@@ -85,7 +85,7 @@ export function LogList({ rows, picks, agentName, home, busy, onPick }: {
           const can = canPickLogs(row) && !busy
           const tick = () => onPick(row.cli, picked ? null : tickAge(row))
           const size = row.sizes[picked] ?? allOf(row)
-          const what = row.state === 'unreadable' ? 'This folder could not be read' : (row.lock?.message ?? (size ? fileText(size.files) : 'No logs older than 30 days'))
+          const what = row.state === 'unreadable' ? 'This folder could not be counted' : (row.lock?.message ?? (size ? fileText(size.files) : 'No logs older than 30 days'))
           return (
             <div key={row.cli} className={rowClass(!!picked, can)} onClick={() => can && tick()}>
               <Lead label={`Session logs of ${agent}`} ticked={!!picked} lock={row.lock?.message ?? null} disabled={!can} cli={row.cli} agent={agent} title={agent} onTick={tick}>
@@ -145,9 +145,8 @@ export function CacheList({ rows, picks, agentName, home, busy, onPick, onOpenAc
   onPick: (id: string) => void
   onOpenActivity: () => void
 }) {
-  // A process check that failed says nothing about use, so those rows never stand under In use.
-  const unknown = rows.filter((r) => r.lock?.reason === 'processUnknown')
-  const used = rows.filter((r) => r.lock && r.lock.reason !== 'processUnknown')
+  const unknown = rows.filter((r) => r.lock && !inUse(r))
+  const used = rows.filter(inUse)
   const groups = [
     { key: 'free', label: 'Can be moved', rows: rows.filter((r) => !r.lock) },
     { key: 'used', label: 'In use', rows: used },
