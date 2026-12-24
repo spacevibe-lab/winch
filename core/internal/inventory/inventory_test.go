@@ -49,7 +49,7 @@ func TestScriptPaths(t *testing.T) {
 		{"A=1 B='2 3' timeout 10 node --no-warnings /x.mjs", []string{"/x.mjs"}, false},
 		{"bash -euo pipefail /x.sh", []string{"/x.sh"}, false},
 		{"bash -lc 'node /x.mjs --out /tmp/y.js'", []string{"/x.mjs"}, false},
-		{"node --require /setup.js /x.mjs", []string{"/x.mjs"}, false},
+		{"node --require /setup.js /x.mjs", []string{"/x.mjs"}, true},
 		{"bun run /x.ts", []string{"/x.ts"}, false},
 		{"uv run /x.py", []string{"/x.py"}, false},
 		{"if [ -f /cfg.sh ]; then . /x.sh; fi", []string{"/x.sh"}, false},
@@ -58,17 +58,17 @@ func TestScriptPaths(t *testing.T) {
 		{"sh /x.sh 2>/tmp/log.js >>/tmp/out.js", []string{"/x.sh"}, false},
 
 		// A path that is only an argument, a value or a target.
-		{"echo hi", none, false},
-		{"cat /etc/hosts /a.sh", none, false},
+		{"echo hi", none, true},
+		{"cat /etc/hosts /a.sh", none, true},
 		{"esbuild src/a.ts --outfile /tmp/x.js", none, true},
 		{"prettier --write /w/a.ts", none, true},
 		{"sh '/with space/x.py' \"/q/y.rb\"", []string{"/with space/x.py"}, false},
 		{"sh /not-a-script.txt '/also.cjs' /x.mjs;", none, true},
 		{"node -e 'x' /x.js", none, true},
 		{"python3 -m black /x.py", none, true},
-		{"echo hi # sh /x.sh", none, false},
-		{"echo '; sh /x.sh'", none, false},
-		{"for f in /a.sh /b.sh; do cat $f; done", none, false},
+		{"echo hi # sh /x.sh", none, true},
+		{"echo '; sh /x.sh'", none, true},
+		{"for f in /a.sh /b.sh; do cat $f; done", none, true},
 
 		// It runs something Winch cannot place.
 		{"node ~/.claude/x.mjs --out /tmp/x.js", none, true},
@@ -87,6 +87,11 @@ func TestScriptPaths(t *testing.T) {
 		{"\"$HOOK\" || /g/x.sh", []string{"/g/x.sh"}, true},
 		{"sh /w/hook && sh /g/x.sh", []string{"/g/x.sh"}, true},
 		{"[ -f /g/x.sh ] && /g/x.sh || true", []string{"/g/x.sh"}, false},
+
+		{"/g/x.sh || exit 2", []string{"/g/x.sh"}, true},
+		{"/g/x.sh || exit 0", []string{"/g/x.sh"}, false},
+		{"cat >> /tmp/log; /g/x.sh", []string{"/g/x.sh"}, true},
+		{"echo '{}'; /g/x.sh", []string{"/g/x.sh"}, true},
 
 		// Text that only looks like a command.
 		{"case \"$F\" in\n /w/a.py) echo a;;\nesac", []string{"/w/a.py"}, true},

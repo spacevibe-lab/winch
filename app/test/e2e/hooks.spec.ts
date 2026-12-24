@@ -269,4 +269,14 @@ test("does not say Codex loses a hook while its config.toml cannot be read", asy
   await row('notify-done.sh').getByRole('button', { name: 'Remove notify-done.sh from Codex…' }).click()
   await expect(dialog()).toContainText('Codex may still have it, because some of its hook files could not be read.')
   await expect(dialog()).not.toContainText('will no longer run it')
+  await dialog().getByRole('button', { name: 'Cancel' }).click()
+
+  // In bulk, each sentence counts the hooks of its own agents.
+  const codex = JSON.parse(readFileSync(codexHooks(), 'utf8'))
+  codex.hooks.Stop.push({ hooks: [{ type: 'command', command: `sh '${home.dir}/work/gone.sh'` }] })
+  writeFileSync(codexHooks(), JSON.stringify(codex))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.getByRole('button', { name: /^Script missing/ }).click()
+  await page.getByRole('button', { name: 'Remove 3 hooks…' }).click()
+  await expect(dialog()).toContainText('Claude Code will no longer try to run 2 of them. Codex may still have 1 of them, because some of its hook files could not be read.')
 })

@@ -182,9 +182,9 @@ var before = map[string]int{
 	"npx": 0, "bunx": 0, "timeout": 1, "gtimeout": 1,
 }
 
-// quiet are the words of a command that only tests, prints or prepares: a hook whose scripts are all gone does no work with
-// these alone.
-var quiet = []string{"cd", "[", "test", "true", "false", ":", "exit", "return", "echo", "printf", "set", "export", "cat", "mkdir", "sleep", "for", "fi", "done", "}"}
+// quiet are the words of a command that only tests or prepares: a hook whose scripts are all gone does no work with these
+// alone. What prints is not one, because an agent reads a hook's output, and neither is `exit 2`, which blocks.
+var quiet = []string{"cd", "[", "test", "true", "false", ":", "set", "export", "sleep", "for", "fi", "done", "}"}
 
 // interpreters run the script file they are given. code are the options after which there is none (`-c <text>`), as short
 // letters and long names; values are the options whose value is a word of its own.
@@ -247,6 +247,8 @@ func (s *scriptFinder) command(words []word, depth int) {
 		default:
 			if in, ok := interpreterOf(name); ok {
 				s.operand(in, words[i+1:], depth)
+			} else if name == "exit" || name == "return" {
+				s.others = s.others || i+1 < len(words) && words[i+1].text != "0"
 			} else if !slices.Contains(quiet, words[i].text) {
 				s.add(words[i])
 			}
@@ -267,6 +269,8 @@ func (s *scriptFinder) operand(in interpreter, words []word, depth int) {
 			}
 		case slices.Contains(in.values, w):
 			i++
+			// Node runs the file of --require or --import too.
+			s.others = s.others || !in.shell
 		case len(w) > 1 && (w[0] == '-' || w[0] == '+'):
 			switch {
 			case in.runsText(w):
