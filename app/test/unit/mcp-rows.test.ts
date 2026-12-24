@@ -21,10 +21,11 @@ const notRead: McpCell = { state: 'notRead', removable: false, switchable: false
 function server(name: string, claude: McpCell, codex: McpCell = missing, more: Partial<McpServer> = {}): McpServer {
   return { id: `${more.source ?? 'user'}:${more.project ?? ''}:${name}`, name, source: 'user', cells: { claude, codex }, rules: [], runsWithoutAsking: [], ...more }
 }
-const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [], rulesRead: true })
+const READ = { rulesRead: true, claudeRead: true, codexRead: true }
+const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [], ...READ })
 const rowsOf = (...servers: McpServer[]) => buildMcpRows(data(servers), AGENTS)
 const runs = (...dirs: (string | null)[]) => ({ runsWithoutAsking: dirs.map((dir) => ({ rule: 'mcp__x', dir })) })
-const head = (...servers: McpServer[]) => headline(rowsOf(...servers), PROJECTS, short)
+const head = (...servers: McpServer[]) => headline(rowsOf(...servers), PROJECTS, short, READ)
 
 describe('headline', () => {
   it('names the project when every hit is in one', () => {
@@ -40,8 +41,8 @@ describe('headline', () => {
   })
   it('says none, but claims nothing while a file is unread', () => {
     expect(head(server('a', has()))).toBe('No MCP server runs a tool without asking in Claude Code')
-    expect(head(server('a', { state: 'unknown', removable: false, switchable: false }))).toBe('1 MCP server found')
-    expect(headline(rowsOf(server('a', has())), PROJECTS, short, false)).toBe('1 MCP server found')
+    expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, claudeRead: false })).toBe('1 MCP server found')
+    expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, rulesRead: false })).toBe('1 MCP server found')
   })
   it('does not say every project when the server is off in one', () => {
     expect(head(server('a', has({ offIn: [PROJECTS[0]] }), missing, runs(null)))).toBe('1 of 1 MCP server runs a tool without asking in most projects')
@@ -50,9 +51,11 @@ describe('headline', () => {
     const rows = rowsOf(server('a', has({ last: null }), { state: 'unknown', removable: false, switchable: false }), server('b', has()))
     expect(rowLastUsed(rows[0], NOW).label).toBe('Unmeasurable')
     expect(countServers(rows, NOW).neverRan).toBe(0)
-    expect(mayBeMore(rows, { kind: 'missingIn', agent: 'codex' }, true)).toBe(true)
-    expect(mayBeMore(rows, { kind: 'missingIn', agent: 'claude' }, true)).toBe(false)
-    expect(mayBeMore(rows, { kind: 'runs' }, true)).toBe(false)
+    const kinds = [{ kind: 'runs' }, { kind: 'neverRan' }] as const
+    expect(kinds.map((k) => mayBeMore(k, READ))).toEqual([false, false])
+    expect(kinds.map((k) => mayBeMore(k, { ...READ, rulesRead: false }))).toEqual([true, false])
+    expect(kinds.map((k) => mayBeMore(k, { ...READ, codexRead: false }))).toEqual([false, true])
+    expect(kinds.map((k) => mayBeMore(k, { ...READ, claudeRead: false }))).toEqual([true, true])
     expect([countText(0, true), countText(2, true), countText(2, false)]).toEqual(['?', '2+', 2])
   })
 })

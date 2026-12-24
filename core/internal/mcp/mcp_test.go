@@ -193,6 +193,18 @@ func TestMasking(t *testing.T) {
 		{[]string{"x", "--token\u00a0hunter2"}, "x --token\u00a0•••"},
 		{[]string{"x", "u:hunter2@h/m", "h/m?a=hunter2", "npm:pkg@1.2.3", "${K-hunter2}"}, "x u:•••@h/m h/m?a=••• npm:pkg@1.2.3 ${K-•••}"},
 		{[]string{"uvx", "--from", "git+https://github.com/o/r@main", "mcp-server", "--port", "8080", "--config", "production.json"}, "uvx --from git+https://github.com/o/r@main mcp-server --port 8080 --config production.json"},
+		{[]string{"sh", "-c", `npx -y notes-mcp --dir "/w" --title="My Notes"`}, `sh -c npx -y notes-mcp --dir "/w" --title="My Notes"`},
+		{[]string{"foo", "--config", `{"name": "My server"}`}, `foo --config {"name": "My server"}`},
+		{[]string{"sh", "-c", `cd "$HOME/My Projects"/a && node x`}, `sh -c cd "$HOME/My Projects"/a && node x`},
+		{[]string{"x", `["a b"]`, "a\vb", "don't stop don't"}, "x [\"a b\"] a\vb don't stop don't"},
+		{[]string{"x", `{"headers":{"Authorization":"Bearer hunter2 x"}}`}, `x {"headers":{"Authorization":•••}}`},
+		{[]string{"sh", "-c", "TOKEN=hunter2 npx -y @org/server --port 80"}, "sh -c TOKEN=••• npx -y @org/server --port 80"},
+		{[]string{"env", "DB_PASS=my hunter2", "x"}, "env DB_PASS=••• x"},
+		{[]string{"sh", "-c", "npx foo \\\n --token \\\n hunter2"}, "sh -c npx foo --token •••"},
+		{[]string{"x", "--connection=jdbc:sqlserver://h:1433;databaseName=app;user=sa;password=hunter2;encrypt=true"}, "x --connection=jdbc:sqlserver://h:1433;•••"},
+		{[]string{"curl", "--user=me:hunter2", "-ume:hunter2", "--authorization", "hunter2", "--auth-header", "hunter2"}, "curl --user=me:••• -ume:••• --authorization ••• --auth-header •••"},
+		{[]string{"x", "{'pass': 'hunter2'}"}, "x {'pass': •••}"},
+		{[]string{"docker", "run", "--user", "1000:1000", "img", "--max-tokens", "8000", "--tokenizer=cl100k"}, "docker run --user 1000:1000 img --max-tokens 8000 --tokenizer=cl100k"},
 		{[]string{"x", "--path=/w", "--compat", "on"}, "x --path=/w --compat on"},
 		{[]string{"x", "postgresql://u:hunter#2@localhost/db"}, "x postgresql://•••"},
 		{[]string{"x", "${A:-hunter2}"}, "x ${A:-•••}"},
@@ -281,6 +293,7 @@ func TestRulesThatRunWithoutAsking(t *testing.T) {
 		{"a deny of some calls only", []Rule{allow, {Rule: "mcp__linear__create_issue(team:x)", Verdict: "deny"}}, 1},
 		{"brought by a folder nobody trusted", []Rule{{Rule: "mcp__linear", Verdict: "allow", Scope: "project", Dir: &clone}}, 0},
 		{"the person's own rule there", []Rule{{Rule: "mcp__linear", Verdict: "allow", Scope: "local", Dir: &clone}}, 1},
+		{"many stars", []Rule{{Rule: "mcp__linear__" + strings.Repeat("a", 480), Verdict: "allow"}, {Rule: "mcp__linear*a*a*a*a*a*a*b", Verdict: "deny"}}, 1},
 		{"the whole server", []Rule{{Rule: "mcp__linear__*", Verdict: "allow"}}, 1},
 	} {
 		if _, free := rulesOf(server, tt.rules, func(d string) bool { return d != "/w/clone" }); len(free) != tt.want {
@@ -384,4 +397,49 @@ func TestLastUsedOfOneName(t *testing.T) {
 			t.Errorf("two servers of one name: %+v", row.Cells["claude"])
 		}
 	}
+}
+
+// A server of one project: a deny there beats an allow rule for everywhere.
+func TestProjectDenyOnAProjectServer(t *testing.T) {
+	dir := "/w/api"
+	server := Server{Source: Local, Name: "db", Project: dir, Claude: &Entry{}, ClaudeState: On}
+	_, free := rulesOf(server, []Rule{{Rule: "mcp__db__*", Verdict: "allow"}, {Rule: "mcp__db", Verdict: "deny", Dir: &dir}}, func(string) bool { return true })
+	if len(free) != 0 {
+		t.Fatalf("%+v", free)
+	}
+}
+
+func TestMeetAndCovers(t *testing.T) {
+	for _, tt := range []struct {
+		a, b           string
+		meet, a2b, b2a bool // covers(a, b), covers(b, a)
+	}{
+		{"a", "a", true, true, true},
+		{"a", "b", false, false, false},
+		{"a*", "ab", true, true, false},
+		{"*b", "a*", true, false, false},
+		{"a*c", "ab*", true, false, false},
+		{"a*b*c", "axbxc", true, true, false},
+		{"a*b", "a*c", false, false, false},
+		{"*", "a*b", true, true, false},
+		{"a*a", "a", false, false, false},
+		{"", "*", true, false, true},
+	} {
+		if m, x, y := meet(tt.a, tt.b), covers(tt.a, tt.b), covers(tt.b, tt.a); m != tt.meet || meet(tt.b, tt.a) != m || x != tt.a2b || y != tt.b2a {
+			t.Errorf("%q %q: meet %v, covers %v %v", tt.a, tt.b, m, x, y)
+		}
+	}
+}
+
+// Whatever an argument holds, masking ends and does not panic.
+func FuzzMaskArgs(f *testing.F) {
+	for _, seed := range []string{`a "b c"d`, `--x="a b"`, "a\vb", `{"a": "b c"}`, "https://u:p@h/x?k=v#f", "\\ x", "' \""} {
+		f.Add("-c", seed)
+	}
+	f.Fuzz(func(t *testing.T, a, b string) {
+		if got := maskArgs([]string{a, b}); len(got) != 2 {
+			t.Fatalf("%q", got)
+		}
+		maskURL(b)
+	})
 }

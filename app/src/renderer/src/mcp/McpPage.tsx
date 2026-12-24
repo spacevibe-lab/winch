@@ -83,7 +83,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
     mcp.data?.usage === 'ready' && loadout.usage
       ? oldest ? `usage since ${dayText(oldest)}` : 'no session logs found'
       : scanFailed ? 'usage not known: the session logs could not be scanned' : 'Scanning session logs…'
-  const more = (f: McpFilter) => mayBeMore(all, f, mcp.data?.rulesRead ?? true)
+  const more = (f: McpFilter) => mcp.data !== null && mayBeMore(f, mcp.data)
   const agents = all[0]?.slots.map((s) => s.agent) ?? []
   const missingAgent =
     (filter.kind === 'missingIn' && agents.find((a) => a.id === filter.agent)) || agents.toSorted((a, b) => counts.missingIn[b.id] - counts.missingIn[a.id])[0]
@@ -145,7 +145,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                 )
               ) : (
                 <div className="flex flex-col gap-1 tabular-nums">
-                  <h1 className="text-xl font-medium">{headline(all, projects, short, mcp.data.rulesRead)}</h1>
+                  <h1 className="text-xl font-medium">{headline(all, projects, short, mcp.data)}</h1>
                   <p className="text-muted-foreground">{subtitle(all, usage)}</p>
                 </div>
               )}

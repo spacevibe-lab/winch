@@ -15,7 +15,7 @@ import (
 // secretWord ends the name of a flag, variable or setting that holds a credential; secretInside means one wherever it
 // stands in the name (--credentials-json).
 const (
-	secretInside = `(?:token|secret|passw(?:or)?d|passwd|passphrase|credential|api[_.-]?key|bearer|jwt|cookie)`
+	secretInside = `(?:token|secret|passw(?:or)?d|passwd|passphrase|credential|api[_.-]?key|bearer|jwt|cookie|authorization|auth[_.-]?header)`
 	secretName   = `(?:[a-z0-9_.-]*` + secretInside + `[a-z0-9_.-]*|(?:[a-z0-9_.-]*[_.-])?(?:pat|pin|pass|auth)|[a-z0-9_.-]*(?:key|pwd|session|signature))`
 )
 
@@ -25,6 +25,12 @@ var (
 	refPattern     = regexp.MustCompile(`^\$\{[A-Za-z_][A-Za-z0-9_]*\}$`)
 	secretFlag     = regexp.MustCompile(`(?i)^(?:--?|/)` + secretName + `$`)
 	joinedFlag     = regexp.MustCompile(`(?i)^((?:--?|/)` + secretName + `[:=])(.+)$`)
+	// plainName is a flag whose name only looks like a credential's.
+	plainName      = regexp.MustCompile(`(?i)^--?(?:[a-z0-9_.-]*[_.-])?(?:max[a-z0-9_.-]*tokens|tokenizer|hotkey)\b`)
+	lineBreak      = regexp.MustCompile(`\s*\\\r?\n\s*`) // a command that goes on in the next line
+	shellFlag      = regexp.MustCompile(`^-[a-z]*c$`)
+	joinedUser     = regexp.MustCompile(`^(-u|(?:--user|--proxy-user)=)([^:=\s]+):(.+)$`)
+	uidGid         = regexp.MustCompile(`^[0-9]+:[0-9]+$`)
 	headerFlagName = regexp.MustCompile(`^(?:-H|--headers?)$`)
 	envFlagName    = regexp.MustCompile(`^(?:-e|--env)$`)
 	userFlagName   = regexp.MustCompile(`^(?:-u|--user|--proxy-user)$`)
@@ -46,7 +52,11 @@ var (
 )
 
 // maskArgs is the argument list with its secrets replaced.
-func maskArgs(args []string) []string {
+func maskArgs(args []string) []string { return maskWords(args, false) }
+
+// maskWords masks each word by itself and by the one before it. inLine is true for the words of one argument, which are
+// not taken apart again.
+func maskWords(args []string, inLine bool) []string {
 	out := make([]string, len(args))
 	for i, arg := range args {
 		previous := ""
@@ -55,17 +65,24 @@ func maskArgs(args []string) []string {
 		}
 		name, value, joined := strings.Cut(arg, "=")
 		flag := joinedFlag.FindStringSubmatch(arg)
+		if plainName.MatchString(arg) {
+			flag = nil
+		}
+		user := joinedUser.FindStringSubmatch(arg)
+		spaced := strings.ContainsFunc(arg, unicode.IsSpace)
 		switch {
 		case refPattern.MatchString(arg):
 			out[i] = arg
-		case secretFlag.MatchString(previous) && !strings.HasPrefix(arg, "--"):
+		case secretFlag.MatchString(previous) && !plainName.MatchString(previous) && !strings.HasPrefix(arg, "--"):
 			out[i] = redact.Mark
 		case headerFlagName.MatchString(previous):
 			out[i] = maskHeader(arg)
 		case envFlagName.MatchString(previous):
 			out[i] = maskAfter(arg, "=")
-		case userFlagName.MatchString(previous) && strings.Contains(arg, ":"):
+		case userFlagName.MatchString(previous) && strings.Contains(arg, ":") && !uidGid.MatchString(arg):
 			out[i] = maskAfter(arg, ":")
+		case user != nil && !uidGid.MatchString(user[2]+":"+user[3]):
+			out[i] = user[1] + user[2] + ":" + maskWhole(user[3])
 		case flag != nil:
 			out[i] = flag[1] + maskWhole(flag[2])
 		case joined && headerFlagName.MatchString(name):
@@ -74,9 +91,11 @@ func maskArgs(args []string) []string {
 			out[i] = "-H" + maskHeader(arg[2:])
 		case joined && envFlagName.MatchString(name):
 			out[i] = name + "=" + maskAfter(value, "=")
+		case spaced && !inLine && (i == 0 || shellFlag.MatchString(previous)):
+			out[i] = maskLine(arg)
 		case joined && envSetting.MatchString(arg):
 			out[i] = name + "=" + maskWhole(value)
-		case strings.ContainsFunc(arg, unicode.IsSpace):
+		case spaced && !inLine:
 			out[i] = maskLine(arg)
 		default:
 			out[i] = maskText(arg)
@@ -87,7 +106,7 @@ func maskArgs(args []string) []string {
 
 // maskLine masks an argument that is a command line of its own (sh -c "…"), word by word.
 func maskLine(line string) string {
-	line = redact.Command(line)
+	line = maskSettings(redact.Command(lineBreak.ReplaceAllString(line, " ")))
 	at := lineWord.FindAllStringIndex(line, -1)
 	words := make([]string, len(at))
 	quotes := make([]string, len(at))
@@ -100,11 +119,24 @@ func maskLine(line string) string {
 	}
 	var out strings.Builder
 	last := 0
-	for i, word := range maskArgs(words) {
+	for i, word := range maskWords(words, true) {
 		out.WriteString(line[last:at[i][0]] + quotes[i] + word + quotes[i])
 		last = at[i][1]
 	}
 	return out.String() + line[last:]
+}
+
+// maskSettings masks the values of settings with a telling name. In a text with an address only "=" counts, because
+// there ":" also stands before a port or a password.
+func maskSettings(text string) string {
+	address := strings.Contains(text, "://")
+	return secretSetting.ReplaceAllStringFunc(text, func(match string) string {
+		part := secretSetting.FindStringSubmatch(match)
+		if address && !strings.Contains(part[1], "=") && !strings.ContainsAny(part[1], `"'`) {
+			return match
+		}
+		return part[1] + redact.Mark
+	})
 }
 
 // maskHeader keeps a header's name.
@@ -134,8 +166,10 @@ func maskWhole(value string) string {
 // maskText masks free text: the addresses in it, the shapes redact knows, and long keys.
 func maskText(text string) string {
 	text = defaultPattern.ReplaceAllString(text, "${1}"+redact.Mark+"${3}")
+	if !plainName.MatchString(text) {
+		text = maskSettings(text)
+	}
 	if !strings.Contains(text, "://") {
-		text = secretSetting.ReplaceAllString(text, "${1}"+redact.Mark)
 		text = bareUser.ReplaceAllStringFunc(text, func(match string) string {
 			part := bareUser.FindStringSubmatch(match)
 			if slices.Contains([]string{"npm:", "jsr:", "file:", "github:", "workspace:"}, part[2]) || strings.HasPrefix(part[4], "@sha256") {
@@ -209,6 +243,7 @@ func maskURL(address string) string {
 	rest, fragment, hasFragment := strings.Cut(rest, "#")
 	rest, query, hasQuery := strings.Cut(rest, "?")
 	host, path, hasPath := strings.Cut(rest, "/")
+	host, settings, hasSettings := strings.Cut(host, ";") // sqlserver://host;user=sa;password=x
 	user := ""
 	if at := strings.LastIndex(host, "@"); at >= 0 {
 		user, host = redact.Mark+"@", host[at+1:]
@@ -226,6 +261,9 @@ func maskURL(address string) string {
 		}
 	}
 	out := scheme + "://" + user + strings.Join(labels, ".") + port
+	if hasSettings && settings != "" {
+		out += ";" + redact.Mark
+	}
 	if hasPath {
 		segments := strings.Split(redact.Command("https://" + host + "/" + path)[len("https://"+host+"/"):], "/")
 		for i, segment := range segments {

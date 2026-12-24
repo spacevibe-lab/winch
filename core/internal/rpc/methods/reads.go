@@ -3,6 +3,7 @@ package methods
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"winch.spacevibe.dev/core/internal/clean"
@@ -45,16 +46,44 @@ func (s *Services) mcpRows(ctx context.Context, _ none) (mcp.Rows, error) {
 		return mcp.Rows{}, err
 	}
 	scopes := []rules.Scope{rules.Global}
+	folders := slices.Clone(projects)
+	under := map[string][]string{} // a repository's root, whose local settings count in the projects under it
 	for _, dir := range projects {
 		scopes = append(scopes, rules.ProjectScope(dir), rules.LocalScope(dir))
 	}
-	listing, err := rules.NewStore(s.roots, func() []string { return projects }).ListRules(scopes...)
+	// A folder Claude Code knows is no project here until it has settings of its own; the root's count in it anyway.
+	for _, dir := range snap.Projects {
+		if !slices.Contains(folders, dir) {
+			folders = append(folders, dir)
+		}
+	}
+	for _, dir := range folders {
+		if root := mcp.LocalSettingsRoot(s.roots, dir); root != "" {
+			under[root] = append(under[root], dir)
+		}
+	}
+	for _, root := range slices.Sorted(maps.Keys(under)) {
+		if !slices.Contains(projects, root) {
+			scopes = append(scopes, rules.LocalScope(root))
+			folders = append(folders, root)
+		}
+	}
+	listing, err := rules.NewStore(s.roots, func() []string { return folders }).ListRules(scopes...)
 	if err != nil {
 		return mcp.Rows{}, err
 	}
 	in := mcp.Input{Now: s.now()}
 	for _, r := range listing.Rules {
-		in.Rules = append(in.Rules, mcp.Rule{Rule: r.Rule, Verdict: string(r.Verdict), Scope: string(r.Scope), Dir: r.Dir})
+		rule := mcp.Rule{Rule: r.Rule, Verdict: string(r.Verdict), Scope: string(r.Scope), Dir: r.Dir}
+		if r.Dir == nil || slices.Contains(projects, *r.Dir) || slices.Contains(snap.Projects, *r.Dir) {
+			in.Rules = append(in.Rules, rule)
+		}
+		if r.Dir != nil && rule.Scope == "local" {
+			for _, dir := range under[*r.Dir] {
+				rule.Dir = &dir
+				in.Rules = append(in.Rules, rule)
+			}
+		}
 	}
 	for _, problem := range listing.Problems {
 		if !slices.Contains(snap.Problems, problem) {

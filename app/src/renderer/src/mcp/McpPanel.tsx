@@ -41,8 +41,8 @@ function Definition({ definition, short }: { definition: McpDefinition; short: N
         <div className="flex flex-col gap-2">
           <h4 className="text-2xs font-medium text-muted-foreground">Hidden values</h4>
           <ul className="flex flex-col">
-            {definition.hidden.map((h) => (
-              <li key={`${h.kind} ${h.name}`} className="flex items-center justify-between gap-3 border-b py-2">
+            {definition.hidden.map((h, i) => (
+              <li key={`${i} ${h.name}`} className="flex items-center justify-between gap-3 border-b py-2">
                 <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                   <KeyRound className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
                   <span className="truncate font-mono text-xs text-foreground" title={h.name}>{h.name}</span>
@@ -140,7 +140,7 @@ function ClaudeLines({ row, slot, projects, busy, names, onEnabled }: {
         </span>
       )}
       {perProject && cell.state === 'on' && cell.switchable && others.length > 0 && <ProjectPicker projects={others} busy={busy} names={names} onPick={(path) => onEnabled(false, path)} />}
-      {server.source === 'local' && cell.switchable && (
+      {server.source === 'local' && cell.state !== 'skipped' && cell.switchable && (
         <span className="mt-1 flex h-8 items-center justify-between gap-3 text-sm text-foreground">
           <span>{cell.state === 'off' ? 'Turned off' : 'Turned on'}</span>
           <Switch checked={cell.state !== 'off'} disabled={busy} aria-label={`${row.name} in ${project}`} onCheckedChange={(on) => onEnabled(on, server.project!)} />

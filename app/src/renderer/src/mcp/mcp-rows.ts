@@ -178,20 +178,18 @@ export function rowLine(row: McpRow, known: string[], short: (path: string) => s
   return parts
 }
 
-const unknownIn = (rows: McpRow[], agent?: string) => rows.some((r) => r.slots.some((s) => s.state === 'unknown' && (!agent || s.agent.id === agent)))
+export type ReadState = Pick<McpRows, 'rulesRead' | 'claudeRead' | 'codexRead'>
 
 // A file Winch could not read can hold more than the count says.
-export function mayBeMore(rows: McpRow[], filter: McpFilter, rulesRead: boolean): boolean {
-  if (filter.kind === 'runs') return !rulesRead || unknownIn(rows, 'claude')
-  return unknownIn(rows, filter.kind === 'missingIn' ? filter.agent : undefined)
-}
+export const mayBeMore = (filter: McpFilter, read: ReadState): boolean =>
+  !read.claudeRead || (filter.kind === 'runs' ? !read.rulesRead : !read.codexRead)
 export const countText = (count: number, more: boolean) => (more ? (count === 0 ? '?' : `${count}+`) : count)
 
 // "1 of 12 MCP servers runs a tool without asking in acme-api" (MS4). A rule with no folder holds in every project.
-export function headline(rows: McpRow[], known: string[], short: (path: string) => string, rulesRead = true): string {
+export function headline(rows: McpRow[], known: string[], short: (path: string) => string, read: ReadState): string {
   const servers = `${rows.length} MCP ${rows.length === 1 ? 'server' : 'servers'}`
   const hits = rows.filter((r) => r.server.runsWithoutAsking.length > 0)
-  if (hits.length === 0) return mayBeMore(rows, { kind: 'runs' }, rulesRead) ? `${servers} found` : 'No MCP server runs a tool without asking in Claude Code'
+  if (hits.length === 0) return mayBeMore({ kind: 'runs' }, read) ? `${servers} found` : 'No MCP server runs a tool without asking in Claude Code'
   const dirs = hits.flatMap((r) => r.server.runsWithoutAsking.map((rule) => rule.dir))
   const folders = [...new Set(dirs.filter((d) => d !== null))]
   // A server turned off, replaced or denied somewhere does not run there, so "every project" would be too much.

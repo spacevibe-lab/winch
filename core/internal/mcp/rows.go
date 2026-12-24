@@ -69,11 +69,14 @@ type Row struct {
 type Rows struct {
 	Usage string `json:"usage"`
 	// RulesRead is false when a rule file could not be read, so more tools can run without asking than the rows say.
-	RulesRead bool        `json:"rulesRead"`
-	Agents    []usage.CLI `json:"agents"`
-	Servers   []Row       `json:"servers"`
-	Projects  []string    `json:"projects"`
-	Problems  []string    `json:"problems"`
+	RulesRead bool `json:"rulesRead"`
+	// ClaudeRead and CodexRead are false when a file with that agent's servers could not be read whole.
+	ClaudeRead bool        `json:"claudeRead"`
+	CodexRead  bool        `json:"codexRead"`
+	Agents     []usage.CLI `json:"agents"`
+	Servers    []Row       `json:"servers"`
+	Projects   []string    `json:"projects"`
+	Problems   []string    `json:"problems"`
 }
 
 // Input is what Build adds to a snapshot.
@@ -87,7 +90,7 @@ type Input struct {
 
 // Build is the masked projection of a snapshot.
 func Build(r roots.Roots, snap Snapshot, in Input) Rows {
-	out := Rows{Usage: "ready", RulesRead: in.RulesRead, Agents: snap.Agents, Servers: []Row{}, Projects: snap.Projects, Problems: snap.Problems}
+	out := Rows{Usage: "ready", RulesRead: in.RulesRead, ClaudeRead: !snap.claudePart, CodexRead: !snap.codexPart, Agents: snap.Agents, Servers: []Row{}, Projects: snap.Projects, Problems: snap.Problems}
 	if in.Usage == nil {
 		out.Usage = "scanning"
 	}
@@ -231,33 +234,52 @@ func ruleTool(rule string) (tool string, part bool) {
 
 // meet says that one text can match both patterns; "*" stands for any characters.
 func meet(a, b string) bool {
-	switch {
-	case a == "" && b == "":
-		return true
-	case strings.HasPrefix(a, "*"):
-		return meet(a[1:], b) || (b != "" && meet(a, b[1:]))
-	case strings.HasPrefix(b, "*"):
-		return meet(b, a)
+	headA, _, starA := strings.Cut(a, "*")
+	headB, _, starB := strings.Cut(b, "*")
+	if n := min(len(headA), len(headB)); headA[:n] != headB[:n] || (!starA && !starB && a != b) {
+		return false
 	}
-	return a != "" && b != "" && a[0] == b[0] && meet(a[1:], b[1:])
+	// row[j] says that a from i on and b from j on can meet.
+	row := make([]bool, len(b)+1)
+	for i := len(a); i >= 0; i-- {
+		diagonal := false // the row before, one to the right
+		for j := len(b); j >= 0; j-- {
+			below := row[j]
+			switch {
+			case i == len(a) && j == len(b):
+				row[j] = true
+			case i < len(a) && a[i] == '*':
+				row[j] = below || (j < len(b) && row[j+1])
+			case j < len(b) && b[j] == '*':
+				row[j] = row[j+1] || (i < len(a) && below)
+			default:
+				row[j] = i < len(a) && j < len(b) && a[i] == b[j] && diagonal
+			}
+			diagonal = below
+		}
+	}
+	return row[0]
 }
 
 // covers says that every text of inner matches outer.
 func covers(outer, inner string) bool {
-	if head, tail, ok := strings.Cut(outer, "*"); ok {
-		rest, found := strings.CutPrefix(inner, head)
-		for found {
-			if covers(tail, rest) {
-				return true
-			}
-			if rest == "" {
-				return false
-			}
-			rest = rest[1:]
-		}
+	parts := strings.Split(outer, "*")
+	if len(parts) == 1 {
+		return outer == inner
+	}
+	rest, ok := strings.CutPrefix(inner, parts[0])
+	if !ok {
 		return false
 	}
-	return outer == inner
+	last := parts[len(parts)-1]
+	for _, part := range parts[1 : len(parts)-1] {
+		_, after, found := strings.Cut(rest, part)
+		if !found {
+			return false
+		}
+		rest = after
+	}
+	return strings.HasSuffix(rest, last)
 }
 
 // rulesOf are the rules that name the server, and the allow rules among them that run it without asking. Deny beats
@@ -280,7 +302,7 @@ func rulesOf(s Server, all []Rule, trusted func(dir string) bool) (rules []Rule,
 	here := s.Project
 	for _, r := range all {
 		tool, part := pattern(r)
-		if len(tool) > maxRuleTool || strings.Count(tool, "*") > maxRuleStars {
+		if len(tool) > maxRuleTool {
 			continue
 		}
 		// An allow rule has to name the server; a deny or ask rule can reach it with a pattern.
@@ -307,7 +329,7 @@ func rulesOf(s Server, all []Rule, trusted func(dir string) bool) (rules []Rule,
 		tool, _ := pattern(r)
 		beaten := slices.ContainsFunc(rules, func(o Rule) bool {
 			other, part := pattern(o)
-			reaches := o.Dir == nil || (r.Dir != nil && *o.Dir == *r.Dir)
+			reaches := here != "" || o.Dir == nil || (r.Dir != nil && *o.Dir == *r.Dir)
 			return o.Verdict != "allow" && reaches && ((!part && covers(other, tool)) || textjs.Trim(o.Rule) == textjs.Trim(r.Rule))
 		})
 		dir := r.Dir
@@ -326,11 +348,8 @@ func rulesOf(s Server, all []Rule, trusted func(dir string) bool) (rules []Rule,
 	return rules, free
 }
 
-// A rule past these is no tool name, and matching patterns with many "*" takes long.
-const (
-	maxRuleTool  = 512
-	maxRuleStars = 4
-)
+// A rule longer than this is no tool name.
+const maxRuleTool = 512
 
 func containsDir(dirs []string, dir string) bool {
 	for _, d := range dirs {

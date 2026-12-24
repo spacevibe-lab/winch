@@ -92,6 +92,8 @@ type Snapshot struct {
 	CodexKnown  bool
 	// trusted are the folders the person trusted in Claude Code; it covers what is under them.
 	trusted []string
+	// claudePart and codexPart are true when a problem names a file with that agent's servers.
+	claudePart, codexPart bool
 }
 
 // Find is the server with this id.
@@ -152,7 +154,7 @@ func Read(ctx context.Context, r roots.Roots, known []string) (Snapshot, error) 
 	}
 	for i := range rd.snap.Servers {
 		s := &rd.snap.Servers[i]
-		if s.Claude != nil && s.ClaudeState != Rejected && s.ClaudeState != Unknown {
+		if s.Claude != nil && s.ClaudeState != Rejected && s.ClaudeState != Unknown && s.ClaudeState != Off {
 			if s.Skipped = skipped(s.Name, s.Claude.Raw); s.Skipped != "" {
 				s.ClaudeState = Skipped
 			}
@@ -193,12 +195,20 @@ func (rd *reader) replaced() {
 				}
 			case s.Source == FromPlugin:
 				s.ClaudeState, s.Skipped = Skipped, "Claude Code uses your own server "+other.Name+" with the same address or command"
+				if len(other.OffIn) > 0 {
+					s.Skipped += ", except in the projects where that one is off"
+				}
 			}
 		}
 	}
 }
 
 func (rd *reader) problem(file, reason, effect string) {
+	if file == inventory.CodexConfig(rd.r) {
+		rd.snap.codexPart = true
+	} else {
+		rd.snap.claudePart = true
+	}
 	rd.snap.Problems = append(rd.snap.Problems, file+" "+reason+", so "+effect)
 }
 
@@ -418,7 +428,7 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 		local, _, localReason := inventory.ReadConfig(textjs.JoinPath(p.dir, ".claude", "settings.local.json"))
 		// In a repository Claude Code keeps this file at the root, for a worktree at the main checkout's root.
 		atRoot, rootReason := ojson.Object(), ""
-		if root := repositoryRoot(p.dir); root != "" && root != p.dir && textjs.JoinPath(root, ".claude") != rd.r.Claude.Root {
+		if root := LocalSettingsRoot(rd.r, p.dir); root != "" {
 			atRoot, _, rootReason = inventory.ReadConfig(textjs.JoinPath(root, ".claude", "settings.local.json"))
 		}
 		approvals := approvals{user: user, project: project, local: local, root: atRoot, state: p.entry, trusted: rd.snap.Trusted(p.dir)}
@@ -436,6 +446,16 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 		}
 	}
 	return nil
+}
+
+// LocalSettingsRoot is the other folder whose .claude/settings.local.json Claude Code uses in dir: the root of its
+// repository. "" when that is dir itself, or the home folder.
+func LocalSettingsRoot(r roots.Roots, dir string) string {
+	root := repositoryRoot(dir)
+	if root == dir || root == "" || textjs.JoinPath(root, ".claude") == r.Claude.Root {
+		return ""
+	}
+	return root
 }
 
 // repositoryRoot is the root of the git repository dir is in, for a linked worktree the main checkout's; "" outside one.

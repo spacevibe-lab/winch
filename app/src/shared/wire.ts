@@ -174,6 +174,8 @@ export interface McpServer {
 export interface McpRows {
   usage: 'scanning' | 'ready'
   rulesRead: boolean // false: a rule file could not be read, so more can run without asking than the rows say
+  claudeRead: boolean // false: a file with that agent's servers could not be read whole
+  codexRead: boolean
   agents: McpAgent[] // the ones on this Mac
   servers: McpServer[] // by name, then source
   projects: string[] // folders Claude Code knows that still exist: where a server can be turned off
