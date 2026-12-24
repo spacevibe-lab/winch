@@ -19,7 +19,7 @@ const FIGURES: { key: FigureKey; label: string; one: string; many: string; icon:
   { key: 'activity', label: 'Sessions', one: 'session in its logs', many: 'sessions in its logs', icon: MessagesSquare },
 ]
 
-// A figure opens the page that lists what it counts.
+// A figure opens the page of what it counts. That page lists every agent's, and Activity only the open sessions.
 function FigureCell({ agent, figure, spec, onOpen }: { agent: string; figure: Figure; spec: (typeof FIGURES)[number]; onOpen: () => void }) {
   const { value, partial, why } = figure
   const hint = value === null ? (why ?? 'Not known') : `${value.toLocaleString('en-US')} ${value === 1 ? spec.one : spec.many}${partial ? ', and some files could not be read' : ''}`

@@ -31,8 +31,9 @@ test.afterEach(async () => {
 test('counts what each agent has, and a figure opens the page that lists it', async () => {
   await open()
   await expect(page.getByText('Winch reads 2 agents on this Mac')).toBeVisible()
-  await expect(figure(/^Claude Code: \d+ sessions? in its logs$/)).toBeVisible()
-  await expect(figure(/^Codex: \d+ sessions? in its logs$/)).toBeVisible()
+  for (const name of ['Claude Code: 11 skills', 'Claude Code: 6 subagents', 'Claude Code: 8 hooks', 'Codex: 4 skills', 'Codex: 1 subagent', 'Codex: 1 hook', 'Claude Code: 146 sessions in its logs', 'Codex: 34 sessions in its logs']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+  }
   await figure(/^Claude Code: \d+ hooks$/).click()
   await expect(page.locator('main h1')).toHaveText('Hooks')
   await goTo('Agents')
