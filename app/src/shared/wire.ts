@@ -209,3 +209,38 @@ export interface ActivityReport {
   unmeasurable: { cli: string; code: string; text: string }[]
   stats: { logs: number; truncated: number }
 }
+
+export type LogAge = 30 | 90 | 180
+
+export interface CleanLock {
+  reason: 'sessions' | 'processes' | 'processUnknown'
+  sessions: string[] // the ids of the Activity sessions that hold it
+  message: string
+}
+
+export interface CleanScan {
+  clis: {
+    cli: string
+    logs: { state: 'measured' | 'missing' | 'unreadable'; buckets: { olderThanDays: LogAge; files: number; bytes: number }[] } // only ages with a log; each one holds the older ages too
+    caches: { id: string; path: string; entries: number; files: number; bytes: number }[]
+    locks: { logs: CleanLock | null; caches: CleanLock | null }
+  }[]
+  items: { key: string; bytes: number }[]
+  problems?: string[]
+}
+
+export interface CleanMoveResult {
+  entry: JournalEntryRef | null
+  moved: { files: number; bytes: number }
+  groups: { id: string; moved: { files: number; bytes: number }; stayed: number; reason: string | null }[] // "logs:<cli>" or a cache id
+  cancelled: boolean
+  trash: string | null
+}
+
+export interface CleanProgress {
+  id: number | string
+  phase: 'reading' | 'moving'
+  done: number
+  total: number
+  bytes: number
+}

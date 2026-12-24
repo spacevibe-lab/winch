@@ -25,7 +25,8 @@ export interface Loadout extends LoadoutState {
   reload(): Promise<void>
   rescan(): Promise<void>
   // `about` names what is written, for the toast, where the core's sentence does not.
-  write(method: CoreMethod, params: Record<string, unknown>, about?: string): Promise<boolean>
+  // `warn` reads the core's answer: a sentence when only a part was written.
+  write(method: CoreMethod, params: Record<string, unknown>, about?: string, warn?: (result: unknown) => string | null): Promise<boolean>
 }
 
 const EMPTY: LoadoutState = { registry: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null }
@@ -142,9 +143,10 @@ export function useLoadout(): Loadout {
   )
 
   const offerUndo = useCallback(
-    (entry: JournalEntryRef, text: string, about?: string, refusal?: string) => {
-      toast(text, {
-        description: [about, refusal].filter(Boolean).join(' · ') || undefined,
+    (entry: JournalEntryRef, text: string, about?: string, refusal?: string, partial?: string | null) => {
+      const say = partial ? toast.warning : toast
+      say(text, {
+        description: [about, partial, refusal].filter(Boolean).join(' · ') || undefined,
         duration: UNDO_MS,
         action: {
           label: 'Undo',
@@ -178,13 +180,14 @@ export function useLoadout(): Loadout {
   )
 
   const write = useCallback(
-    async (method: CoreMethod, params: Record<string, unknown>, about?: string) => {
+    async (method: CoreMethod, params: Record<string, unknown>, about?: string, warn?: (result: unknown) => string | null) => {
       if (writing.current) return false
       return exclusive(async () => {
-        const { entry } = await window.winch.call<{ entry: JournalEntryRef | null }>(method, params)
+        const result = await window.winch.call<{ entry: JournalEntryRef | null }>(method, params)
+        const { entry } = result
         if (!entry) throw { message: 'Nothing to change: the file already holds that.' }
         const label = coreText(entry.label)
-        offerUndo({ ...entry, label }, label, about)
+        offerUndo({ ...entry, label }, label, about, undefined, warn?.(result))
       })
     },
     [exclusive, offerUndo],

@@ -1,0 +1,147 @@
+// What the Storage page lists, from one `clean.scan`: the session logs of each agent by age, and the caches (LB7).
+import type { CleanLock, CleanMoveResult, CleanProgress, CleanScan, LogAge } from '@shared/wire'
+
+export const AGES: LogAge[] = [30, 90, 180]
+const DEFAULT_AGE: LogAge = 90
+
+export interface Size {
+  files: number
+  bytes: number
+}
+export interface LogRow {
+  cli: string
+  path: string | null
+  state: 'measured' | 'unreadable'
+  sizes: Partial<Record<LogAge, Size>>
+  lock: CleanLock | null
+}
+export interface CacheRow extends Size {
+  id: string
+  cli: string
+  name: string
+  path: string
+  lock: CleanLock | null
+}
+export interface Picks {
+  logs: Record<string, LogAge>
+  caches: string[]
+}
+export type StorageFilter = 'all' | 'logs' | 'caches' | 'used'
+
+export const NO_PICKS: Picks = { logs: {}, caches: [] }
+
+// What each allowlisted cache holds, in words. The allowlist and its evidence are the core's (docs/internals/clean.md).
+const CACHE_NAMES: Record<string, string> = {
+  'claude:cache': 'Catalogs and changelog',
+  'claude:shell-snapshots': 'Shell snapshots',
+  'claude:session-env': 'Session environments',
+  'claude:debug': 'Debug logs',
+  'claude:image-cache': 'Old images',
+  'claude:statsig': 'Feature flags',
+  'claude:todos': 'Old task lists',
+  'codex:cache': 'App and plugin catalogs',
+  'codex:shell_snapshots': 'Shell snapshots',
+}
+const LOG_FOLDERS: Record<string, string> = { claude: 'projects', codex: 'sessions' }
+
+const add = (a: Size, b: Size): Size => ({ files: a.files + b.files, bytes: a.bytes + b.bytes })
+const sum = (sizes: Size[]): Size => sizes.reduce(add, { files: 0, bytes: 0 })
+
+// Finder's units: 1 GB is 1,000 MB.
+export function byteText(bytes: number): string {
+  const units = ['B', 'KB', 'MB', 'GB', 'TB']
+  let value = bytes
+  let unit = 0
+  const round = () => (unit > 0 && value < 9.95 ? Math.round(value * 10) / 10 : Math.round(value))
+  while (round() >= 1000 && unit < units.length - 1) {
+    value /= 1000
+    unit++
+  }
+  return `${round()} ${units[unit]}`
+}
+
+export const fileText = (n: number): string => `${n.toLocaleString('en-US')} ${n === 1 ? 'file' : 'files'}`
+
+// An agent with no logs folder has nothing to list. One whose folder cannot be read stays, so that it never looks empty.
+export function logRows(scan: CleanScan, roots: Record<string, string>): LogRow[] {
+  return scan.clis.flatMap(({ cli, logs, locks }) =>
+    logs.state === 'missing'
+      ? []
+      : [
+          {
+            cli,
+            path: roots[cli] && LOG_FOLDERS[cli] ? `${roots[cli]}/${LOG_FOLDERS[cli]}` : null,
+            state: logs.state,
+            sizes: Object.fromEntries(logs.buckets.map(({ olderThanDays, files, bytes }) => [olderThanDays, { files, bytes }])),
+            lock: locks.logs,
+          },
+        ],
+  )
+}
+
+// The biggest first, because the page is read for what takes the space.
+export function cacheRows(scan: CleanScan): CacheRow[] {
+  return scan.clis
+    .flatMap(({ cli, caches, locks }) => caches.map(({ id, path, files, bytes }) => ({ id, cli, name: CACHE_NAMES[id] ?? id.slice(id.indexOf(':') + 1), path, files, bytes, lock: locks.caches })))
+    .sort((a, b) => b.bytes - a.bytes || a.id.localeCompare(b.id))
+}
+
+// The youngest age holds every older one, so it is all of an agent's logs that can be picked.
+export const allOf = (row: LogRow): Size | null => AGES.map((age) => row.sizes[age]).find((size) => size) ?? null
+export const canPickLogs = (row: LogRow): boolean => row.lock === null && allOf(row) !== null
+
+export function countStorage(logs: LogRow[], caches: CacheRow[]): Record<'logs' | 'caches' | 'used' | 'all', Size> & { sessions: number } {
+  const open = sum(logs.filter((r) => !r.lock).map((r) => allOf(r) ?? { files: 0, bytes: 0 }))
+  const free = sum(caches.filter((r) => !r.lock))
+  const used = sum([...logs.filter((r) => r.lock).map((r) => allOf(r) ?? { files: 0, bytes: 0 }), ...caches.filter((r) => r.lock)])
+  const sessions = new Set([...logs, ...caches].flatMap((r) => r.lock?.sessions.map((id) => `${r.cli}:${id}`) ?? []))
+  return { logs: open, caches: free, used, all: add(open, free), sessions: sessions.size }
+}
+
+export function filterStorage(logs: LogRow[], caches: CacheRow[], filter: StorageFilter): { logs: LogRow[]; caches: CacheRow[] } {
+  if (filter === 'logs') return { logs: logs.filter(canPickLogs), caches: [] }
+  if (filter === 'caches') return { logs: [], caches: caches.filter((r) => !r.lock) }
+  if (filter === 'used') return { logs: logs.filter((r) => r.lock && allOf(r)), caches: caches.filter((r) => r.lock) }
+  return { logs, caches }
+}
+
+// The age a tick on the row stands for: 90 days, or the oldest younger age when nothing is that old.
+export const tickAge = (row: LogRow): LogAge | null => (row.sizes[DEFAULT_AGE] ? DEFAULT_AGE : (AGES.find((age) => row.sizes[age]) ?? null))
+
+export function pickAge(picks: Picks, cli: string, age: LogAge | null): Picks {
+  const logs = { ...picks.logs }
+  if (age === null || logs[cli] === age) delete logs[cli]
+  else logs[cli] = age
+  return { ...picks, logs }
+}
+
+export const pickCache = (picks: Picks, id: string): Picks => ({ ...picks, caches: picks.caches.includes(id) ? picks.caches.filter((c) => c !== id) : [...picks.caches, id] })
+
+// A new scan can lock or empty what was picked, so only what can still be moved counts.
+export function validPicks(picks: Picks, logs: LogRow[], caches: CacheRow[]): Picks {
+  return {
+    logs: Object.fromEntries(Object.entries(picks.logs).filter(([cli, age]) => logs.some((r) => r.cli === cli && !r.lock && r.sizes[age]))),
+    caches: picks.caches.filter((id) => caches.some((r) => r.id === id && !r.lock)),
+  }
+}
+
+export function pickedSize(picks: Picks, logs: LogRow[], caches: CacheRow[]): Size {
+  return sum([...logs.flatMap((r) => r.sizes[picks.logs[r.cli]] ?? []), ...caches.filter((r) => picks.caches.includes(r.id))])
+}
+
+export const moveParams = (picks: Picks) => ({
+  logs: Object.entries(picks.logs).map(([cli, olderThanDays]) => ({ cli, olderThanDays })),
+  caches: picks.caches,
+})
+
+export function progressText({ phase, done, total }: CleanProgress): string {
+  return `${phase === 'reading' ? 'Saving usage' : 'Moving'} ${total > 0 ? Math.floor((100 * done) / total) : 0}%`
+}
+
+// What stayed behind and why; null when everything picked has moved.
+export function stayedText({ groups }: CleanMoveResult): string | null {
+  const held = groups.filter((g) => g.stayed > 0)
+  if (held.length === 0) return null
+  const files = held.reduce((n, g) => n + g.stayed, 0)
+  return [`${fileText(files)} stayed.`, ...new Set(held.flatMap((g) => g.reason ?? []))].join(' ')
+}

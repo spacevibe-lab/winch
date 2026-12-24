@@ -7,6 +7,7 @@ export interface Metric {
   label: string
   short?: string // the label where the strip is narrow and the icon says the rest
   value: number | null // null when it is not known
+  text?: string // the figure as it is written, where it is not the count itself, such as a size
   hint?: string
 }
 
@@ -16,12 +17,12 @@ export function MetricTabs({ metrics, selected, onSelect }: { metrics: Metric[];
   return (
     <div className="@container/metrics">
       <div className="flex divide-x overflow-hidden rounded-xl border bg-card" role="group" aria-label="Summary">
-        {metrics.map(({ key, icon, label, short, value, hint }) => (
+        {metrics.map(({ key, icon, label, short, value, text, hint }) => (
           <button
             key={key}
             type="button"
             aria-pressed={selected === key}
-            aria-label={`${label}: ${value ?? 'not known'}${hint ? `, ${hint}` : ''}`}
+            aria-label={`${label}: ${text ?? value ?? 'not known'}${hint ? `, ${hint}` : ''}`}
             disabled={!value && selected !== key}
             className="relative flex min-w-0 flex-1 flex-col gap-1.5 px-4 py-3 text-left transition-colors duration-75 outline-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset enabled:hover:bg-raised aria-pressed:bg-raised aria-pressed:after:bg-foreground"
             onClick={() => onSelect(key)}
@@ -32,7 +33,7 @@ export function MetricTabs({ metrics, selected, onSelect }: { metrics: Metric[];
               {short && <span className="truncate @[760px]/metrics:hidden">{short}</span>}
             </span>
             <span className="flex w-full items-baseline gap-2">
-              <span className={cn('text-xl font-medium tabular-nums', !value && 'text-muted-foreground')}>{value ?? '?'}</span>
+              <span className={cn('text-xl font-medium tabular-nums', !value && 'text-muted-foreground')}>{text ?? value ?? '?'}</span>
               {hint && <span className="hidden truncate text-xs text-muted-foreground @[760px]/metrics:inline">{hint}</span>}
             </span>
           </button>

@@ -213,7 +213,7 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 ## Clean
 
 - [ ] **BL-CLEAN-1** Lock popover leads to Activity · `P2` `ui` · from BL9
-  - The lock popover is gone: the panel in `CleanPanel.swift` shows the core's sentence and `In Use by N Sessions`, which opens Activity, with the session selected when one holds the lock. Left: when several sessions hold it, Activity opens unfiltered. → List the holding sessions in the panel as clickable rows (capped at 5).
+  - Storage shows the core's sentence on every locked row and `Show Sessions` beside the locked caches, which opens Activity unfiltered. → Open Activity with the holding session selected, or list the sessions when there are several (capped at 5).
 - [x] **BL-CLEAN-2** `⌘F` search · `P3` `feature` · from BL13
   - Clean has no search. → Enable `⌘F`.
 - [x] **BL-CLEAN-3** Equipment rows sort by size · `P3` `ui` · from BL13
@@ -221,11 +221,11 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 - [x] **BL-CLEAN-4** Clicking a row ticks it · `P3` `ui` · from BL13
   - Only the checkbox ticks. → Let the row body tick too.
 - [ ] **BL-CLEAN-5** Log age choice is remembered · `P3` `feature` · from BL13
-  - `cleanLogAges` resets. → Persist it in `UserDefaults`.
-- [ ] **BL-CLEAN-6** Hero is not `0 B` when only dead hooks remain · `P3` `copy` · from BL13
-  - With `cleanable == 0 && hooks > 0` the hero reads `0 B`. → Show "N Hooks to remove".
-- [ ] **BL-CLEAN-7** One log age is text, not a control · `P3` `ui` · from BL13
-  - With a single age bucket the page still draws a segmented control with one option. → Render static text.
+  - A tick on an agent's logs always starts at 90 days. → Remember the last age picked for each agent.
+- [x] **BL-CLEAN-6** Hero is not `0 B` when only dead hooks remain · `P3` `copy` · from BL13
+  - With `cleanable == 0 && hooks > 0` the hero reads `0 B`. → Storage lists logs and caches only, so no figure on it counts hooks.
+- [x] **BL-CLEAN-7** One log age is text, not a control · `P3` `ui` · from BL13
+  - With a single age bucket the page still drew a segmented control with one option. → Every age has its own column on Storage, and an age with no logs shows a dash.
 
 ## Limits
 
