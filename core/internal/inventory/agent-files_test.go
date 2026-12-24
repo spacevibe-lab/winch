@@ -115,6 +115,8 @@ func TestYAMLRefuses(t *testing.T) {
 		{"name: a\ndescription: Use this: always", false},
 		{"name: a\ndescription: [unclosed", false},
 		{"name: a\ndescription: *foo", false},
+		{"name: a\ndescription: Use this when: ", false},
+		{"name: a\ndescription: Use this when:\u00a0", false},
 		{"name: a\ndescription: \"unclosed [b]", false},
 		{"name: a\ndescription: \"on two\n  lines\"", false},
 		{"name: a\ndescription: 'it''s ok' # c", false},

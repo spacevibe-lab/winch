@@ -46,11 +46,14 @@ func yamlRefuses(lines []string) bool {
 			}
 			return false
 		}
-		value := strings.TrimSpace(field[2])
+		value := strings.Trim(field[2], " \t")
+		if value == "" {
+			return false
+		}
 		switch {
 		case strings.HasPrefix(value, "---"):
 			return false // some readers take it for the start of a new document
-		case yamlSpecial.MatchString(value):
+		case yamlSpecial.MatchString(field[2]): // with the spaces at its end: "when: " holds a ": "
 			if isQuote(value[0]) || strings.ContainsAny(value[:1], "[{|>&*!") {
 				return false // it can go on over the next lines
 			}

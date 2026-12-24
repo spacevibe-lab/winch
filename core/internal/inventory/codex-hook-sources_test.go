@@ -68,10 +68,49 @@ func TestCodexProjectHooksOfAWorktree(t *testing.T) {
 	h.write("main/.codex/hooks.json", echo("main"))
 	for name, target := range map[string]string{"a": h.path("main"), "b": "../../main"} {
 		h.write("wt/"+name+"/.git", "gitdir: "+target+"/.git/worktrees/"+name+"\n")
+		h.write("main/.git/worktrees/"+name+"/gitdir", h.path("wt/"+name+"/.git")+"\n")
 		h.write("wt/"+name+"/.codex/hooks.json", echo("worktree"))
 	}
 	if got, want := codexHooks(h, Read(h.roots())), []string{"user|main|echo main"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("hooks = %q, want %q", got, want)
+	}
+}
+
+// A folder below the top of a worktree stands for the same folder of the main checkout. A .git file the main checkout does not
+// name back is no worktree, so the project keeps its own hooks.
+func TestCodexProjectHooksBelowAndBesideAWorktree(t *testing.T) {
+	h := newTempHome(t)
+	h.write(".codex/config.toml", trust(h, "wt/sub", "trusted")+trust(h, "forged", "trusted"))
+	h.write("wt/.git", "gitdir: "+h.path("main/.git/worktrees/wt"))
+	h.write("main/.git/worktrees/wt/gitdir", h.path("wt/.git"))
+	h.write("wt/sub/.codex/hooks.json", echo("worktree"))
+	h.write("main/sub/.codex/hooks.json", echo("sub"))
+	h.write("main/.codex/hooks.json", echo("main"))
+	h.write("forged/.git", "gitdir: "+h.path("main/.git/worktrees/gone"))
+	h.write("forged/.codex/hooks.json", echo("own"))
+	if got, want := codexHooks(h, Read(h.roots())), []string{"user|forged|echo own", "user|main/sub|echo sub"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("hooks = %q, want %q", got, want)
+	}
+}
+
+// A hooks.json written for Claude Code: Codex passes over an event it lacks, and refuses the file for what it does not know.
+func TestCodexHookFilesWrittenForClaude(t *testing.T) {
+	const good = `"Stop": [{"hooks": [{"type": "command", "command": "echo a"}]}]`
+	for text, want := range map[string]struct {
+		hooks int
+		why   string
+	}{
+		`{"hooks": {` + good + `, "Notification": [{"hooks": [{"type": "http", "command": "echo b"}]}]}}`: {1, ""},
+		`{"$schema": "x", "hooks": {` + good + `}}`:                                                       {0, "a key other than"},
+		`{"hooks": {` + good + `, "PreToolUse": [{"hooks": [{"type": "http", "url": "u"}]}]}}`:            {0, "a type Codex does not know"},
+	} {
+		h := newTempHome(t)
+		h.write(".codex/config.toml", trust(h, "p", "trusted"))
+		h.write("p/.codex/hooks.json", text)
+		inv := Read(h.roots())
+		if len(inv.Hooks) != want.hooks || (want.why == "") != (len(inv.Problems) == 0) || want.why != "" && !strings.Contains(inv.Problems[0], want.why) {
+			t.Errorf("%s: %d hooks, problems %q", text, len(inv.Hooks), inv.Problems)
+		}
 	}
 }
 
@@ -107,7 +146,10 @@ func TestCodexPluginHooks(t *testing.T) {
 		{"a path outside the plugin", map[string]string{
 			"1.0.0/.codex-plugin/plugin.json": `{"hooks": "./../x.json"}`, "x.json": echo("x"), "1.0.0/hooks/hooks.json": echo("a"),
 		}, []string{"a"}},
-		{"hooks in the manifest", map[string]string{"1.0.0/.codex-plugin/plugin.json": echo("a"), "1.0.0/hooks/hooks.json": echo("b")}, nil},
+		{"events without the inner object", map[string]string{"1.0.0/.codex-plugin/plugin.json": echo("a"), "1.0.0/hooks/hooks.json": echo("b")}, []string{"b"}},
+		{"an unknown Agent Plugins version", map[string]string{
+			"1.0.0/plugin.json": `{"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "extensions": {"com.openai": {"hooks": "./h.json"}}}`, "1.0.0/h.json": echo("a"),
+		}, nil},
 		{"an object in the manifest", map[string]string{"1.0.0/.codex-plugin/plugin.json": `{"hooks": ` + echo("a") + `}`, "1.0.0/hooks/hooks.json": echo("b")}, []string{"a"}},
 		{"the highest version", map[string]string{
 			"1.9.0/.codex-plugin/plugin.json": `{}`, "1.9.0/hooks/hooks.json": echo("old"),
@@ -146,6 +188,18 @@ func TestCodexPluginHooks(t *testing.T) {
 				t.Errorf("problems = %q", inv.Problems)
 			}
 		})
+	}
+}
+
+// A link to a file that is gone hides no subagent.
+func TestDanglingAgentLinkIsNotUnread(t *testing.T) {
+	h := newTempHome(t)
+	h.write(".claude/agents/a.md", "---\nname: a\ndescription: d\n---\nx")
+	if err := os.Symlink(h.path("gone.md"), h.path(".claude/agents/old.md")); err != nil {
+		t.Fatal(err)
+	}
+	if rows := BuildLoadoutRows(Read(h.roots()), usage.Scanning, mustTime(t, "2026-11-02T00:00:00Z")); rows.Unreadable != nil {
+		t.Errorf("unreadable = %v", rows.Unreadable)
 	}
 }
 

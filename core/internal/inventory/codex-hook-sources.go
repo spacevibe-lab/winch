@@ -49,23 +49,24 @@ func codexProjectHooks(ctx context.Context, root string, config codexConfig, pro
 		file := textjs.JoinPath(dir, "hooks.json")
 		found, status := readJSON(file)
 		if status == jsonValue {
-			out = append(out, parseHooks(found, Codex, nil, file, &project, problems, otherTypes)...)
+			out = append(out, codexHookFile(found, nil, file, &project, problems, otherTypes)...)
 		} else if reason := unusableReason(status); reason != "" {
 			*problems = append(*problems, file+" "+reason+", so its hooks cannot be shown.")
 		}
 		inline, _ := codexInlineHooks(readCodexConfig(dir), &project, problems, otherTypes)
-		out = append(out, inline...)
+		out = append(out, ofCodexEvents(inline)...)
 	}
 	return out, nil
 }
 
-// trustedCodexProjects are the folders of config.toml's projects table with trust_level "trusted", in file order.
+// trustedCodexProjects are the folders of config.toml's projects table with trust_level "trusted", in file order. Codex
+// looks a folder up by its exact path, so a key spelled another way trusts nothing.
 func trustedCodexProjects(config codexConfig) []string {
 	var out []string
 	for _, project := range tableMembers(config, "projects") {
 		level, _ := project.Value.Member("trust_level")
-		if text, ok := level.StringValue(); ok && text == "trusted" && strings.HasPrefix(project.Key, "/") {
-			out = append(out, textjs.Normalize(project.Key))
+		if text, ok := level.StringValue(); ok && text == "trusted" && strings.HasPrefix(project.Key, "/") && textjs.Normalize(project.Key) == project.Key {
+			out = append(out, project.Key)
 		}
 	}
 	return out
@@ -79,10 +80,19 @@ func tableMembers(config codexConfig, name string) []ojson.Member {
 	return members
 }
 
-// mainCheckout is the main checkout of a linked git worktree, whose .git is a file that points into the main checkout's .git
-// folder, and path itself for any other folder.
+// mainCheckout is the folder of the main checkout that stands for path when path is in a linked git worktree, and path itself
+// for any other folder. The .git of a linked worktree is a file that names a folder in the main checkout's .git, and that
+// folder names the file back; without that a .git file could point at the hooks of any project.
 func mainCheckout(path string) string {
-	text, ok := readText(textjs.JoinPath(path, ".git"), itemFileBytes)
+	top := path
+	for fsx.PathPresence(textjs.JoinPath(top, ".git")) == fsx.Missing {
+		if top == "/" {
+			return path
+		}
+		top = filepath.Dir(top)
+	}
+	pointer := textjs.JoinPath(top, ".git")
+	text, ok := readText(pointer, itemFileBytes)
 	if !ok {
 		return path
 	}
@@ -90,14 +100,66 @@ func mainCheckout(path string) string {
 	if !ok {
 		return path
 	}
-	target = trimSpace(target)
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(path, target)
+	target = under(top, trimSpace(target))
+	main, _, linked := strings.Cut(target, "/.git/worktrees/")
+	back, ok := readText(textjs.JoinPath(target, "gitdir"), itemFileBytes)
+	if !linked || main == "" || !ok || fsx.RealPath(under(target, trimSpace(back))) != fsx.RealPath(pointer) {
+		return path
 	}
-	if main, _, linked := strings.Cut(filepath.Clean(target), "/.git/worktrees/"); linked && main != "" {
-		return main
+	return filepath.Join(main, strings.TrimPrefix(path, top))
+}
+
+// under is path, from base when it is relative.
+func under(base, path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
 	}
-	return path
+	return filepath.Join(base, path)
+}
+
+// codexHookFile are the hooks of a hooks.json as Codex loads them from a project or a plugin. Such a file is often written for
+// Claude Code: Codex passes over events it does not have, and refuses the whole file for a key or a type of hook it does not
+// know. A file it refuses gives no hooks and a problem line.
+func codexHookFile(found ojson.Value, owner *string, file string, project *string, problems *[]string, otherTypes *int) []Hook {
+	if reason := codexRefuses(found); reason != "" {
+		*problems = append(*problems, file+" is ignored by Codex because "+reason+", so its hooks are not shown.")
+		return nil
+	}
+	return ofCodexEvents(parseHooks(found, Codex, owner, file, project, problems, otherTypes))
+}
+
+func ofCodexEvents(hooks []Hook) []Hook {
+	events := Events()[string(Codex)]
+	return slices.DeleteFunc(hooks, func(h Hook) bool { return !slices.Contains(events, h.Event) })
+}
+
+// codexRefuses says why Codex refuses a hooks file, "" when nothing here says so (HooksFile and HookHandlerConfig in codex-rs).
+func codexRefuses(found ojson.Value) string {
+	members, ok := found.ObjectValue()
+	if !ok {
+		return "it is not an object"
+	}
+	for _, m := range members {
+		if m.Key != "hooks" && m.Key != "description" {
+			return "it has a key other than \"hooks\" and \"description\""
+		}
+	}
+	hooks, _ := found.Member("hooks")
+	for _, event := range Events()[string(Codex)] {
+		value, _ := hooks.Member(event)
+		groups, _ := value.ArrayValue()
+		for _, group := range groups {
+			handlers, _ := group.Member("hooks")
+			list, _ := handlers.ArrayValue()
+			for _, handler := range list {
+				kind, _ := handler.Member("type")
+				if text, _ := kind.StringValue(); !slices.Contains([]string{"command", "mcp_tool", "prompt", "agent"}, text) {
+					return "it has a hook of a type Codex does not know"
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // codexPluginHooks are the hooks of the installed plugins config.toml enables. complete is false when some of a plugin's
@@ -137,7 +199,7 @@ func codexPluginHooks(root string, config codexConfig, problems *[]string, other
 			continue
 		}
 		add := func(found ojson.Value, file string) {
-			out = append(out, readOnlyHooks(parseHooks(found, Codex, &name, file, nil, problems, otherTypes))...)
+			out = append(out, readOnlyHooks(codexHookFile(found, &name, file, nil, problems, otherTypes))...)
 		}
 		unusable := func(file string, status jsonStatus) {
 			if reason := unusableReason(status); reason != "" {
@@ -243,8 +305,12 @@ func compareNumbers(a, b string) int {
 // defaultPluginHooks is where Codex looks when the manifest names no hooks it can use.
 const defaultPluginHooks = "hooks/hooks.json"
 
-// agentPluginSchema starts the $schema of a plugin.json at the top of a plugin (the Agent Plugins format).
-const agentPluginSchema = "https://agent-plugins.org/schemas/"
+// The $schema of a plugin.json at the top of a plugin (the Agent Plugins format): how every version starts, and the one Codex
+// loads.
+const (
+	agentPluginSchemas = "https://agent-plugins.org/schemas/"
+	agentPluginSchema  = agentPluginSchemas + "1.0.0/plugin.schema.json"
+)
 
 // codexPluginManifest is the first manifest Codex finds in a plugin, as the object that holds its "hooks". agentFormat says that
 // it is an Agent Plugins manifest, which has hooks only where it names them for Codex. The status is jsonMissing when there is none: Codex does not load such a plugin.
@@ -252,7 +318,10 @@ func codexPluginManifest(dir string) (manifest ojson.Value, agentFormat bool, fi
 	file = textjs.JoinPath(dir, "plugin.json")
 	if found, status := readJSON(file); status == jsonValue {
 		schema, _ := found.Member("$schema")
-		if text, ok := schema.StringValue(); ok && strings.HasPrefix(text, agentPluginSchema) {
+		if text, ok := schema.StringValue(); ok && strings.HasPrefix(text, agentPluginSchemas) {
+			if text != agentPluginSchema {
+				return ojson.Value{}, true, file, jsonMissing
+			}
 			extensions, _ := found.Member("extensions")
 			openai, _ := extensions.Member("com.openai")
 			return openai, true, file, jsonValue
@@ -281,11 +350,11 @@ func manifestHooks(manifest ojson.Value) (files []string, inline []ojson.Value) 
 			if inside && rel != "" && rel[0] != '/' && !slices.Contains(strings.Split(rel, "/"), "..") && !slices.Contains(files, rel) {
 				files = append(files, rel)
 			}
-		} else if _, ok := value.ObjectValue(); ok {
+		} else if codexRefuses(value) == "" {
 			inline = append(inline, value)
 		}
 	}
-	if len(files) > 0 && len(inline) > 0 {
+	if len(inline) > 0 && len(inline) < len(list) {
 		return nil, nil // Codex takes a list of one sort only
 	}
 	return files, inline

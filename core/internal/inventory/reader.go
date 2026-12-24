@@ -298,7 +298,8 @@ func readAgents(dir string, cli CLI, owner, project *string, roles map[string]co
 		text, ok := readText(path, maxTextBytes)
 		if !ok {
 			*problems = append(*problems, path+" cannot be read, so this agent is not shown.")
-			fileUnreadable = true
+			// A link to a file that is gone holds no subagent.
+			fileUnreadable = fileUnreadable || fsx.PathPresence(path) != fsx.Missing
 			continue
 		}
 		var name, description, ignored string
