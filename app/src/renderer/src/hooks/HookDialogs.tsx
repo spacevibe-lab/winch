@@ -22,7 +22,7 @@ const UNDO = `You can undo this for ${UNDO_MS / 1000} seconds.`
 // copy it back to (HK1: it copies hooks into Claude Code only).
 function undoText(it: string, gone: boolean, oneWay: string[] = []): string {
   if (gone) return `${UNDO} After that, Winch cannot bring ${it} back.`
-  return oneWay.length === 0 ? UNDO : `${UNDO} After that, Winch cannot bring ${it} back to ${list.format(oneWay)}, because it does not copy hooks there.`
+  return oneWay.length === 0 ? UNDO : `${UNDO} After that, Winch cannot bring ${it} back to ${list.format(oneWay)}, because it does not add hooks there.`
 }
 
 // The hook also stands in a file Winch only reads, so its agent goes on running it.

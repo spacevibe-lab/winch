@@ -75,7 +75,7 @@ describe('rows', () => {
   it('offers a copy into Claude Code only', () => {
     const [stop, only] = rowsOf(hook('codex', 'Stop', 'x'), hook('claude', 'Stop', 'y'))
     expect(stop.slots[0]).toMatchObject({ state: 'missing', copyTo: SETTINGS, toggle: { does: 'copy' } })
-    expect(only.slots[1]).toMatchObject({ state: 'missing', copyTo: null, toggle: { does: 'none', why: 'Winch does not copy hooks into Codex' } })
+    expect(only.slots[1]).toMatchObject({ state: 'missing', copyTo: null, toggle: { does: 'none', why: 'Winch does not add hooks to Codex' } })
     expect(rowsOf(hook('codex', 'Interrupt', 'x'))[0].slots[0].state).toBe('notRead')
   })
 

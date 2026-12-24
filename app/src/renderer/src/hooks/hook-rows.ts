@@ -167,7 +167,7 @@ export const CONFIG_READ_ONLY = "Read-only: Winch does not change Codex's config
 function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'>[], readOnly: HookRow['readOnly']): Toggle {
   if (readOnly === 'plugin' || readOnly === 'project') return { does: 'none', why: `Read-only: it belongs to a ${readOnly}` }
   if (slot.state === 'unknown' || slot.state === 'notRead') return { does: 'none', why: 'Some of its hook files could not be read' }
-  if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: `Winch does not copy hooks into ${slot.agent.name}` }
+  if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: `Winch does not add hooks to ${slot.agent.name}` }
   if (!slot.removable) return { does: 'none', why: CONFIG_READ_ONLY }
   // AT3 and AT6: the last agent that has it, and a click that takes more than one, ask first.
   if (slot.sameFile.length > 0) return { does: 'ask', agents: [slot.agent.id, ...slot.sameFile], why: 'another agent reads the same file' }
@@ -177,7 +177,7 @@ function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'
   if (slots.filter(holds).length === 1) {
     return { does: 'ask', agents: [slot.agent.id], why: slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it' }
   }
-  return slot.agent.id === 'claude' ? { does: 'remove' } : { does: 'remove', why: `only Undo brings it back, Winch does not copy hooks into ${slot.agent.name}` }
+  return slot.agent.id === 'claude' ? { does: 'remove' } : { does: 'remove', why: `only Undo brings it back, Winch does not add hooks to ${slot.agent.name}` }
 }
 
 // The ids a removal names. One hook that two agents read from one file is named once: it goes once.

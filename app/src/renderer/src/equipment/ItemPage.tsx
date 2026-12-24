@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
+import { CalendarPlus, Clock, Search } from 'lucide-react'
 import { AgentMark } from '@/components/agent-mark'
 import { PageHeader } from '@/components/page-header'
 import { Chip } from '@/components/ui/chip'
@@ -71,10 +71,10 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
       label: `Missing in ${agent.name}`,
       short: 'Missing',
       value: unknown > 0 ? null : missing,
-      hint: unknown > 0 ? 'some files unreadable' : copyable === missing ? 'can be copied' : `${copyable} can be copied`,
+      hint: unknown > 0 ? 'some files unreadable' : copyable === missing ? 'can be added' : `${copyable} can be added`,
     })),
-    { key: 'neverRan', label: 'Never ran', value: counts.neverRan, dot: true },
-    { key: 'addedRecently', label: 'Added recently', short: 'Added', value: counts.addedRecently },
+    { key: 'neverRan', label: 'Never ran', value: counts.neverRan, icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
+    { key: 'addedRecently', label: 'Added recently', short: 'Added', value: counts.addedRecently, icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
   ]
   const metric = filter.kind === 'missingIn' ? `missing:${filter.agent}` : filter.kind
   const pick = (key: string) => {

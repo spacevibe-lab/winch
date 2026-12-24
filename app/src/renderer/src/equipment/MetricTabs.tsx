@@ -8,7 +8,6 @@ export interface Metric {
   short?: string // the label where the strip is narrow and the icon says the rest
   value: number | null // null when it is not known
   hint?: string
-  dot?: boolean
 }
 
 // The page's figures and its main filter in one strip (LB4): each figure is the number of rows a click on it lists, and the
@@ -17,7 +16,7 @@ export function MetricTabs({ metrics, selected, onSelect }: { metrics: Metric[];
   return (
     <div className="@container/metrics">
       <div className="flex divide-x overflow-hidden rounded-xl border bg-card" role="group" aria-label="Summary">
-        {metrics.map(({ key, icon, label, short, value, hint, dot }) => (
+        {metrics.map(({ key, icon, label, short, value, hint }) => (
           <button
             key={key}
             type="button"
@@ -29,7 +28,6 @@ export function MetricTabs({ metrics, selected, onSelect }: { metrics: Metric[];
           >
             <span className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
               {icon}
-              {dot && <span className="size-1.5 shrink-0 rounded-full bg-warn" aria-hidden />}
               <span className={cn('truncate', short && 'hidden @[760px]/metrics:inline')}>{label}</span>
               {short && <span className="truncate @[760px]/metrics:hidden">{short}</span>}
             </span>

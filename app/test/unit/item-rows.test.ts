@@ -240,7 +240,7 @@ describe('copies the core would refuse', () => {
   it('says so when the folder is taken by another skill', () => {
     const other = item('other', 'codex', { claude: missing, codex: ran(1, '2026-12-21') }, { entry: 'foo' })
     const row = rowsOf(loadout([item('foo', 'claude', cells), other])).find((r) => r.name === 'foo')!
-    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: a folder named foo already holds other' })
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be added: a folder named foo already holds other' })
   })
 })
 
@@ -274,16 +274,16 @@ describe('subagents', () => {
   })
   it.each(['', '   '])('offers no copy with the description "%s", because Codex would ignore the file', (description) => {
     const [row] = agentRows([file('rev', 'claude', 'rev.md', { description })])
-    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: it has no description' })
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be added: it has no description' })
   })
   it('offers no copy when the file it would write holds another subagent', () => {
     const row = agentRows([file('rev', 'claude'), file('other', 'codex', 'rev.toml')]).find((r) => r.name === 'rev')!
-    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: a file named rev.toml already holds other' })
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be added: a file named rev.toml already holds other' })
   })
   it('offers no copy when a file its agent ignores is in the way', () => {
     const inTheWay = folders.map((f) => (f.ownedBy === 'codex' ? { ...f, ignored: ['Rev.toml'] } : f))
     const [row] = buildItemRows(loadout([file('rev', 'claude')], [], inTheWay), AGENTS, 'agent')
-    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: Codex ignores the file rev.toml that is already there' })
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be added: Codex ignores the file rev.toml that is already there' })
   })
   it('offers the copy when only the file of the other format has that name', () => {
     const row = agentRows([file('rev', 'claude'), file('other', 'codex', 'rev.md')]).find((r) => r.name === 'rev')!
@@ -296,7 +296,7 @@ describe('subagents', () => {
 
   const removal = (items: InventoryItem[], agent = 0) => agentRows(items).find((r) => r.name === 'rev')!.slots[agent].toggle
   it('says that only Undo brings a version back, because a copy is made from the other agent\'s', () => {
-    const why = (name: string) => `only Undo brings this version back, a new copy is made from ${name}'s`
+    const why = (name: string) => `only Undo brings this version back, adding it again uses ${name}'s`
     expect(removal([file('rev', 'claude'), file('rev', 'codex')])).toEqual({ does: 'remove', why: why('Codex') })
     expect(removal([file('rev', 'claude'), file('rev', 'codex')], 1)).toEqual({ does: 'remove', why: why('Claude Code') })
   })

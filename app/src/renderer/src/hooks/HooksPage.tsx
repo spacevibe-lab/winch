@@ -22,7 +22,7 @@ function Legend({ rows }: { rows: HookRow[] }) {
   // A missing logo has a frame only where a click copies the hook, so each look has its own words.
   const labels: [HookSlot | undefined, string][] = [
     [find('has', true) ?? find('has', false), 'has it'],
-    [find('missing', true), 'missing, click to copy'],
+    [find('missing', true), 'missing, click to add'],
     [find('missing', false), 'missing'],
     [find('unknown', false), 'not known, files could not be read'],
   ]

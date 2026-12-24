@@ -51,7 +51,7 @@ export interface ItemRow {
   project: string | null
   owner: string
   readOnly: 'plugin' | 'project' | null
-  writeId: string | null // the member a write names; Copy takes this one
+  writeId: string | null // the member a write names; Add takes this one
   copyFrom: string | null // its path, when the row holds more than one copy
   members: Member[]
   slots: Slot[]
@@ -189,15 +189,15 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       const target = folders.find((f) => f.ownedBy === agent.id && f.copyTarget)
       if (readOnly || !target) return { ...base, state: 'missing' }
       if (!WRITABLE_NAME.test(copyName)) {
-        return { ...base, state: 'missing', copyBlocked: 'cannot be copied: its name may hold only lowercase letters, numbers and dashes' }
+        return { ...base, state: 'missing', copyBlocked: 'cannot be added: its name may hold only lowercase letters, numbers and dashes' }
       }
       const format = kind === 'agent' ? SUBAGENT_FILE[agent.id] : undefined
       // Codex ignores a subagent file with a blank description, and the core would write one (codex-rs/agent-roles).
-      if (format && !first.description.trim()) return { ...base, state: 'missing', copyBlocked: 'cannot be copied: it has no description' }
+      if (format && !first.description.trim()) return { ...base, state: 'missing', copyBlocked: 'cannot be added: it has no description' }
       const entry = format ? `${copyName}.${format.ext}` : copyName
       const taken = [...items.values()].find((i) => i.folder === target.path && i.entry.toLowerCase() === entry)
-      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` }
-      if (format && target.ignored?.some((name) => name.toLowerCase() === entry)) return { ...base, state: 'missing', copyBlocked: `cannot be copied: ${agent.name} ignores the file ${entry} that is already there` }
+      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be added: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` }
+      if (format && target.ignored?.some((name) => name.toLowerCase() === entry)) return { ...base, state: 'missing', copyBlocked: `cannot be added: ${agent.name} ignores the file ${entry} that is already there` }
       const alsoReads = agents.filter((a) => a.id !== agent.id && target.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
       return { ...base, state: 'missing', copyTo: target.path, alsoReads, copyDrops: format?.drops ?? null }
     })
@@ -223,7 +223,7 @@ type PlainRow = Omit<ItemRow, 'slots'> & { slots: PlainSlot[] }
 function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   if (row.readOnly) return { does: 'none', why: `Read-only: it belongs to a ${row.readOnly}` }
   if (slot.state === 'unknown' || slot.state === 'notRead') return { does: 'none', why: 'Some of its files could not be read' }
-  if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: slot.copyBlocked ?? 'cannot be copied' }
+  if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: slot.copyBlocked ?? 'cannot be added' }
   const plan = planRemoval(row, copies, [slot.agent.id])
   if (plan.blocked) return { does: 'none', why: `Cannot be removed: ${plan.blocked}` }
   const ask = (why: string): Toggle => ({ does: 'ask', agents: plan.agents, why })
@@ -237,7 +237,7 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   if (row.members[0].kind === 'skill') return { does: 'remove' }
   // The two agents' files of a subagent differ, and a copy is made of the one that is left.
   const left = row.slots.filter((s) => holds(s) && s.agent.id !== slot.agent.id).map((s) => s.agent.name)
-  return { does: 'remove', why: `only Undo brings this version back, a new copy is made from ${left.length === 1 ? left[0] : 'another agent'}'s` }
+  return { does: 'remove', why: `only Undo brings this version back, adding it again uses ${left.length === 1 ? left[0] : 'another agent'}'s` }
 }
 
 const names = new Intl.ListFormat('en', { type: 'conjunction' })

@@ -1,4 +1,4 @@
-import { Copy } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { AgentToggle } from './AgentTile'
@@ -21,7 +21,7 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
   const { agent, cell } = slot
   return (
     <li className={cn('flex min-h-13 items-center gap-3 border-b py-2 last:border-b-0', slot.copyDrops && 'items-start')} data-agent={agent.id}>
-      {/* A missing agent's line has its own Copy button, so the logo is not a second stop for the Tab key. */}
+      {/* A missing agent's line has its own Add button, so the logo is not a second stop for the Tab key. */}
       <AgentToggle slot={slot} item={item} busy={busy} tabbable={!slot.copyTo} onToggle={onToggle} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="font-medium">{agent.name}</span>
@@ -29,7 +29,7 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
           {slot.state === 'via' && 'Reads '}
           {slot.folders.map((path) => <span key={path} className="block"><Folder path={short(path)} /></span>)}
           {slot.state === 'missing' && (slot.copyTo ? (
-              <>Missing · a copy{copyFrom && <> of <Folder path={short(copyFrom)} /></>} goes to <Folder path={short(slot.copyTo)} /></>
+              <>Missing · {copyFrom ? <>the one in <Folder path={short(copyFrom)} /> goes into</> : 'goes into'} <Folder path={short(slot.copyTo)} /></>
             ) : slot.copyBlocked ? `Missing · ${slot.copyBlocked}` : 'Missing')}
           {slot.copyDrops && <span className="mt-0.5 block">Keeps the name, description and instructions. Other fields, such as {slot.copyDrops}, are dropped.</span>}
           {slot.state === 'unknown' && 'Not known: some of its files could not be read'}
@@ -37,9 +37,9 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
         </span>
       </span>
       {slot.copyTo && (
-        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Copy to ${agent.name}`}>
-          <Copy strokeWidth={1.75} />
-          Copy
+        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Add to ${agent.name}`}>
+          <Plus strokeWidth={1.75} />
+          Add
         </Button>
       )}
       {holds(slot) && cell.state === 'counted' && (

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, CalendarPlus, ChevronRight, Clock, Lock, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
@@ -22,7 +22,7 @@ const OPEN_ROW =
 const AGENT = 'w-16 shrink-0 @[760px]/list:w-36'
 const ACTIONS = 'hidden w-14 shrink-0 @[760px]/list:flex'
 
-const STATE_WORDS: Partial<Record<SlotState, string>> = { has: 'Has it', via: "Reads another agent's folder", missing: 'Missing' }
+const STATE_WORDS: Partial<Record<SlotState, string>> = { has: 'Has it', via: "Reads another agent's folder", missing: 'Missing', unknown: 'Not known' }
 
 function SortHeader({ label, short, to, sort, onSort }: {
   label: string
@@ -49,46 +49,56 @@ function SortHeader({ label, short, to, sort, onSort }: {
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 
+function Short({ icon, hint, muted = false, children }: { icon?: ReactNode; hint: string; muted?: boolean; children: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className={cn('flex h-5 w-fit items-center gap-1.5 whitespace-nowrap [&_svg]:size-3.5 [&_svg]:stroke-[1.75] [&_svg:not([class*=text-])]:text-muted-foreground', muted && 'text-muted-foreground')}
+          />
+        }
+      >
+        {icon && <span aria-hidden>{icon}</span>}
+        <span aria-hidden>{children}</span>
+        <span className="sr-only">{hint}</span>
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function AgentCell({ slot, item, busy, onToggle }: { slot: Slot; item: string; busy: boolean; onToggle: (slot: Slot) => void }) {
   const { cell } = slot
   return (
     <span className={cn(AGENT, 'flex items-center gap-2')}>
-      <AgentToggle slot={slot} item={item} busy={busy} state={STATE_WORDS[slot.state]} wide onToggle={onToggle} />
-      {slot.state === 'missing' && slot.toggle.does === 'none' && <span className="hidden text-muted-foreground @[760px]/list:block">Missing</span>}
-      {slot.state === 'unknown' && <span className="hidden text-muted-foreground @[760px]/list:block">Not known</span>}
+      <AgentToggle slot={slot} item={item} busy={busy} state={STATE_WORDS[slot.state]} invites onToggle={onToggle} />
       {holds(slot) && cell.state === 'counted' && (
         <span className={cn('tabular-nums', cell.sessions === 0 && 'text-muted-foreground')}>{compact.format(cell.sessions)}</span>
       )}
       {holds(slot) && cell.state !== 'counted' && (
-        <span className="hidden text-xs text-muted-foreground @[760px]/list:block">{cell.state === 'scanning' ? 'Scanning…' : 'Unmeasurable'}</span>
+        <Short hint={cell.state === 'scanning' ? 'Scanning the session logs' : `Unmeasurable${cell.state === 'unmeasurable' ? `: ${cell.reason}` : ''}`} muted>
+          {cell.state === 'scanning' ? '…' : 'n/a'}
+        </Short>
       )}
     </span>
   )
 }
 
-// A day is short and has its words in a hint; a state is said in words.
+// Said as short as a figure, so that every row keeps the same rhythm (LB4). Each has its words in a hint.
 function LastUsedCell({ used, now }: { used: LastUsed; now: Date }) {
-  const cell = 'inline-flex h-5 items-center gap-1.5 align-middle whitespace-nowrap'
-  if (used.day) {
-    return (
-      <span className={cn(COLUMN.used, 'leading-none')}>
-        <Tooltip>
-          <TooltipTrigger render={<span className={cell} aria-label={`Last used ${used.label.toLowerCase()}`} />}>
-            <Clock className="size-3.5 text-muted-foreground" strokeWidth={1.75} aria-hidden />
-            {shortAge(used.day, now)}
-          </TooltipTrigger>
-          <TooltipContent>Last used {used.label.toLowerCase()}</TooltipContent>
-        </Tooltip>
-      </span>
-    )
-  }
+  const say = {
+    ran: used.day
+      ? { icon: <Clock />, text: shortAge(used.day, now), hint: `Last used ${used.label.toLowerCase()}` }
+      : { icon: <Clock />, text: 'Ran', hint: 'It ran, but the logs do not say when' },
+    neverRan: { icon: <Clock className="text-warn" />, text: 'Never', hint: 'Never ran' },
+    addedRecently: { icon: <CalendarPlus />, text: 'New', hint: 'Added recently, so it may not have had time to run' },
+    unmeasurable: { icon: <Clock />, text: 'n/a', hint: 'Unmeasurable' },
+    scanning: { icon: <Clock />, text: '…', hint: 'Scanning the session logs' },
+  }[used.state]
   return (
-    <span className={cn(COLUMN.used, 'leading-none text-muted-foreground')}>
-      <span className={cell}>
-        {used.state === 'neverRan' && <span className="mx-1 size-1.5 rounded-full bg-warn" aria-hidden />}
-        {used.state === 'addedRecently' && <CalendarPlus className="size-3.5" strokeWidth={1.75} aria-hidden />}
-        {used.label}
-      </span>
+    <span className={COLUMN.used}>
+      <Short icon={say.icon} hint={say.hint} muted={used.state !== 'ran'}>{say.text}</Short>
     </span>
   )
 }

@@ -19,7 +19,7 @@ export const KIND_WORDS: Record<ItemKind, KindWords> = {
     many: 'skills',
     column: 'Skill',
     plugin: (owner) => owner,
-    readOnly: (owner) => `Belongs to a ${owner}: no Copy or Remove`,
+    readOnly: (owner) => `Belongs to a ${owner}: no Add or Remove`,
     empty: "Skills in your agents' skills folders show here.",
   },
   agent: {
@@ -28,7 +28,7 @@ export const KIND_WORDS: Record<ItemKind, KindWords> = {
     many: 'subagents',
     column: 'Subagent',
     plugin: (owner) => `${owner} plugin`,
-    readOnly: (owner) => `Belongs to a ${owner}: no Copy or Remove`,
+    readOnly: (owner) => `Belongs to a ${owner}: no Add or Remove`,
     empty: "Subagents in your agents' agents folders show here.",
   },
 }

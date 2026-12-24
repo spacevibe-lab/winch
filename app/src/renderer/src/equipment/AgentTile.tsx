@@ -1,11 +1,11 @@
-import { Copy, Link2, Minus, Plus } from 'lucide-react'
+import { Link2, Minus, Plus } from 'lucide-react'
 import { cn } from 'cn'
 import { AgentMark } from '@/components/agent-mark'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { holds, type Slot } from './item-rows'
 
 // What the logo needs of a slot; the Hooks page has slots of its own. `title` replaces the words for the state, and
-// `hint` is said after "Copy to <agent>".
+// `hint` is said after "Add to <agent>".
 export type TileSlot = Pick<Slot, 'agent' | 'state' | 'toggle'> & Partial<Pick<Slot, 'alsoReads' | 'copyDrops'>> & { title?: string; hint?: string }
 
 export function slotTitle(slot: TileSlot): string {
@@ -61,15 +61,15 @@ function hint({ toggle, alsoReads = [], copyDrops, hint: more }: TileSlot): stri
 
 // The logo as a switch, the one control every equipment page uses: a click gives the item to the agent or takes it away.
 // It turns into "+" or "−" under the pointer. `tabbable` is false in a list, where the detail panel is the keyboard path.
-// `state` says first what the logo means, on a page with no legend. With `wide`, a missing item's switch also says so in
-// words, and reads "Copy to <agent>" while the pointer is on its row (a `group/row`), where the list has the width for it.
-export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = false, state, wide = false, onToggle }: {
+// `state` says first what the logo means, on a page with no legend. With `invites`, a missing item's
+// logo lights up with a small "+" on its corner while the pointer is on its row (a `group/row`), before it is on the logo.
+export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = false, state, invites = false, onToggle }: {
   slot: S
   item: string
   busy: boolean
   tabbable?: boolean
   state?: string | null
-  wide?: boolean
+  invites?: boolean
   onToggle: (slot: S) => void
 }) {
   const { agent, toggle } = slot
@@ -80,13 +80,17 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
         <TooltipTrigger render={<span className="size-6 shrink-0" />}>
           <AgentTile slot={slot} />
         </TooltipTrigger>
-        <TooltipContent>{toggle.why[0].toUpperCase() + toggle.why.slice(1)}</TooltipContent>
+        <TooltipContent>
+          <span>
+            {state && <span className="text-muted-foreground">{state} · </span>}
+            <span>{toggle.why[0].toUpperCase() + toggle.why.slice(1)}</span>
+          </span>
+        </TooltipContent>
       </Tooltip>
     )
   }
-  const copies = toggle.does === 'copy'
-  const Sign = copies ? Plus : Minus
-  const inWords = wide && copies
+  const adds = toggle.does === 'copy'
+  const Sign = adds ? Plus : Minus
   const more = hint(slot)
   return (
     <Tooltip>
@@ -96,12 +100,8 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
             type="button"
             tabIndex={tabbable ? 0 : -1}
             disabled={busy}
-            aria-label={copies ? `Copy ${item} to ${agent.name}` : `Remove ${item} from ${agent.name}${toggle.does === 'ask' ? '…' : ''}`}
-            className={cn(
-              'group/toggle relative size-6 shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              inWords &&
-                '@[760px]/list:-ml-1 @[760px]/list:flex @[760px]/list:h-8 @[760px]/list:w-auto @[760px]/list:items-center @[760px]/list:gap-2.5 @[760px]/list:rounded-lg @[760px]/list:border @[760px]/list:border-transparent @[760px]/list:pr-2.5 @[760px]/list:pl-0.75 @[760px]/list:font-medium @[760px]/list:group-hover/row:border-input @[760px]/list:group-hover/row:bg-raised @[760px]/list:hover:border-hover-line',
-            )}
+            aria-label={adds ? `Add ${item} to ${agent.name}` : `Remove ${item} from ${agent.name}${toggle.does === 'ask' ? '…' : ''}`}
+            className="group/toggle relative size-6 shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
             onClick={(e) => {
               e.stopPropagation()
               // The second click of a double click would take back what the first one did, or land on another row.
@@ -110,24 +110,25 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
           />
         }
       >
-        <AgentTile slot={slot} className={cn('group-hover/toggle:hidden', inWords && '@[760px]/list:group-hover/row:hidden')} />
-        <span className={cn('hidden size-6 place-items-center rounded-md bg-tile-hover text-foreground group-hover/toggle:grid', inWords && '@[760px]/list:group-hover/row:grid @[760px]/list:group-hover/row:bg-transparent')}>
-          <Sign className={cn('size-3.5', inWords && '@[760px]/list:hidden')} strokeWidth={1.75} aria-hidden />
-          {inWords && <Copy className="hidden size-3.5 @[760px]/list:block" strokeWidth={1.75} aria-hidden />}
-        </span>
-        {inWords && (
-          <span className="hidden whitespace-nowrap @[760px]/list:block" aria-hidden>
-            <span className="font-normal text-muted-foreground group-hover/row:hidden">Missing</span>
-            <span className="hidden group-hover/row:inline">Copy to {agent.name}</span>
+        <AgentTile
+          slot={slot}
+          className={cn('group-hover/toggle:hidden', invites && adds && 'group-hover/row:border-solid group-hover/row:border-hover-line group-hover/row:bg-raised group-hover/row:text-foreground')}
+        />
+        {invites && adds && (
+          <span className="absolute -right-1 -bottom-1 hidden size-3 place-items-center rounded-full bg-foreground text-background group-hover/row:grid group-hover/toggle:hidden" aria-hidden>
+            <Plus className="size-2.5" strokeWidth={2.5} />
           </span>
         )}
+        <span className="hidden size-6 place-items-center rounded-md bg-tile-hover text-foreground group-hover/toggle:grid">
+          <Sign className="size-3.5" strokeWidth={1.75} aria-hidden />
+        </span>
       </TooltipTrigger>
       {/* On one line, so that it stays off the row above. */}
       <TooltipContent className="max-w-xl">
         <span>
           {state && <span className="text-muted-foreground">{state} · </span>}
           <span>
-            {copies ? 'Copy to' : 'Remove from'} {agent.name}
+            {adds ? 'Add to' : 'Remove from'} {agent.name}
             {toggle.does === 'ask' && '…'}
             {more && <span className="text-muted-foreground"> · {more}</span>}
           </span>
