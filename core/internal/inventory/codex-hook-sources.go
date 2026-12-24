@@ -54,7 +54,7 @@ func codexProjectHooks(ctx context.Context, root string, config codexConfig, pro
 			*problems = append(*problems, file+" "+reason+", so its hooks cannot be shown.")
 		}
 		inline, _ := codexInlineHooks(readCodexConfig(dir), &project, problems, otherTypes)
-		out = append(out, ofCodexEvents(inline)...)
+		out = append(out, inline...)
 	}
 	return out, nil
 }
@@ -117,24 +117,29 @@ func under(base, path string) string {
 	return filepath.Join(base, path)
 }
 
-// codexHookFile are the hooks of a hooks.json as Codex loads them from a project or a plugin. Such a file is often written for
-// Claude Code: Codex passes over events it does not have, and refuses the whole file for a key or a type of hook it does not
-// know. A file it refuses gives no hooks and a problem line.
+// codexHookFile are the hooks of a project's or a plugin's hook file as Codex loads them. Such a file is often written for
+// Claude Code: Codex passes over events it does not have, and refuses the whole file for what it cannot place. A file it
+// refuses gives no hooks and a problem line.
 func codexHookFile(found ojson.Value, owner *string, file string, project *string, problems *[]string, otherTypes *int) []Hook {
 	if reason := codexRefuses(found); reason != "" {
 		*problems = append(*problems, file+" is ignored by Codex because "+reason+", so its hooks are not shown.")
 		return nil
 	}
-	return ofCodexEvents(parseHooks(found, Codex, owner, file, project, problems, otherTypes))
+	all, _ := found.Member("hooks")
+	var known []ojson.Member
+	for _, event := range Events()[string(Codex)] {
+		if groups, ok := all.Member(event); ok {
+			known = append(known, ojson.Member{Key: event, Value: groups})
+		}
+	}
+	found = ojson.Object(ojson.Member{Key: "hooks", Value: ojson.Object(known...)})
+	return parseHooks(found, Codex, owner, file, project, problems, otherTypes)
 }
 
-func ofCodexEvents(hooks []Hook) []Hook {
-	events := Events()[string(Codex)]
-	return slices.DeleteFunc(hooks, func(h Hook) bool { return !slices.Contains(events, h.Event) })
-}
-
-// codexRefuses says why Codex refuses a hooks file, "" when nothing here says so (HooksFile and HookHandlerConfig in codex-rs).
+// codexRefuses says why Codex refuses a hooks file, "" when nothing here says so. It checks the fields Winch reads; the whole
+// shape is HooksFile, MatcherGroup and HookHandlerConfig in codex-rs.
 func codexRefuses(found ojson.Value) string {
+	const shape = "one of its hooks is not written the way Codex reads it"
 	members, ok := found.ObjectValue()
 	if !ok {
 		return "it is not an object"
@@ -146,15 +151,43 @@ func codexRefuses(found ojson.Value) string {
 	}
 	hooks, _ := found.Member("hooks")
 	for _, event := range Events()[string(Codex)] {
-		value, _ := hooks.Member(event)
-		groups, _ := value.ArrayValue()
+		value, there := hooks.Member(event)
+		if !there {
+			continue
+		}
+		groups, ok := value.ArrayValue()
+		if !ok {
+			return shape
+		}
 		for _, group := range groups {
-			handlers, _ := group.Member("hooks")
-			list, _ := handlers.ArrayValue()
+			if matcher, there := group.PresentMember("matcher"); there {
+				if _, ok := matcher.StringValue(); !ok {
+					return shape
+				}
+			}
+			handlers, there := group.Member("hooks")
+			list, ok := handlers.ArrayValue()
+			if there && !ok {
+				return shape
+			}
 			for _, handler := range list {
 				kind, _ := handler.Member("type")
-				if text, _ := kind.StringValue(); !slices.Contains([]string{"command", "mcp_tool", "prompt", "agent"}, text) {
+				text, _ := kind.StringValue()
+				if !slices.Contains([]string{"command", "mcp_tool", "prompt", "agent"}, text) {
 					return "it has a hook of a type Codex does not know"
+				}
+				if text != "command" {
+					continue
+				}
+				command, _ := handler.Member("command")
+				if _, ok := command.StringValue(); !ok {
+					return shape
+				}
+				if timeout, there := handler.PresentMember("timeout"); there {
+					number, _ := timeout.NumberText()
+					if _, err := strconv.ParseUint(number, 10, 64); err != nil {
+						return shape
+					}
 				}
 			}
 		}
@@ -344,8 +377,10 @@ func manifestHooks(manifest ojson.Value) (files []string, inline []ojson.Value) 
 	if !isList {
 		list = []ojson.Value{named}
 	}
+	paths := 0
 	for _, value := range list {
 		if path, ok := value.StringValue(); ok {
+			paths++
 			rel, inside := strings.CutPrefix(path, "./")
 			if inside && rel != "" && rel[0] != '/' && !slices.Contains(strings.Split(rel, "/"), "..") && !slices.Contains(files, rel) {
 				files = append(files, rel)
@@ -354,7 +389,7 @@ func manifestHooks(manifest ojson.Value) (files []string, inline []ojson.Value) 
 			inline = append(inline, value)
 		}
 	}
-	if len(inline) > 0 && len(inline) < len(list) {
+	if paths != len(list) && len(inline) != len(list) {
 		return nil, nil // Codex takes a list of one sort only
 	}
 	return files, inline

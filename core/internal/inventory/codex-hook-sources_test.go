@@ -100,9 +100,13 @@ func TestCodexHookFilesWrittenForClaude(t *testing.T) {
 		hooks int
 		why   string
 	}{
-		`{"hooks": {` + good + `, "Notification": [{"hooks": [{"type": "http", "command": "echo b"}]}]}}`: {1, ""},
-		`{"$schema": "x", "hooks": {` + good + `}}`:                                                       {0, "a key other than"},
-		`{"hooks": {` + good + `, "PreToolUse": [{"hooks": [{"type": "http", "url": "u"}]}]}}`:            {0, "a type Codex does not know"},
+		`{"hooks": {` + good + `, "Notification": [{"hooks": [{"type": "http", "command": "echo b"}, {"type": "prompt"}]}]}}`: {1, ""},
+		`{"hooks": {` + good + `, "PreToolUse": [{"hooks": [{"type": "command"}]}]}}`:                                         {0, "not written the way"},
+		`{"hooks": {` + good + `, "PreToolUse": [{"hooks": [{"type": "command", "command": "echo b", "timeout": 1.5}]}]}}`:    {0, "not written the way"},
+		`{"hooks": {` + good + `, "PreToolUse": [{"matcher": 5}]}}`:                                                           {0, "not written the way"},
+		`{"hooks": {` + good + `, "PreToolUse": {"hooks": []}}}`:                                                              {0, "not written the way"},
+		`{"$schema": "x", "hooks": {` + good + `}}`:                                                                           {0, "a key other than"},
+		`{"hooks": {` + good + `, "PreToolUse": [{"hooks": [{"type": "http", "url": "u"}]}]}}`:                                {0, "a type Codex does not know"},
 	} {
 		h := newTempHome(t)
 		h.write(".codex/config.toml", trust(h, "p", "trusted"))
@@ -147,6 +151,9 @@ func TestCodexPluginHooks(t *testing.T) {
 			"1.0.0/.codex-plugin/plugin.json": `{"hooks": "./../x.json"}`, "x.json": echo("x"), "1.0.0/hooks/hooks.json": echo("a"),
 		}, []string{"a"}},
 		{"events without the inner object", map[string]string{"1.0.0/.codex-plugin/plugin.json": echo("a"), "1.0.0/hooks/hooks.json": echo("b")}, []string{"b"}},
+		{"a list of two sorts", map[string]string{
+			"1.0.0/.codex-plugin/plugin.json": `{"hooks": ["./x.json", {"Stop": []}]}`, "1.0.0/x.json": echo("x"), "1.0.0/hooks/hooks.json": echo("a"),
+		}, []string{"a"}},
 		{"an unknown Agent Plugins version", map[string]string{
 			"1.0.0/plugin.json": `{"$schema": "https://agent-plugins.org/schemas/2.0.0/plugin.schema.json", "extensions": {"com.openai": {"hooks": "./h.json"}}}`, "1.0.0/h.json": echo("a"),
 		}, nil},

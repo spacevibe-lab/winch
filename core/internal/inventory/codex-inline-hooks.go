@@ -52,7 +52,10 @@ func codexInlineHooks(c codexConfig, project *string, problems *[]string, otherT
 	if !complete {
 		*problems = append(*problems, c.file+" could not be understood completely, so some hooks in it may not be shown.")
 	}
-	return readOnlyHooks(parseHooks(config, Codex, nil, c.file, project, problems, otherTypes)), complete
+	if project != nil {
+		return readOnlyHooks(codexHookFile(config, nil, c.file, project, problems, otherTypes)), complete
+	}
+	return readOnlyHooks(parseHooks(config, Codex, nil, c.file, nil, problems, otherTypes)), complete
 }
 
 // readOnlyHooks are hooks of a file Winch never writes. The same hook can stand in another file too, and an id names one of
