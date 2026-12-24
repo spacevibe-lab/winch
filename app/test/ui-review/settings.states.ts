@@ -41,7 +41,6 @@ export const settingsStates: PageStates = {
     }, go: async (page) => {
       await page.getByRole('listitem').first().hover()
       await page.getByRole('button', { name: /^Undo/ }).first().click()
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Undo', exact: true }).click()
       await expect(page.locator('[data-sonner-toast]')).toBeVisible()
     } },
     { name: 'empty', about: 'nothing changed yet and no reading' },

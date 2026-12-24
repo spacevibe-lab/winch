@@ -17,6 +17,7 @@ describe('changeRows', () => {
       ],
       now,
     )
+    expect(rows.filter((r) => r.asks).map((r) => r.text)).toEqual(['Added skill explain to Codex'])
     expect(rows.map((r) => [r.kind, r.text, r.age, r.undone])).toEqual([
       ['added', 'Added skill explain to Codex', '4m', false],
       ['changed', 'Changed Bash(node:*) from Allow to Ask (Global)', '2d', false],

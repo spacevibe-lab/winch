@@ -2,7 +2,7 @@
 // and the two texts it copies.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
@@ -46,12 +46,6 @@ test('undoes a change from the list, by pointer and by keyboard', async () => {
   await page.keyboard.press('Tab')
   await expect(undo).toHaveCSS('opacity', '1')
   await page.keyboard.press('Enter')
-  // What was added can be old and edited since, so its Undo asks.
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
-  expect(settingsFile()).not.toBe(before)
-  await undo.focus()
-  await page.keyboard.press('Enter')
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(toast(/^Undone: Enabled Claude limit capture/)).toBeVisible()
   await expect(row).toContainText('Undone')
   await expect(row.getByRole('button', { name: /^Undo/ })).toHaveCount(0)
@@ -67,7 +61,6 @@ test('says why a change cannot be undone, and keeps the offer', async () => {
   const row = change('Enabled Claude limit capture')
   await row.hover()
   await row.getByRole('button', { name: /^Undo/ }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Undo', exact: true }).click()
   await expect(toast(/^Not undone: Enabled Claude limit capture/)).toBeVisible()
   await expect(row.getByRole('button', { name: /^Undo/ })).toBeEnabled()
   expect(readFileSync(file, 'utf8')).toBe(edited)
@@ -126,4 +119,24 @@ test('undoes from the list what a toast still offers, and closes that toast', as
   await row.getByRole('button', { name: /^Undo/ }).click()
   await expect(toast(/^Undone: Removed/)).toBeVisible()
   await expect(offer.filter({ hasNotText: 'Undone' })).toHaveCount(0)
+})
+
+test('asks before it takes away a skill that was added', async () => {
+  const added = join(home.dir, '.codex', 'skills', 'tdd')
+  await open()
+  await goTo('Skills')
+  await page.getByRole('option').filter({ hasText: 'tdd' }).first().getByRole('button', { name: /to Codex$/ }).click()
+  await expect(toast(/^Added skill/)).toBeVisible()
+  expect(existsSync(added)).toBe(true)
+  await goTo('Settings')
+  const undo = change('Added skill').first().getByRole('button', { name: /^Undo/ })
+  await undo.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  expect(existsSync(added)).toBe(true)
+  await undo.focus()
+  await page.keyboard.press('Enter')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect(toast(/^Undone: Added skill/)).toBeVisible()
+  expect(existsSync(added)).toBe(false)
 })
