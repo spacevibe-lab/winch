@@ -358,18 +358,12 @@ export function groupRows(rows: ItemRow[]): Group[] {
 
 // The groups as they stand on the page while the pointer is on them: every row keeps its place, whatever a scan or a write
 // changed, because a click would land on another row than the one aimed at. `all` has the rows as they are now; one that is
-// gone leaves, and a new one joins the end of its group.
+// gone leaves, and a new one waits until the pointer does, because it would push down the rows after it.
 export function holdGroups(shown: Group[], now: Group[], all: ItemRow[]): Group[] {
   const byKey = new Map(all.map((r) => [r.key, r]))
-  const placed = new Set(shown.flatMap((g) => g.rows.map((r) => r.key)))
-  const groups = shown.map((g) => ({ id: g.id, title: now.find((n) => n.id === g.id)?.title ?? g.title, rows: g.rows.flatMap((r) => byKey.get(r.key) ?? []) }))
-  for (const { id, title, rows } of now) {
-    const fresh = rows.filter((r) => !placed.has(r.key))
-    const at = groups.find((g) => g.id === id)
-    if (at) at.rows.push(...fresh)
-    else if (fresh.length > 0) groups.push({ id, title, rows: fresh })
-  }
-  return groups.filter((g) => g.rows.length > 0)
+  return shown
+    .map((g) => ({ id: g.id, title: now.find((n) => n.id === g.id)?.title ?? g.title, rows: g.rows.flatMap((r) => byKey.get(r.key) ?? []) }))
+    .filter((g) => g.rows.length > 0)
 }
 
 // A figure of the logs. Null, not 0, when nothing behind it was measured: the scan is running or failed, or an agent's

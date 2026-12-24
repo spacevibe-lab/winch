@@ -41,38 +41,46 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
   const newOrder = useMemo((): Sort => sort ?? (byUse ? { by: 'sessions', agent: first, dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, first, byUse])
   const newGroups = useMemo(() => groupRows(sortRows(filterRows(all, filter, query, now), newOrder, now)), [all, filter, query, newOrder, now])
   // While the pointer is on the list, only what the person picks (a filter, a word, an order) may move its rows.
-  const [pointed, setPointed] = useState(false)
-  // The browser's own events: React's leave needs a `pointerout`, which never comes when the icon under the pointer was
-  // replaced by the click.
-  const trackPointer = useCallback((list: HTMLDivElement) => {
-    const over = () => setPointed(true)
-    const out = () => setPointed(false)
-    list.addEventListener('pointermove', over)
-    list.addEventListener('pointerleave', out)
+  // `:hover` also knows a list that opened or scrolled under a pointer that did not move. When the pointer leaves, the
+  // browser's own event draws the list anew: React's needs a `pointerout`, which never comes when the click replaced the
+  // icon under the pointer.
+  const list = useRef<HTMLDivElement>(null)
+  const [left, setLeft] = useState(0)
+  const trackPointer = useCallback((el: HTMLDivElement) => {
+    const onLeave = () => setLeft((n) => n + 1)
+    list.current = el
+    el.addEventListener('pointerleave', onLeave)
     return () => {
-      list.removeEventListener('pointermove', over)
-      list.removeEventListener('pointerleave', out)
-      out()
+      list.current = null
+      el.removeEventListener('pointerleave', onLeave)
     }
   }, [])
   const view = JSON.stringify([filter, query, sort])
   const shown = useRef<{ view: string; order: Sort; groups: Group[] } | null>(null)
   const { order, groups } = useMemo(() => {
     const last = shown.current
-    if (!pointed || last?.view !== view) return { order: newOrder, groups: newGroups }
-    return { order: last.order, groups: holdGroups(last.groups, newGroups, all) }
-  }, [pointed, view, newOrder, newGroups, all])
+    const held = last?.view === view && list.current?.matches(':hover') ? holdGroups(last.groups, newGroups, all) : []
+    return last && held.length > 0 ? { order: last.order, groups: held } : { order: newOrder, groups: newGroups }
+    // `left` stands for the `:hover` read above
+  }, [left, view, newOrder, newGroups, all])
   useEffect(() => {
     shown.current = { view, order, groups }
   }, [view, order, groups])
   const sizes = useMemo(() => new Map(newGroups.map((g) => [g.id, g.rows.length])), [newGroups])
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups])
   const copies = useMemo(() => (loadout.rows ? allCopies(loadout.rows) : NO_COPIES), [loadout.rows])
-  const row = rows.find((r) => r.key === selected) ?? null
+  // The panel stays on a row that a write took out of the filter; a filter picked later that hides the row closes it.
+  const seenIn = useRef<string | null>(null)
+  const listed = rows.some((r) => r.key === selected)
+  useEffect(() => {
+    if (listed) seenIn.current = view
+  }, [listed, view])
+  const row = (listed || seenIn.current === view ? all.find((r) => r.key === selected) : null) ?? null
   const removals = row?.slots.filter(holds).map((s) => planRemoval(row, copies, [s.agent.id]).blocked) ?? []
   const removeBlocked = removals.includes(null) ? null : (removals[0] ?? 'no agent has it')
-  // The row can leave the list under an open dialog; the dialog must not come back later, or for another item.
-  const dialogRow = rows.find((r) => r.key === removing?.key) ?? null
+  // The item can go away under an open dialog; the dialog must not come back later, or for another item. A row that only
+  // left the filter keeps its dialog.
+  const dialogRow = all.find((r) => r.key === removing?.key) ?? null
   useEffect(() => {
     if (removing && !dialogRow) setRemoving(null)
   }, [removing, dialogRow])

@@ -255,19 +255,52 @@ test('does not move the rows under the pointer when the person adds a skill', as
   await expect.poll(names).not.toEqual(before)
 })
 
-test('does not move the rows under the pointer when a later scan ends', async () => {
+// A skill made outside Winch, which reads the folders again when its window comes to the front.
+async function addOutside(name: string) {
+  const dir = join(home.dir, '.claude', 'skills', name)
+  mkdirSync(dir)
+  writeFileSync(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: New.\n---\n`)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(metric('All skills: 12')).toBeVisible()
+}
+
+test('a new skill waits for the pointer to leave, so no row moves under it', async () => {
   await open()
   await expect(page.getByText('Logs scanned just now')).toBeVisible()
-  const names = () => page.getByRole('option').evaluateAll((all) => all.map((o) => o.getAttribute('data-name')))
-  await row('tdd').hover(NAME)
-  const before = await names()
-  const added = join(home.dir, '.claude', 'skills', 'aaa-new')
-  mkdirSync(added)
-  writeFileSync(join(added, 'SKILL.md'), '---\nname: aaa-new\ndescription: New.\n---\n')
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await row('explain').hover(NAME)
+  const before = await row('explain').boundingBox()
+  await addOutside('aaa-new')
+  await expect(row('aaa-new')).toHaveCount(0)
+  expect(await row('explain').boundingBox()).toEqual(before)
+  await page.mouse.move(5, 5)
   await expect(row('aaa-new')).toBeVisible()
-  expect((await names()).filter((n) => n !== 'aaa-new')).toEqual(before)
-  await expect(page.getByRole('group', { name: 'Missing in Codex' }).getByRole('option').last()).toHaveAttribute('data-name', 'aaa-new')
+})
+
+test('holds the rows that a scroll or a closed dialog brought under a still pointer', async () => {
+  await open()
+  await page.setViewportSize({ width: 1280, height: 700 })
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  await page.locator('main h1').hover()
+  await page.mouse.wheel(0, 400)
+  await expect.poll(() => page.locator('main :hover[role="option"]').count()).toBe(1)
+  await addOutside('aaa-new')
+  await expect(row('aaa-new')).toHaveCount(0)
+})
+
+test('keeps the dialog and the panel of a row that left the filter', async () => {
+  await open()
+  await metric('Missing in Codex').click()
+  await row('ponytail').click(NAME)
+  await row('ponytail').getByRole('button', { name: 'Add ponytail to Codex' }).click()
+  await expect(row('ponytail').getByRole('button', { name: 'Remove ponytail from Codex' })).toBeVisible()
+  await page.mouse.move(5, 5)
+  await expect(row('ponytail')).toHaveCount(0)
+  await panel('ponytail').getByRole('button', { name: 'Remove…', exact: true }).click()
+  await expect(page.getByRole('alertdialog')).toBeVisible()
+  await page.mouse.move(8, 8)
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  await metric('Never ran').click()
+  await expect(panel('ponytail')).toHaveCount(0)
 })
 
 test('a double click on a logo acts once', async () => {

@@ -212,7 +212,7 @@ describe('filters', () => {
     const later = rows.filter((r) => r.name !== 'alone').map((r) => ({ ...r, slots: rows.find((x) => x.name === 'both')!.slots }))
     const added = { ...rows.find((r) => r.name === 'alone')!, key: 'new', name: 'new' }
     const held = holdGroups(shown, groupRows([...later, added]), [...later, added])
-    expect(held.map((g) => [g.id, g.title, g.rows.map((r) => r.name)])).toEqual([['missing', 'Missing in Codex', ['fresh', 'new']], ['every', 'In every agent', ['both']]])
+    expect(held.map((g) => [g.id, g.title, g.rows.map((r) => r.name)])).toEqual([['missing', 'Missing in Codex', ['fresh']], ['every', 'In every agent', ['both']]])
     expect(held[0].rows[0].slots.every(holds)).toBe(true) // the row itself is the new one
   })
   it('does not know a figure nothing was measured for', () => {
