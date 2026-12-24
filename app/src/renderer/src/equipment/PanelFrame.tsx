@@ -10,10 +10,10 @@ export const readOnlyText = (readOnly: 'plugin' | 'project' | null, why: string)
 export function PanelFrame({ name, mono = false, removeBlocked, busy, onClose, onRemove, children }: {
   name: string
   mono?: boolean // the name is a file or a command
-  removeBlocked: string | null // the sentence that says why Remove is not offered; null when it is
+  removeBlocked?: string | null // the sentence that says why Remove is not offered; null when it is
   busy: boolean
   onClose: () => void
-  onRemove: () => void
+  onRemove?: () => void // nothing here can be removed without it, so there is no footer
   children: ReactNode
 }) {
   const panel = useRef<HTMLElement>(null)
@@ -42,14 +42,16 @@ export function PanelFrame({ name, mono = false, removeBlocked, busy, onClose, o
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">{children}</div>
-      <div className="flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
-        <span className="text-xs text-muted-foreground">{removeBlocked ?? 'You can undo this.'}</span>
-        {!removeBlocked && (
-          <Button variant="outline" disabled={busy} onClick={onRemove}>
-            Remove…
-          </Button>
-        )}
-      </div>
+      {onRemove && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
+          <span className="text-xs text-muted-foreground">{removeBlocked ?? 'You can undo this.'}</span>
+          {!removeBlocked && (
+            <Button variant="outline" disabled={busy} onClick={onRemove}>
+              Remove…
+            </Button>
+          )}
+        </div>
+      )}
     </aside>
   )
 }

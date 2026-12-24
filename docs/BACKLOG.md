@@ -197,8 +197,8 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - The old list hid the grid when a writable project scope had 0 rules. → `RulesPanel.swift` shows "What this file permits" for every readable file.
 - [ ] **BL-RULES-3** A capability row filters the rules behind it · `P2` `M` `feature` · from BL10
   - A `Mixed` cell explains the conflict as "any: / scoped: / own:" and cannot show the rules that cause it. → Clicking a capability row filters or highlights its rules, with the conflict in plain English.
-- [ ] **BL-RULES-4** Add sheet warns before a whole-tool `Allow` · `P2` `ui` · from BL10
-  - `RulesAddSheet.swift` does not warn before the write. → Show the `Whole tool` warning live, with clickable pattern examples.
+- [x] **BL-RULES-4** Add sheet warns before a whole-tool `Allow` · `P2` `ui` · from BL10
+  - The add sheet did not warn before the write. → [RuleDialogs.tsx](../app/src/renderer/src/rules/RuleDialogs.tsx) shows "Whole tool, no prompt." while the rule is typed, with examples to click.
 - [x] **BL-RULES-5** Header CLI summary lines are links · `P2` `ui` · from BL10
   - The `Codex` summary in the header could not be clicked. → Codex is a row of the file list that opens its read-only summary.
 - [x] **BL-RULES-6** Project menu flags a project with a wide allow · `P2` `ui` · from BL10

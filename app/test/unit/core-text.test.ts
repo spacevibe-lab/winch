@@ -21,4 +21,10 @@ describe('coreText', () => {
     'leaves an item named agent alone: %s',
     (text) => expect(coreText(text)).toBe(text),
   )
+
+  it('ends a rule label with the file name the Rules page uses, not a whole path', () => {
+    expect(coreText('Added ask rule Bash(x) (project /h/my work/api)')).toBe('Added ask rule Bash(x) (api · shared)')
+    expect(coreText('Changed Read(/a/b) from allow to ask (local /h/api)')).toBe('Changed Read(/a/b) from allow to ask (api · local)')
+    expect(coreText('Removed deny rule Edit(/project/x) (global)')).toBe('Removed deny rule Edit(/project/x) (global)')
+  })
 })

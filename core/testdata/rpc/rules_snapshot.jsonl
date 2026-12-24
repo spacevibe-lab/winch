@@ -21,6 +21,6 @@
 {"dir":"send","json":{"id":7,"jsonrpc":"2.0","method":"rules.snapshot","params":{"dir":null,"scope":"global","verdict":"allow"}}}
 {"dir":"recv","json":{"error":{"code":-32602,"message":"Invalid params: \"verdict\" is not a known member."},"id":7,"jsonrpc":"2.0"}}
 {"dir":"send","json":{"id":8,"jsonrpc":"2.0","method":"rules.check","params":{"rule":"Bash(git status)"}}}
-{"dir":"recv","json":{"id":8,"jsonrpc":"2.0","result":{"message":null,"valid":true}}}
+{"dir":"recv","json":{"id":8,"jsonrpc":"2.0","result":{"message":null,"valid":true,"wide":false}}}
 {"dir":"send","json":{"id":9,"jsonrpc":"2.0","method":"rules.check","params":{"rule":"not a rule"}}}
-{"dir":"recv","json":{"id":9,"jsonrpc":"2.0","result":{"message":"That is not a valid rule. Use Tool or Tool(pattern) on one line.","valid":false}}}
+{"dir":"recv","json":{"id":9,"jsonrpc":"2.0","result":{"message":"That is not a valid rule. Use Tool or Tool(pattern) on one line.","valid":false,"wide":false}}}

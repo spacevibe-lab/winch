@@ -223,7 +223,7 @@ func TestServiceWritesAndCheck(t *testing.T) {
 	}
 	ok, _ := json.Marshal(must(s.Check(ctx, CheckParams{Rule: "Read"})))
 	bad, _ := json.Marshal(must(s.Check(ctx, CheckParams{Rule: ""})))
-	if string(ok) != `{"valid":true,"message":null}` || string(bad) != `{"valid":false,"message":"Enter a rule such as Bash(npm test *)."}` {
+	if string(ok) != `{"valid":true,"message":null,"wide":true}` || string(bad) != `{"valid":false,"message":"Enter a rule such as Bash(npm test *).","wide":false}` {
 		t.Errorf("wire %s %s", ok, bad)
 	}
 }
