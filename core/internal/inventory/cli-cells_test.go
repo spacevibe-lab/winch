@@ -194,7 +194,7 @@ func TestCLICellsWhileScanning(t *testing.T) {
 func TestCLICellsUnknownWhenAFileCannotBeUsed(t *testing.T) {
 	h := newTempHome(t)
 	h.write(".claude/settings.json", hookConfig("Stop", "echo claude"))
-	h.write(".claude/agents/reviewer.md", "---\nname: reviewer\n---\n")
+	h.write(".claude/agents/reviewer.md", "---\nname: reviewer\ndescription: d\n---\n")
 	h.write(".codex/skills/codex-only/SKILL.md", skillFile("codex-only"))
 	h.write(".codex/hooks.json", "{ not json")
 	h.write(".claude/plugins/installed_plugins.json", "[")
@@ -262,7 +262,7 @@ func TestCLICellsPluginSetDependsOnSettings(t *testing.T) {
 // The registry decides Not supported and the no-log case; a registry CLI the engine has no reader for is unknown.
 func TestCLICellsFollowTheRegistry(t *testing.T) {
 	h := rowsHome(t)
-	h.write(".codex/agents/helper.toml", "name = \"helper\"\n")
+	h.write(".codex/agents/helper.toml", "name = \"helper\"\ndescription = \"d\"\ndeveloper_instructions = \"x\"\n")
 	r := h.roots()
 	raw := Read(r)
 	input := usage.Ready(scanOf(t, r))

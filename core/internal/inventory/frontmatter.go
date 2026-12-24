@@ -106,19 +106,15 @@ func dropEnds(s string) string {
 	return s[:len(s)-last]
 }
 
-// headerLines are the lines between the opening "---" and the first line that starts with "---", or false
+// headerLines are the lines between the opening "---", which may have spaces after it as Claude Code takes them, and the first line that starts with "---", or false
 // without a header. Works on bytes, as the Swift port does.
 func headerLines(text string) ([]string, bool) {
-	b := []byte(text)
-	var start int
-	switch {
-	case bytes.HasPrefix(b, []byte("---\n")):
-		start = 4
-	case bytes.HasPrefix(b, []byte("---\r\n")):
-		start = 5
-	default:
+	b := []byte(strings.TrimPrefix(text, "\ufeff"))
+	first, _, found := bytes.Cut(b, []byte{'\n'})
+	if !found || !bytes.HasPrefix(first, []byte("---")) || len(bytes.Trim(first[3:], " \t\r")) > 0 {
 		return nil, false
 	}
+	start := len(first) + 1
 	fence := []byte("\n---")
 	end, found := start, false
 	for end+len(fence) <= len(b) {
@@ -145,8 +141,13 @@ func headerLines(text string) ([]string, bool) {
 	return lines, true
 }
 
-// keyValue is ^([A-Za-z][\w-]*):\s*(.*)$ with an ASCII \w and a Unicode \s.
+// keyValue is ^([A-Za-z][\w-]*)[ \t]*:\s*(.*)$ with an ASCII \w and a Unicode \s. The key may stand in quotes, as in YAML.
 func keyValue(line string) (key, value string, ok bool) {
+	if line != "" && isQuote(line[0]) {
+		if end := strings.IndexByte(line[1:], line[0]); end > 0 {
+			line = line[1:1+end] + line[end+2:]
+		}
+	}
 	if line == "" || !isASCIILetter(line[0]) {
 		return "", "", false
 	}
@@ -154,10 +155,11 @@ func keyValue(line string) (key, value string, ok bool) {
 	for end < len(line) && isKeyByte(line[end]) {
 		end++
 	}
-	if end >= len(line) || line[end] != ':' {
+	rest := strings.TrimLeft(line[end:], " \t")
+	if !strings.HasPrefix(rest, ":") {
 		return "", "", false
 	}
-	return line[:end], strings.TrimLeftFunc(line[end+1:], unicode.IsSpace), true
+	return line[:end], strings.TrimLeftFunc(rest[1:], unicode.IsSpace), true
 }
 
 func isASCIILetter(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }

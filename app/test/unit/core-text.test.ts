@@ -10,6 +10,7 @@ describe('coreText', () => {
     ['Codex already has an agent named rev.', 'Codex already has a subagent named rev.'],
     ['/h/.codex/agents cannot be read, so its agents cannot be shown.', '/h/.codex/agents cannot be read, so its subagents cannot be shown.'],
     ['/h/.claude/agents/x.md cannot be read, so this agent is not shown.', '/h/.claude/agents/x.md cannot be read, so this subagent is not shown.'],
+    ['/h/.claude/agents/x.md is ignored by Claude Code because it has no description, so this agent is not shown.', '/h/.claude/agents/x.md is ignored by Claude Code because it has no description, so this subagent is not shown.'],
     ['/h/.codex cannot be read, so its skills, agents and hooks cannot be shown.', '/h/.codex cannot be read, so its skills, subagents and hooks cannot be shown.'],
     ['/h/p.json is not valid JSON, so plugin skills, agents and hooks are not shown.', '/h/p.json is not valid JSON, so plugin skills, subagents and hooks are not shown.'],
     ['/h/p.json is too large to read, so plugin skills, agents and hooks are not shown.', '/h/p.json is too large to read, so plugin skills, subagents and hooks are not shown.'],

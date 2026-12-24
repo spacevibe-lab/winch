@@ -244,6 +244,7 @@ type Folder = {                                   // a skills or agents folder, 
   readBy: string[],                               // registry ids, registry order, never empty
   ownedBy: string,                                // the CLI whose folder it is; reading only others' folders = "via" (RD31)
   copyTarget: boolean                             // loadout.copyToOther and loadout.copyTo write into ownedBy here; false for ~/.agents/skills, plugin and project folders
+  ignored?: string[]                              // files of a CLI's own agents folder that it does not load: no items, but a copy cannot take their place; absent when none
 }
 // rowFlags[key].one = (only.claude + only.codex > 0) of filterCounts over that row's members; neverRan and dead are counts > 0.
 ```
