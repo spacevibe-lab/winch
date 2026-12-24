@@ -57,15 +57,18 @@ async function scan(): Promise<TokensScanResult> {
 export interface Usage {
   result: TokensQueryResult | null
   error: string | null
-  reload(): Promise<void>
+  reload(): void
 }
 
-// `today` and `scans` are not sent: a new day or a finished scan asks again.
+// `today` and `scans` are not sent: a new day or a finished scan asks again. `reload` asks for the period that is chosen
+// when it runs, also from a handler of an earlier render.
 export function useUsage(days: number, today: string, scans: number): Usage {
   const [result, setResult] = useState<TokensQueryResult | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [asked, setAsked] = useState(0)
+  const reload = useCallback(() => setAsked((n) => n + 1), [])
   const latest = useRef(0)
-  const reload = useCallback(async () => {
+  const ask = useCallback(async () => {
     const turn = ++latest.current
     try {
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -78,8 +81,8 @@ export function useUsage(days: number, today: string, scans: number): Usage {
     }
   }, [days])
   useEffect(() => {
-    void reload()
+    void ask()
     return () => void latest.current++
-  }, [reload, today, scans])
+  }, [ask, today, scans, asked])
   return { result, error, reload }
 }

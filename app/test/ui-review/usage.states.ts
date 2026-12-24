@@ -5,7 +5,7 @@ import type { PageStates } from './states'
 
 export const usageStates: PageStates = {
   label: 'Usage',
-  ready: (page) => expect(page.locator('main h1')).toHaveText('Usage'),
+  ready: (page) => expect(page.locator('main h1')).toHaveText(/^(Usage|No usage yet)$/),
   moving: (page) => [page.locator('main')],
   states: [
     { name: 'list', about: 'thirty days of two agents, by project, with one model that has no price', home: writeTypicalUsage },

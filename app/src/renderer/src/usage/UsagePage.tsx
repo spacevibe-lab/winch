@@ -43,7 +43,7 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
     () => (row: UsageRow) => {
       if (group === 'days') return { name: dayName(row.key) }
       if (group === 'models') return { name: row.key, about: row.usd === null ? 'No known price' : undefined }
-      return { name: nameOf(row), about: row.path ? shortPath(row.path, home) : row.name === null ? 'Its log names no folder' : undefined }
+      return { name: nameOf(row), about: row.path ? shortPath(row.path, home) : row.name === null ? 'Its log names no folder' : 'Folder not known' }
     },
     [group, home],
   )
@@ -53,7 +53,7 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
 
   const tryAgain = async () => {
     await scan.run()
-    await usage.reload()
+    usage.reload()
   }
   const error = usage.error ?? scan.error
   if (!result || result.scannedAt === null) {
@@ -79,6 +79,28 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
     result.undatedTokens > 0 && `${amount(result.undatedTokens)} tokens are left out, because their records name no time.`,
   ].filter((n) => n !== false)
 
+  const about = notes.length > 0 && (
+    <ul aria-label="About these figures" className="flex flex-col gap-1 px-3 text-xs text-muted-foreground">
+      {notes.map((n) => (
+        <li key={n}>{n}</li>
+      ))}
+    </ul>
+  )
+
+  // Nothing is known of any day, so there is no figure to show, not even a zero.
+  if (result.since === null) {
+    return (
+      <Frame>
+        {error ? (
+          <Note title="Usage could not be read" text={error} action={{ label: 'Try Again', run: () => void tryAgain() }} />
+        ) : (
+          <Note title="No usage yet" text="Winch found no session logs with token counts. Use an agent, and its cost and tokens appear here." />
+        )}
+        {about}
+      </Frame>
+    )
+  }
+
   return (
     <Frame>
       <div className="flex flex-col gap-5">
@@ -101,7 +123,7 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
         )}
         <div className="overflow-hidden rounded-xl border bg-card [&_[aria-label=Summary]]:rounded-none [&_[aria-label=Summary]]:border-0 [&_[aria-label=Summary]]:border-b">
           <MetricTabs metrics={metrics} selected={measure} onSelect={(key) => setMeasure(key as Measure)} />
-          <UsageChart days={result.days} measure={measure} label={metrics.find((m) => m.key === measure)!.label} agents={agents} />
+          <UsageChart days={result.days} since={result.since} measure={measure} label={metrics.find((m) => m.key === measure)!.label} agents={agents} />
         </div>
         <div className="flex items-center gap-2">
           <InputGroup size="lg" className="w-auto min-w-0 flex-1">
@@ -128,13 +150,7 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
         ) : (
           <UsageList group={group} rows={shown} agents={agents} now={now} write={write} />
         )}
-        {notes.length > 0 && (
-          <ul aria-label="About these figures" className="flex flex-col gap-1 px-3 text-xs text-muted-foreground">
-            {notes.map((n) => (
-              <li key={n}>{n}</li>
-            ))}
-          </ul>
-        )}
+        {about}
       </div>
     </Frame>
   )

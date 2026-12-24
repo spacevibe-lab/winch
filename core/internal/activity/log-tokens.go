@@ -24,7 +24,7 @@ type ModelTokens struct {
 // cannot be read to the end; the error is only the context's. The log text never leaves this function (S-R3).
 func LogTokens(ctx context.Context, path string, cli CLI) (tokens []ModelTokens, ok bool, err error) {
 	st := newLogState(cli)
-	if _, ok, err := foldWhole(ctx, st, path); !ok {
+	if ok, err := foldWhole(ctx, st, path); !ok {
 		return nil, false, err
 	}
 	for _, m := range st.metrics.Entries() {
@@ -39,21 +39,19 @@ type LogUse struct {
 	CWD string
 	// Worktree is the original folder Claude Code records for a session in a worktree, or "".
 	Worktree string
-	// Bytes is the size of the log's text, the same for a plain log and its compressed twin.
-	Bytes int64
 }
 
 // EachUsage is LogTokens with the times: it calls each for every addition to a model's tokens, in log order, with the
-// time of its record in ms, 0 when it has none. The additions of a model sum to what LogTokens returns for it.
-func EachUsage(ctx context.Context, path string, cli CLI, each func(model string, at float64, added pricing.Usage)) (use LogUse, ok bool, err error) {
+// id of the reply ("" when the log gives none, as in Codex) and the time of its record in ms, 0 when it has none. The additions of a model sum to what LogTokens returns for it.
+func EachUsage(ctx context.Context, path string, cli CLI, each func(model, id string, at float64, added pricing.Usage)) (use LogUse, ok bool, err error) {
 	st := newLogState(cli)
 	st.onUsage = each
-	bytes, ok, err := foldWhole(ctx, st, path)
-	return LogUse{CWD: st.cwd, Worktree: st.worktreeOriginal, Bytes: bytes}, ok, err
+	ok, err = foldWhole(ctx, st, path)
+	return LogUse{CWD: st.cwd, Worktree: st.worktreeOriginal}, ok, err
 }
 
 // foldWhole folds a log from its first line to its last.
-func foldWhole(ctx context.Context, st *logState, path string) (bytes int64, ok bool, err error) {
+func foldWhole(ctx context.Context, st *logState, path string) (ok bool, err error) {
 	lines := 0
 	_, readErr := logs.ForEachLine(path, tokenLineCap, func(line []byte) error {
 		if lines++; lines%tokenCancelLines == 0 {
@@ -61,16 +59,15 @@ func foldWhole(ctx context.Context, st *logState, path string) (bytes int64, ok 
 				return err
 			}
 		}
-		bytes += int64(len(line)) + 1
 		fold(st, line)
 		return nil
 	})
 	if readErr != nil {
-		return 0, false, ctx.Err()
+		return false, ctx.Err()
 	}
 	// The whole log has been read, so lines a fork's copy still holds are the log's own (logs.CodexForkCopy.Flush).
 	if st.cli == CLICodex {
 		codexReleaseHeld(st, 0, true)
 	}
-	return bytes, true, nil
+	return true, nil
 }

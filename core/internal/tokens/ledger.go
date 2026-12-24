@@ -6,6 +6,7 @@
 package tokens
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -32,19 +33,22 @@ const (
 	FoldVersion = 1
 	// maxLedgerBytes bounds the read of the ledger; a larger file is refused like a corrupt one.
 	maxLedgerBytes = 512 << 20
-	// quarterMs is the length of a bucket. Every time zone in use is a whole number of quarters from UTC, so a bucket
-	// never spans two local days, whatever zone the reader is in later.
-	quarterMs = 15 * 60 * 1000
+	// maxCount bounds one token count, far above any real one, so that no sum leaves what JSON can hold.
+	maxCount = 1e12
+	// maxTime is the end of the year 9999 in ms, the last day that is written with four digits.
+	maxTime = 253402300799999
 )
 
 // LedgerUnreadableMessage is the answer to a scan or a query that meets a ledger it cannot read. It never quotes it.
 const LedgerUnreadableMessage = "The token history (token-ledger.json) cannot be read, so nothing was changed. Fix or move the file, then try again."
 
-// bucket is one model's tokens in one quarter of an hour. Quarter counts from 1970; 0 holds the records with no time.
-type bucket struct {
-	Quarter int64
-	Model   string
-	Usage   pricing.Usage
+// use is one reply of a model, or for Codex what one count added. At is in ms, 0 when its record names no time. ID is a
+// hash: a reply that stands in two logs has the same one in both.
+type use struct {
+	ID    uint64
+	At    float64
+	Model string
+	Usage pricing.Usage
 }
 
 // project is what the working directory of a log belongs to.
@@ -63,14 +67,15 @@ type entry struct {
 	Project *project  `json:"project,omitempty"`
 	// Stamp names the files that were read, with their size and mtime: unchanged means nothing to read.
 	Stamp string `json:"stamp"`
-	// Bytes is the length of the log's text, to tell a log that grew from one that was cut.
-	Bytes int64 `json:"bytes"`
-	// Last is the time of the last use in ms.
-	Last float64 `json:"last"`
 	// Models are the models Rows refer to by index.
 	Models []string `json:"models"`
-	// Rows are the buckets: quarter, model index, input, output, cache write, long cache write, cache read.
+	// Rows are the uses: time, model index, input, output, cache write, long cache write, cache read.
 	Rows [][7]float64 `json:"rows"`
+	// IDs holds the hash of each row, eight bytes each (base64 in the file).
+	IDs []byte `json:"ids"`
+
+	// hinted: the log itself names the folder its worktree came from.
+	hinted bool
 }
 
 type ledgerFile struct {
@@ -108,10 +113,8 @@ func loadLedger(dataDir string) (doc ledgerFile, found bool, err error) {
 		return ledgerFile{}, false, errLedgerUnreadable()
 	}
 	for _, e := range doc.Logs {
-		for _, row := range e.Rows {
-			if model := int(row[1]); model < 0 || model >= len(e.Models) {
-				return ledgerFile{}, false, errLedgerUnreadable()
-			}
+		if !e.valid() {
+			return ledgerFile{}, false, errLedgerUnreadable()
 		}
 	}
 	return doc, true, nil
@@ -131,71 +134,96 @@ func writeLedger(dataDir string, doc ledgerFile) error {
 	return fsx.AtomicWrite(ledgerPath(dataDir), data, 0o600, fsx.AtomicWriteOptions{})
 }
 
-func (e entry) buckets() []bucket {
-	out := make([]bucket, len(e.Rows))
+func (e entry) valid() bool {
+	if (e.CLI != usage.Claude && e.CLI != usage.Codex) || len(e.IDs) != 8*len(e.Rows) {
+		return false
+	}
+	for _, row := range e.Rows {
+		if row[0] < 0 || row[0] > maxTime || row[1] < 0 || row[1] >= float64(len(e.Models)) || row[1] != math.Trunc(row[1]) {
+			return false
+		}
+		for _, n := range row[2:] {
+			if n < 0 || n > maxCount {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (e entry) uses() []use {
+	out := make([]use, len(e.Rows))
 	for i, r := range e.Rows {
-		out[i] = bucket{Quarter: int64(r[0]), Model: e.Models[int(r[1])],
+		out[i] = use{ID: binary.BigEndian.Uint64(e.IDs[8*i:]), At: r[0], Model: e.Models[int(r[1])],
 			Usage: pricing.Usage{Input: r[2], Output: r[3], CacheWrite: r[4], CacheWriteLong: r[5], CacheRead: r[6]}}
 	}
 	return out
 }
 
-type slot struct {
-	quarter int64
-	model   string
-}
-
-// setBuckets writes the rows in a fixed order, so the same history is the same bytes.
-func (e *entry) setBuckets(all map[slot]pricing.Usage) {
-	seen := map[string]bool{}
+// setUses writes the rows in a fixed order, so the same history is the same bytes.
+func (e *entry) setUses(all map[uint64]use) {
+	list := make([]use, 0, len(all))
+	index := map[string]int{}
 	e.Models = []string{}
-	for s := range all {
-		if !seen[s.model] {
-			seen[s.model] = true
-			e.Models = append(e.Models, s.model)
+	for _, u := range all {
+		list = append(list, u)
+		if _, seen := index[u.Model]; !seen {
+			index[u.Model] = 0
+			e.Models = append(e.Models, u.Model)
 		}
 	}
 	sort.Strings(e.Models)
-	e.Rows = make([][7]float64, 0, len(all))
-	for s, u := range all {
-		model := sort.SearchStrings(e.Models, s.model)
-		e.Rows = append(e.Rows, [7]float64{float64(s.quarter), float64(model), u.Input, u.Output, u.CacheWrite, u.CacheWriteLong, u.CacheRead})
+	for i, model := range e.Models {
+		index[model] = i
 	}
-	sort.Slice(e.Rows, func(i, j int) bool {
-		if e.Rows[i][0] != e.Rows[j][0] {
-			return e.Rows[i][0] < e.Rows[j][0]
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].At != list[j].At {
+			return list[i].At < list[j].At
 		}
-		return e.Rows[i][1] < e.Rows[j][1]
+		return list[i].ID < list[j].ID
 	})
+	e.Rows, e.IDs = make([][7]float64, len(list)), make([]byte, 0, 8*len(list))
+	for i, u := range list {
+		e.Rows[i] = [7]float64{u.At, float64(index[u.Model]), u.Usage.Input, u.Usage.Output, u.Usage.CacheWrite, u.Usage.CacheWriteLong, u.Usage.CacheRead}
+		e.IDs = binary.BigEndian.AppendUint64(e.IDs, u.ID)
+	}
 }
 
-// combine is what the history of one log becomes after a new read of it. A log only grows, so a longer read holds all
-// the shorter one did and replaces it. A shorter one was cut or rewritten: what it no longer holds still happened, so
-// each bucket keeps the larger count.
+// merge is what is known of one reply after two reads of it: a count only grows while a reply streams, so the larger
+// one is the later one, and the first time is its time.
+func merge(a, b use) use {
+	if a.At == 0 || (b.At > 0 && b.At < a.At) {
+		a.At = b.At
+	}
+	a.Usage = pricing.Usage{
+		Input: math.Max(a.Usage.Input, b.Usage.Input), Output: math.Max(a.Usage.Output, b.Usage.Output),
+		CacheWrite: math.Max(a.Usage.CacheWrite, b.Usage.CacheWrite), CacheWriteLong: math.Max(a.Usage.CacheWriteLong, b.Usage.CacheWriteLong),
+		CacheRead: math.Max(a.Usage.CacheRead, b.Usage.CacheRead),
+	}
+	return a
+}
+
+// combine is what the history of one log becomes after a new read of it: every reply either one holds, once. What a cut
+// or rewritten log no longer holds still happened. Only a read by a newer fold replaces the entry.
 func combine(old, read entry) entry {
-	if read.Project == nil || (read.Project.Path == "" && old.Project != nil && old.Project.Path != "") {
-		read.Project = old.Project // the folder was still there when it was first read
+	if p := old.Project; p != nil && (read.Project == nil || (p.Path != "" && !read.hinted)) {
+		read.Project = p // its worktree may be gone since
 	}
-	if old.V != read.V || read.Bytes >= old.Bytes {
-		return read
+	if old.V == read.V {
+		read = union(old, read)
 	}
-	return union(old, read)
+	return read
 }
 
 func union(old, read entry) entry {
-	all := map[slot]pricing.Usage{}
-	for _, b := range append(old.buckets(), read.buckets()...) {
-		key := slot{b.Quarter, b.Model}
-		u := all[key]
-		all[key] = pricing.Usage{
-			Input: math.Max(u.Input, b.Usage.Input), Output: math.Max(u.Output, b.Usage.Output),
-			CacheWrite: math.Max(u.CacheWrite, b.Usage.CacheWrite), CacheWriteLong: math.Max(u.CacheWriteLong, b.Usage.CacheWriteLong),
-			CacheRead: math.Max(u.CacheRead, b.Usage.CacheRead),
+	all := make(map[uint64]use, len(old.Rows)+len(read.Rows))
+	for _, u := range append(old.uses(), read.uses()...) {
+		if had, ok := all[u.ID]; ok {
+			u = merge(had, u)
 		}
+		all[u.ID] = u
 	}
-	read.setBuckets(all)
-	read.Bytes = max(old.Bytes, read.Bytes)
-	read.Last = math.Max(old.Last, read.Last)
+	read.setUses(all)
 	return read
 }
 

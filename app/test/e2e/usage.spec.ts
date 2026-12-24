@@ -46,6 +46,9 @@ test('shows cost, tokens and sessions by project, model and day, and never price
 
   await page.locator('[data-day]').last().hover()
   await expect(page.locator('[data-slot="tooltip-content"]')).toContainText(/Claude Code\$[\d.]+/)
+  // Before the history begins nothing is known, so the hint is no $0.
+  await page.locator('[data-day]').first().hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toContainText('Not known')
   await expect(page.getByRole('list', { name: 'About these figures' })).toContainText('No price is known for claude-unreleased-9')
 
   await page.getByRole('button', { name: 'Models' }).click()
@@ -67,6 +70,12 @@ test('keeps the history when the logs are gone', async () => {
   clearLogs(home)
   await open()
   await expect(figure('Tokens: 3.5M')).toBeVisible()
+})
+
+test('shows no figure when the history is empty', async () => {
+  clearLogs(home)
+  await open('No usage yet')
+  await expect(page.locator('main')).not.toContainText('$0')
 })
 
 test('says that a broken history cannot be read, leaves it alone, and reads it again when it is repaired', async () => {

@@ -2,8 +2,13 @@ package tokens
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"math"
+	"path/filepath"
+	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -63,13 +68,19 @@ func (s *Service) sources() []source {
 		for _, path := range logs.Walk(dir) {
 			key := logKey(cli, path)
 			if byKey[key] == nil {
-				byKey[key] = &source{key: key, cli: cli, session: usage.SessionID(path)}
+				src := &source{key: key, cli: cli, session: usage.SessionID(path)}
+				if !sessionUUID.MatchString(src.session) {
+					src.session = key // a name without a session id is not one session across folders
+				}
+				byKey[key] = src
 			}
 			byKey[key].paths = append(byKey[key].paths, path)
 		}
 	}
 	add(usage.Claude, s.roots.Claude.Logs)
 	add(usage.Codex, s.roots.Codex.Logs)
+	// Codex moves a session here when its owner archives it.
+	add(usage.Codex, filepath.Join(filepath.Dir(s.roots.Codex.Logs), "archived_sessions"))
 	out := make([]source, 0, len(byKey))
 	for _, src := range byKey {
 		out = append(out, *src)
@@ -113,7 +124,7 @@ func (s *Service) Scan(ctx context.Context, progress func(Progress)) (ScanResult
 			if e, ok, err = readSource(ctx, src, stamp); err != nil {
 				return ScanResult{}, err
 			}
-			if ok {
+			if len(e.Stamp) > 0 {
 				read[src.key] = e
 			}
 		}
@@ -142,15 +153,23 @@ func (s *Service) Scan(ctx context.Context, progress func(Progress)) (ScanResult
 // publish adds what was read to the ledger as it is now: another Winch may have written it since the scan began.
 func (s *Service) publish(ctx context.Context, read map[string]entry, at float64) error {
 	return fsx.WithWriteLockContext(ctx, s.roots.Data, func() error {
-		doc, _, err := loadLedger(s.roots.Data)
+		doc, found, err := loadLedger(s.roots.Data)
 		if err != nil {
 			return err
 		}
+		changed := !found
 		for key, e := range read {
-			if old, had := doc.Logs[key]; had {
+			old, had := doc.Logs[key]
+			if had {
 				e = combine(old, e)
 			}
-			doc.Logs[key] = e
+			e.hinted = false
+			if !had || !reflect.DeepEqual(old, e) {
+				doc.Logs[key], changed = e, true
+			}
+		}
+		if !changed {
+			return nil
 		}
 		doc.ScannedAt = at
 		return writeLedger(s.roots.Data, doc)
@@ -170,41 +189,77 @@ func stampOf(paths []string) (string, bool) {
 	return strings.Join(stamps, "|"), true
 }
 
-// readSource folds a log with the fold Activity and Clean use, so one session never has two token counts. ok is false
-// when a file cannot be read to the end; err is only the context's.
-func readSource(ctx context.Context, src source, stamp string) (entry, bool, error) {
-	var out entry
-	for i, path := range src.paths {
-		e := entry{V: FoldVersion, CLI: src.cli, Session: src.session}
-		all := map[slot]pricing.Usage{}
-		use, ok, err := activity.EachUsage(ctx, path, activity.CLI(src.cli), func(model string, at float64, added pricing.Usage) {
-			at = math.Max(0, at)
-			key := slot{int64(at) / quarterMs, model}
-			u := all[key]
-			u.Input += added.Input
-			u.Output += added.Output
-			u.CacheWrite += added.CacheWrite
-			u.CacheWriteLong += added.CacheWriteLong
-			u.CacheRead += added.CacheRead
-			all[key] = u
-			e.Last = math.Max(e.Last, at)
-		})
-		if !ok || err != nil {
+// partlyRead is the stamp of a log of which one file could not be read: it matches no file, so the next scan tries again.
+const partlyRead = "partly read"
+
+// readSource folds a log with the fold Activity and Clean use, so a log never has two token counts. ok is false when a
+// file of it cannot be read to the end; the entry then holds the others, or has no stamp when there is none. err is
+// only the context's.
+func readSource(ctx context.Context, src source, stamp string) (out entry, ok bool, err error) {
+	ok = true
+	for _, path := range src.paths {
+		e, read, err := readFile(ctx, src, path)
+		if err != nil {
 			return entry{}, false, err
 		}
-		e.setBuckets(all)
-		e.Bytes = use.Bytes
-		if name, ok := activity.ProjectName(use.CWD, use.Worktree); ok {
-			e.Project = &project{Name: name, Path: activity.ProjectFolder(use.CWD, use.Worktree)}
+		if !read {
+			ok = false
+			continue
 		}
-		if i > 0 {
-			e = union(out, e)
-			if e.Project == nil {
-				e.Project = out.Project
+		if out.Stamp != "" {
+			project, hinted := out.Project, out.hinted
+			out = union(out, e)
+			if out.Project == nil || (hinted && !out.hinted) {
+				out.Project, out.hinted = project, hinted
 			}
+		} else {
+			out = e
 		}
-		out = e
+		out.Stamp = stamp
 	}
-	out.Stamp = stamp
-	return out, true, nil
+	if !ok && out.Stamp != "" {
+		out.Stamp = partlyRead
+	}
+	return out, ok, nil
+}
+
+func readFile(ctx context.Context, src source, path string) (entry, bool, error) {
+	e := entry{V: FoldVersion, CLI: src.cli, Session: src.session}
+	all := map[uint64]use{}
+	sane := true
+	log, ok, err := activity.EachUsage(ctx, path, activity.CLI(src.cli), func(model, id string, at float64, added pricing.Usage) {
+		if !(at > 0 && at <= maxTime) {
+			at = 0
+		}
+		u := use{ID: useID(src.key, model, id, at), At: at, Model: model}
+		if had, ok := all[u.ID]; ok {
+			u = had
+		}
+		u.Usage.Input += added.Input
+		u.Usage.Output += added.Output
+		u.Usage.CacheWrite += added.CacheWrite
+		u.Usage.CacheWriteLong += added.CacheWriteLong
+		u.Usage.CacheRead += added.CacheRead
+		sane = sane && math.Max(u.Usage.CacheWriteLong, tokensOf(u.Usage)) <= maxCount
+		all[u.ID] = u
+	})
+	if !ok || !sane || err != nil {
+		return entry{}, false, err
+	}
+	e.setUses(all)
+	if name, ok := activity.ProjectName(log.CWD, log.Worktree); ok {
+		e.Project = &project{Name: name, Path: activity.ProjectFolder(log.CWD, log.Worktree)}
+		e.hinted = log.Worktree != ""
+	}
+	return e, true, nil
+}
+
+// useID names a reply. Claude Code gives each reply an id and copies replies into other logs (a resumed session, a
+// compaction), so the id alone names it. A use without an id is known by its log and its time.
+func useID(log, model, id string, at float64) uint64 {
+	if id == "" {
+		id = log + "\x00" + strconv.FormatFloat(at, 'f', -1, 64)
+	}
+	sum := sha256.Sum256([]byte(model + "\x00" + id))
+	return binary.BigEndian.Uint64(sum[:])
 }

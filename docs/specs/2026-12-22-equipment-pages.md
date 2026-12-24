@@ -102,6 +102,7 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 | Limits: a window its agent marks as not applying now is left out, as the page before did. A per-model window counts down too, which LC6 had left out, because the drawing shows it. The weekly countdown starts at 1 h, LC3's default, until Settings has the choice. | LM1, [countdown spec](2026-11-19-limit-reset-countdown.md) |
 | Limits: an agent with no reading says how to get one ("Open /usage in Claude Code", "Codex records one with its next reply"). The page reads again every minute and when the window gets the focus. | LM1, waits for the owner's eye |
 | Usage: the arrow the drawing shows on a row under the pointer is left out, because nothing opens yet. Days are listed newest first and have no last use. | US1, waits for the owner's eye |
+| Usage: no figure is shown when the history is empty, a day before the history begins says "Not known", and in the cost chart a day at no known price is a dashed stub. | PRODUCT.md, waits for the owner's eye |
 | Usage: lines under the list say what the figures leave out: use before the history begins, models without a price, logs that could not be read, logs Clean moved before the history read them, and records without a time. | PRODUCT.md, BL-TOKENS-2 |
 | Usage: the history is Winch's own file and outlives the logs. It is read after every log scan, not only when the page is open. | BL-TOKENS-1, [tokens.md](../internals/tokens.md) |
 | Inbox is built after the pages it summarizes. | agent's choice, 2026-12-15 |

@@ -184,9 +184,97 @@ func TestACutLogLosesNoHistory(t *testing.T) {
 	h.write(claudeLog(uuidA), said("2026-12-22T10:00:00Z", "b", "priced", 20))
 	h.scan()
 	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-21": 10, "2026-12-22": 20})
-	h.write(claudeLog(uuidA), said("2026-12-22T10:00:00Z", "b", "priced", 20)+said("2026-12-23T10:00:00Z", "c", "priced", 5))
+	// It grows past its first length: still nothing is lost.
+	h.write(claudeLog(uuidA), said("2026-12-22T10:00:00Z", "b", "priced", 20)+said("2026-12-23T10:00:00Z", "c", "priced", 5)+said("2026-12-23T10:00:00Z", "d", "priced", 1))
 	h.scan()
-	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-21": 10, "2026-12-22": 20, "2026-12-23": 5})
+	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-21": 10, "2026-12-22": 20, "2026-12-23": 6})
+}
+
+func TestACutInAStreamedReplyDoesNotDoubleIt(t *testing.T) {
+	h := newHome(t)
+	last := said("2026-12-22T10:20:00Z", "a", "priced", 20)
+	h.write(claudeLog(uuidA), said("2026-12-22T10:00:00Z", "a", "priced", 10)+last)
+	h.scan()
+	h.write(claudeLog(uuidA), last)
+	h.scan()
+	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-22": 20})
+}
+
+func TestOneSessionInTwoFoldersKeepsBothParts(t *testing.T) {
+	h := newHome(t)
+	first := h.write(claudeLog(uuidA), said("2026-12-21T10:00:00Z", "a", "priced", 100))
+	h.write(".claude/projects/-work-other/"+uuidA+".jsonl", said("2026-12-21T10:01:00Z", "b", "priced", 70)+said("2026-12-22T10:00:00Z", "c", "priced", 1))
+	h.scan()
+	want := map[string]float64{"2026-12-21": 170, "2026-12-22": 1}
+	wantDays(t, h.query(7, "UTC"), want)
+	if err := os.Remove(first); err != nil {
+		t.Fatal(err)
+	}
+	h.scan()
+	wantDays(t, h.query(7, "UTC"), want)
+}
+
+// Claude Code copies replies into the log of a resumed session and of a compaction.
+func TestAReplyCopiedToAnotherLogCountsOnce(t *testing.T) {
+	h := newHome(t)
+	copied := said("2026-12-22T10:00:00Z", "a", "priced", 1000)
+	h.write(claudeLog(uuidA), copied)
+	h.write(claudeLog(uuidB), copied+said("2026-12-22T11:00:00Z", "b", "priced", 1))
+	h.write(".claude/projects/-work-acme/"+uuidA+"/subagents/agent-acompact-1.jsonl", copied+said("2026-12-22T12:00:00Z", "c", "priced", 1))
+	h.write(".claude/projects/-work-acme/"+uuidA+" copy.jsonl", copied)
+	h.scan()
+	res := h.query(7, "UTC")
+	if res.Total.Tokens != 1002 || res.Total.Sessions != 2 {
+		t.Fatalf("%+v", res.Total)
+	}
+}
+
+func TestAnAbsurdCountStopsOnlyItsOwnLog(t *testing.T) {
+	h := newHome(t)
+	h.write(claudeLog(uuidA), strings.Replace(said("2026-12-22T10:00:00Z", "a", "priced", 7), ":7,", ":1e308,", 1))
+	h.write(claudeLog(uuidB), said("2026-12-22T10:00:00Z", "b", "priced", 5))
+	if res := h.scan(); res.Unreadable != 1 {
+		t.Fatalf("%+v", res)
+	}
+	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-22": 5})
+}
+
+func TestABrokenCopyDoesNotHideTheGoodOne(t *testing.T) {
+	h := newHome(t)
+	name := "rollout-2026-12-22T10-00-00-" + uuidA + ".jsonl"
+	h.write(".codex/sessions/a/"+name, codexLog(1000))
+	broken := h.write(".codex/sessions/b/"+name+".zst", "junk")
+	if res := h.scan(); res.Unreadable != 1 {
+		t.Fatalf("%+v", res)
+	}
+	want := map[string]float64{"2026-12-22": 1050}
+	wantDays(t, h.query(7, "UTC"), want)
+	before := h.ledger()
+	if h.scan(); h.ledger() != before {
+		t.Fatal("a scan with nothing new wrote the ledger")
+	}
+	if err := os.Remove(broken); err != nil {
+		t.Fatal(err)
+	}
+	if res := h.scan(); res.Unreadable != 0 {
+		t.Fatalf("%+v", res)
+	}
+	wantDays(t, h.query(7, "UTC"), want)
+}
+
+func TestAnArchivedCodexSessionIsTheSameSession(t *testing.T) {
+	h := newHome(t)
+	name := "rollout-2026-12-22T10-00-00-" + uuidA + ".jsonl"
+	path := h.write(".codex/sessions/2026/12/22/"+name, codexLog(1000))
+	h.scan()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	h.write(".codex/archived_sessions/"+name, codexLog(1000)+strings.ReplaceAll(codexLog(1500), "10:01:00", "10:02:00"))
+	if res := h.scan(); res.Logs != 1 {
+		t.Fatalf("%+v", res)
+	}
+	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-22": 1550})
 }
 
 func codexLog(total int) string {
@@ -229,9 +317,13 @@ func TestACompressedMovedOrCopiedLogIsTheSameLog(t *testing.T) {
 func TestLogsWithoutASessionIDAreNotMixedUp(t *testing.T) {
 	h := newHome(t)
 	h.write(".claude/projects/one/main.jsonl", said("2026-12-22T10:00:00Z", "a", "priced", 1))
-	h.write(".claude/projects/two/main.jsonl", said("2026-12-22T10:00:00Z", "a", "priced", 2))
+	h.write(".claude/projects/two/main.jsonl", said("2026-12-22T10:00:00Z", "b", "priced", 2))
 	h.scan()
-	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-22": 3})
+	res := h.query(7, "UTC")
+	wantDays(t, res, map[string]float64{"2026-12-22": 3})
+	if res.Total.Sessions != 2 {
+		t.Fatalf("%d sessions", res.Total.Sessions)
+	}
 }
 
 func TestASubagentBelongsToItsSession(t *testing.T) {
@@ -285,6 +377,14 @@ func TestAWorktreeKeepsItsProject(t *testing.T) {
 	h.write("trees/feature/.git", "gitdir: "+filepath.Join(h.root, "work", "acme")+"/.git/worktrees/feature\n")
 	line := strings.Replace(said("2026-12-22T10:00:00Z", "a", "priced", 1), "/work/acme", tree, 1)
 	h.write(claudeLog(uuidA), line)
+	h.scan()
+	if p := h.query(7, "UTC").Projects; len(p) != 1 || *p[0].Name != "acme" || *p[0].Path != filepath.Join(h.root, "work", "acme") {
+		t.Fatalf("%+v", p)
+	}
+	if err := os.RemoveAll(filepath.Join(h.root, "trees")); err != nil {
+		t.Fatal(err)
+	}
+	h.write(claudeLog(uuidA), line+said("2026-12-22T11:00:00Z", "b", "priced", 1))
 	h.scan()
 	if p := h.query(7, "UTC").Projects; len(p) != 1 || *p[0].Name != "acme" || *p[0].Path != filepath.Join(h.root, "work", "acme") {
 		t.Fatalf("%+v", p)
@@ -345,7 +445,8 @@ func TestLogsCleanMovedAreCountedOnceEach(t *testing.T) {
 }
 
 func TestABrokenLedgerIsNeverReplaced(t *testing.T) {
-	for _, text := range []string{"{", `{"v":2,"logs":{}}`, `{"v":1,"logs":{"x":{"models":[],"rows":[[1,3,0,0,0,0,0]]}}}`} {
+	for _, text := range []string{"{", `{"v":2,"logs":{}}`, `{"v":1,"logs":{"x":null}}`, `{"v":1,"logs":{"x":{"cli":"claude","models":[],"rows":[[1,3,0,0,0,0,0]],"ids":"AAAAAAAAAAA="}}}`,
+		`{"v":1,"logs":{"x":{"cli":"claude","models":["m"],"rows":[[1,0,-5,0,0,0,0]],"ids":"AAAAAAAAAAA="}}}`, `{"v":1,"logs":{"x":{"cli":"claude","models":["m"],"rows":[[1,0,5,0,0,0,0]],"ids":""}}}`} {
 		h := newHome(t)
 		h.write(claudeLog(uuidA), said("2026-12-22T10:00:00Z", "a", "priced", 1))
 		h.write(".spacevibe/"+LedgerFileName, text)

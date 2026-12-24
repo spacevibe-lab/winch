@@ -59,7 +59,7 @@ func codexUsage(st *logState, info jv, model string, at float64, copied bool) {
 	// Codex input includes cached tokens and output includes reasoning tokens.
 	added := usage{Input: math.Max(0, delta.input-delta.cacheRead), CacheRead: delta.cacheRead, Output: delta.output}
 	st.metrics.Set(model, addUsage(metric, added))
-	st.used(model, at, added)
+	st.used(model, "", at, added)
 	st.cumulative = &total
 }
 

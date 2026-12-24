@@ -3,7 +3,7 @@
 Record: Active task plan
 Started: 2026-11-03
 Updated: 2026-11-12 after the approved TokenTracker scout
-Built 2026-12-24, for the Electron shell and drawing US1 of the [equipment pages spec](../specs/2026-12-22-equipment-pages.md), not for the SwiftUI Board below. [tokens.md](../internals/tokens.md) is the current page. Two choices differ from this plan: `tokens` imports Activity's fold instead of the reverse, because Clean's archive already counts through it and one fold gives one figure; and the ledger keeps buckets of a quarter of an hour instead of every record, which no time zone in use can split between two days. Still open: T1a (compaction records), T7 and T8.
+Built 2026-12-24, for the Electron shell and drawing US1 of the [equipment pages spec](../specs/2026-12-22-equipment-pages.md), not for the SwiftUI Board below. [tokens.md](../internals/tokens.md) is the current page. One choice differs from this plan: `tokens` imports Activity's fold instead of the reverse, because Clean's archive already counts through it and one fold gives one figure. The ledger keeps one row a reply, and a reply that Claude Code copied into another log counts once. Still open: T1a (compaction records), T7 and T8.
 Base revision: `b877e3a37dc511eec9e28f2fc37db3b7bde4cee1`
 
 ## Requirements reference and delivery scope

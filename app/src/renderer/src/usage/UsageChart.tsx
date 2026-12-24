@@ -7,9 +7,10 @@ const HEIGHT = 200
 
 // One bar a day in the neutral grey of the meters (D43). Its figures by agent are in the hint, and the Days list has every
 // one of them as text, so the drawing itself is hidden from a screen reader.
-export function UsageChart({ days, measure, label, agents }: { days: UsageRow[]; measure: Measure; label: string; agents: RegistryAgent[] }) {
+export function UsageChart({ days, since, measure, label, agents }: { days: UsageRow[]; since: string | null; measure: Measure; label: string; agents: RegistryAgent[] }) {
   const scale = ticks(Math.max(...days.map((d) => valueOf(d, measure))), measure)
   const share = (value: number) => (value / scale[0]) * 100
+  const unpriced = (d: UsageRow) => measure === 'cost' && d.usd === null && d.tokens > 0
   const empty = days.every((d) => d.tokens === 0)
   return (
     <div role="img" aria-label={`${label} by day. The Days list has the figures.`} className="flex gap-3 px-4 pt-6 pb-3 text-xs text-muted-foreground tabular-nums">
@@ -25,15 +26,19 @@ export function UsageChart({ days, measure, label, agents }: { days: UsageRow[];
           {!empty && days.map((d) => (
             <Tooltip key={d.key} disableHoverablePopup>
               <TooltipTrigger render={<span data-day={d.key} className="group/day relative flex h-full flex-1 items-end justify-center" />}>
+                {/* A dashed stub is a day that was used at no known price: it is neither $0 nor a height. */}
                 <span
-                  className="w-3/5 max-w-6 rounded-t-sm bg-meter opacity-60 group-hover/day:bg-foreground group-hover/day:opacity-100"
-                  style={{ height: `${share(valueOf(d, measure))}%`, minHeight: valueOf(d, measure) > 0 ? 2 : 0 }}
+                  className={cn(
+                    'w-3/5 max-w-6 rounded-t-sm',
+                    unpriced(d) ? 'h-2 border border-b-0 border-dashed border-muted-foreground group-hover/day:border-foreground' : 'bg-meter opacity-60 group-hover/day:bg-foreground group-hover/day:opacity-100',
+                  )}
+                  style={unpriced(d) ? undefined : { height: `${share(valueOf(d, measure))}%`, minHeight: valueOf(d, measure) > 0 ? 2 : 0 }}
                 />
               </TooltipTrigger>
               {/* Just over the bar, not over the whole column. */}
               <TooltipContent className="px-3 py-2" sideOffset={8 - HEIGHT * (1 - share(valueOf(d, measure)) / 100)}>
                 <span className="flex w-36 flex-col gap-1 font-normal tabular-nums">
-                  <Line name={dayName(d.key)} value={valueText(d, measure)} strong />
+                  <Line name={dayName(d.key)} value={since !== null && d.key < since ? 'Not known' : valueText(d, measure)} strong />
                   {agents.map((a) => {
                     const part = d.clis.find((c) => c.cli === a.id)
                     return part && <Line key={a.id} name={a.name} value={valueText(part, measure)} />

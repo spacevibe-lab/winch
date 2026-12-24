@@ -102,9 +102,9 @@ func addUsage(a, b usage) usage {
 	return a
 }
 
-func (st *logState) used(model string, at float64, added usage) {
+func (st *logState) used(model, id string, at float64, added usage) {
 	if st.onUsage != nil && added != (usage{}) {
-		st.onUsage(model, at, added)
+		st.onUsage(model, id, at, added)
 	}
 }
 

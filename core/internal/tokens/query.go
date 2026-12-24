@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"sort"
+	"strings"
 	"time"
 	_ "time/tzdata" // a zone name must resolve on a system without its own zone files
 
@@ -14,6 +15,9 @@ import (
 
 // maxDays bounds the period of a query.
 const maxDays = 366
+
+// quarterMs: every time zone in use is a whole number of quarters of an hour from UTC, so a quarter lies in one local day.
+const quarterMs = 15 * 60 * 1000
 
 const dayLayout = "2006-01-02"
 
@@ -51,7 +55,7 @@ type Row struct {
 	Path *string `json:"path"`
 	Amount
 	CLIs []CLIAmount `json:"clis"`
-	// LastAt is the time of the last use in the period in ms, to the quarter of an hour; null for a day without use.
+	// LastAt is the time of the last use in the period in ms; null for a day without use.
 	LastAt *float64 `json:"lastAt"`
 }
 
@@ -98,7 +102,7 @@ func newTally() *tally {
 	return &tally{used: map[cellKey]pricing.Usage{}, sessions: map[usage.CLI]map[string]bool{}}
 }
 
-func (t *tally) add(cli usage.CLI, session string, b bucket, at float64) {
+func (t *tally) add(cli usage.CLI, session string, b use) {
 	key := cellKey{cli, b.Model}
 	u := t.used[key]
 	u.Input += b.Usage.Input
@@ -111,7 +115,7 @@ func (t *tally) add(cli usage.CLI, session string, b bucket, at float64) {
 		t.sessions[cli] = map[string]bool{}
 	}
 	t.sessions[cli][session] = true
-	t.last = math.Max(t.last, at)
+	t.last = math.Max(t.last, b.At)
 }
 
 // tokensOf leaves out CacheWriteLong, which is a part of CacheWrite.
@@ -189,7 +193,7 @@ func (s *Service) Query(_ context.Context, p QueryParams) (QueryResult, error) {
 	}
 	res.From, res.To = order[0], order[p.Days-1]
 
-	add := func(e entry, day string, b bucket, at float64) {
+	add := func(e entry, day string, b use) {
 		key, name, path := projectOf(e)
 		if projects[key] == nil {
 			projects[key] = newTally()
@@ -199,36 +203,30 @@ func (s *Service) Query(_ context.Context, p QueryParams) (QueryResult, error) {
 			models[b.Model] = named(b.Model)
 		}
 		for _, t := range []*tally{total, days[day], projects[key], models[b.Model]} {
-			t.add(e.CLI, e.Session, b, at)
+			t.add(e.CLI, e.Session, b)
 		}
 	}
 
-	dayOf := map[int64]string{}
+	dayOf := map[int64]string{} // by quarter of an hour
 	since := func(day string) {
 		if res.Since == nil || day < *res.Since {
 			res.Since = &day
 		}
 	}
-	for _, e := range doc.Logs {
-		for _, b := range e.buckets() {
-			if b.Quarter == 0 {
-				res.UndatedTokens += tokensOf(b.Usage)
-				continue
-			}
-			at := float64(b.Quarter * quarterMs)
-			day, ok := dayOf[b.Quarter]
-			if !ok {
-				day = time.UnixMilli(b.Quarter * quarterMs).In(zone).Format(dayLayout)
-				dayOf[b.Quarter] = day
-			}
-			since(day)
-			if days[day] == nil {
-				continue
-			}
-			if int64(e.Last)/quarterMs == b.Quarter {
-				at = e.Last
-			}
-			add(e, day, b, at)
+	for _, o := range onceEach(doc) {
+		if o.At == 0 {
+			res.UndatedTokens += tokensOf(o.Usage)
+			continue
+		}
+		quarter := int64(o.At) / quarterMs
+		day, ok := dayOf[quarter]
+		if !ok {
+			day = time.UnixMilli(int64(o.At)).In(zone).Format(dayLayout)
+			dayOf[quarter] = day
+		}
+		since(day)
+		if days[day] != nil {
+			add(*o.log, day, o.use)
 		}
 	}
 	res.addArchived(s.roots.Data, doc, days, since, add)
@@ -250,9 +248,45 @@ func (s *Service) Query(_ context.Context, p QueryParams) (QueryResult, error) {
 	return res, nil
 }
 
+type owned struct {
+	use
+	log *entry
+}
+
+// onceEach is every reply of the history once. A reply that stands in several logs belongs to the first by key, which
+// puts a session before its own subagents and before a copy whose name is no session id.
+func onceEach(doc ledgerFile) []owned {
+	keys := make([]string, 0, len(doc.Logs))
+	rows := 0
+	for key, e := range doc.Logs {
+		keys = append(keys, key)
+		rows += len(e.Rows)
+	}
+	unnamed := func(key string) bool { return strings.Contains(key, ":/") } // a whole path: no session id in it
+	sort.Slice(keys, func(i, j int) bool {
+		if a, b := unnamed(keys[i]), unnamed(keys[j]); a != b {
+			return b
+		}
+		return keys[i] < keys[j]
+	})
+	all, at := make([]owned, 0, rows), make(map[uint64]int, rows)
+	for _, key := range keys {
+		e := doc.Logs[key]
+		for _, u := range e.uses() {
+			if i, seen := at[u.ID]; seen {
+				all[i].use = merge(all[i].use, u)
+				continue
+			}
+			at[u.ID] = len(all)
+			all = append(all, owned{u, &e})
+		}
+	}
+	return all
+}
+
 // addArchived counts the logs Clean moved to the Trash before a scan had read them. Their archive record has tokens but
 // no times, so each is counted on the day it began.
-func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, days map[string]*tally, since func(string), add func(entry, string, bucket, float64)) {
+func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, days map[string]*tally, since func(string), add func(entry, string, use)) {
 	archived, err := usage.ArchivedUses(dataDir)
 	if err != nil {
 		res.Problems = append(res.Problems, usage.ArchiveProblem)
@@ -268,15 +302,16 @@ func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, days map[str
 		start, err := time.Parse(dayLayout, a.First)
 		counted := false
 		for _, m := range a.Tokens {
-			b := bucket{Model: m.Model, Usage: pricing.Usage{Input: m.Input, Output: m.Output, CacheWrite: m.CacheWrite, CacheWriteLong: m.CacheWriteLong, CacheRead: m.CacheRead}}
+			b := use{Model: m.Model, Usage: pricing.Usage{Input: m.Input, Output: m.Output, CacheWrite: m.CacheWrite, CacheWriteLong: m.CacheWriteLong, CacheRead: m.CacheRead}}
 			switch {
 			case tokensOf(b.Usage) == 0:
 			case err != nil:
 				res.UndatedTokens += tokensOf(b.Usage)
 			default:
+				b.At = float64(start.UnixMilli())
 				since(a.First)
 				if days[a.First] != nil {
-					add(entry{CLI: a.CLI, Session: a.Session}, a.First, b, float64(start.UnixMilli()))
+					add(entry{CLI: a.CLI, Session: a.Session}, a.First, b)
 					counted = true
 				}
 			}
