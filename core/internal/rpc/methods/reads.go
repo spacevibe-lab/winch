@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"winch.spacevibe.dev/core/internal/clean"
 	"winch.spacevibe.dev/core/internal/fsx"
@@ -13,6 +15,7 @@ import (
 	"winch.spacevibe.dev/core/internal/mcp"
 	"winch.spacevibe.dev/core/internal/rpc"
 	"winch.spacevibe.dev/core/internal/rules"
+	"winch.spacevibe.dev/core/internal/textjs"
 	"winch.spacevibe.dev/core/internal/usage"
 )
 
@@ -51,6 +54,10 @@ func (s *Services) mcpRows(ctx context.Context, _ none) (mcp.Rows, error) {
 	// A folder Claude Code knows counts without session logs too.
 	folders := slices.Clone(projects)
 	for _, dir := range snap.Projects {
+		dir = textjs.Normalize(dir) // the rules know a folder by this spelling only
+		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+			continue
+		}
 		if !slices.Contains(folders, dir) && fsx.RealPath(filepath.Join(dir, ".claude")) != fsx.RealPath(s.roots.Claude.Root) {
 			folders = append(folders, dir)
 		}
@@ -98,6 +105,11 @@ func (s *Services) mcpRows(ctx context.Context, _ none) (mcp.Rows, error) {
 	for _, problem := range listing.Problems {
 		if !slices.Contains(snap.Problems, problem) {
 			snap.Problems = append(snap.Problems, problem)
+		}
+	}
+	for _, unread := range snap.Unread {
+		if !slices.ContainsFunc(snap.Problems, func(p string) bool { return strings.Contains(p, unread.File) }) {
+			snap.Problems = append(snap.Problems, unread.Line)
 		}
 	}
 	in.RulesRead = len(listing.Problems) == 0

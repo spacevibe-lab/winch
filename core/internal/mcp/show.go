@@ -25,6 +25,7 @@ var (
 	hostName    = regexp.MustCompile(`^(?:\[[0-9A-Fa-f:]+\]|(?:` + reference + `|[A-Za-z0-9.-])+)(?::(?:[0-9]+|` + reference + `))?$`)
 	pathWord    = regexp.MustCompile(`^(?:|mcp|sse|api|http|stream|messages?|servers?|v[0-9]{1,2}|` + reference + `)$`)
 	leadingRef  = regexp.MustCompile(`^` + reference)
+	capitals    = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 	hexOnly     = regexp.MustCompile(`^[0-9a-fA-F]{16,}$`)
 	python      = regexp.MustCompile(`^python[0-9.]*$`)
 )
@@ -32,6 +33,14 @@ var (
 // harmless says that a name in a telling place is not a key someone pasted there.
 func harmless(name string) bool {
 	return redact.Command(name) == name && !slices.ContainsFunc(strings.FieldsFunc(name, func(r rune) bool { return strings.ContainsRune("/@:", r) }), keyLike)
+}
+
+// shownVariable is the environment variable a value is read from; text that is not surely such a name is masked.
+func shownVariable(name string) string {
+	if capitals.MatchString(name) && harmless(name) {
+		return name
+	}
+	return redact.Mark
 }
 
 // shownName is the name of a setting, variable or header; a key in its place is masked.
@@ -84,21 +93,28 @@ func runnerOf(program string) (runner, bool) {
 	}
 }
 
+func shownProgram(program string) bool {
+	return programName.MatchString(program) && redact.Command(program) == program && (strings.Contains(program, "/") || harmless(program))
+}
+
 // showCommand is the start of a command that may be seen, and how many of its arguments are not in it.
 func showCommand(words []string) (shown string, hidden int) {
 	program, args := words[0], words[1:]
 	if strings.ContainsAny(program, " \t\r\n") && !(strings.HasPrefix(program, "/") && fsx.PathPresence(program) == fsx.Present) {
-		// A whole command line where only the program belongs.
-		program, _, _ = strings.Cut(strings.Join(strings.Fields(program), " "), " ")
-		hidden = 1
+		// A whole command line where only the program belongs. What args continue is cut off here, so none of them shows.
+		line := append(strings.Fields(program), "")
+		if program = line[0]; !shownProgram(program) {
+			program = redact.Mark
+		}
+		return program, max(len(line)-2, 1) + len(args)
 	} else if strings.Contains(program, " ") {
 		return program, len(args)
 	}
-	if !programName.MatchString(program) || redact.Command(program) != program || (!strings.Contains(program, "/") && !harmless(program)) {
-		return redact.Mark, hidden + len(args)
+	if !shownProgram(program) {
+		return redact.Mark, len(args)
 	}
 	out := []string{program}
-	hidden += len(args)
+	hidden = len(args)
 	r, known := runnerOf(program)
 	if !known {
 		return program, hidden
@@ -139,8 +155,9 @@ func showURL(address string) (shown, host string, hidden bool) {
 	if at := strings.IndexAny(rest, `/?#;\`); at >= 0 {
 		rest, tail = rest[:at], rest[at:]
 	}
-	// "@" after the host can mean that what looks like the host is a user and the start of a password.
-	if strings.Contains(tail, "@") {
+	// "@" after the host can mean that what looks like the host is a user and the start of a password. A path word that
+	// starts with it, as in https://server.example/@scope/mcp, cannot when no ":" or "@" came before.
+	if strings.Contains(strings.ReplaceAll(tail, "/@", "/"), "@") || (strings.Contains(tail, "@") && (strings.ContainsAny(rest, ":@") || !strings.Contains(rest, "."))) {
 		return scheme + redact.Mark, "", true
 	}
 	if at := strings.LastIndex(rest, "@"); at >= 0 {

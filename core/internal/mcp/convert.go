@@ -57,10 +57,12 @@ func Convert(from usage.CLI, name string, raw ojson.Value) Conversion {
 	return c
 }
 
-// sameDefinition says that both agents start or reach the same server with the same values.
+// sameDefinition says that both agents start or reach the same server with the same values, and that neither has a
+// setting the other cannot hold.
 func sameDefinition(claude, codex ojson.Value) bool {
-	c := toClaude(codex)
-	return c.Refused == "" && slices.Equal(fingerprint(claude), fingerprint(c.JSON))
+	there, back := toCodex("s", claude), toClaude(codex)
+	return there.Refused == "" && back.Refused == "" && len(there.Drops) == 0 && len(back.Drops) == 0 &&
+		slices.Equal(fingerprint(claude), fingerprint(back.JSON))
 }
 
 func fingerprint(raw ojson.Value) []string {

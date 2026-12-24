@@ -1,5 +1,5 @@
 // Turns the servers of `mcp.rows` into the rows of the MCP servers page (MS4). Pure.
-import type { McpAgent, McpCell, McpDefinition, McpRows, McpServer } from '../../../shared/wire'
+import type { McpAgent, McpCell, McpDefinition, McpRows, McpRule, McpServer } from '../../../shared/wire'
 import type { ItemCell, RegistryAgent } from '../../../shared/wire'
 import { holds, lastSeen, type LastUsed, type SlotState, type Sort, type Toggle } from '../equipment/item-rows'
 
@@ -198,10 +198,25 @@ export function headline(rows: McpRow[], known: string[], short: (path: string) 
   })
   const where = dirs.includes(null) ? (everywhere ? 'in every project' : 'in most projects') : folders.length === 1 ? `in ${projectName(folders[0], known, short)}` : `in ${folders.length} projects`
   if (mayBeMore({ kind: 'runs' }, read)) {
-    return `At least ${hits.length} MCP ${hits.length === 1 ? 'server runs' : 'servers run'} a tool without asking ${where}`
+    // Not "at least": the unread file can also hold the rule that forbids it.
+    return `By the files Winch could read, ${hits.length} MCP ${hits.length === 1 ? 'server runs' : 'servers run'} a tool without asking ${where}`
   }
   return `${hits.length} of ${servers} ${hits.length === 1 ? 'runs' : 'run'} a tool without asking ${where}`
 }
+
+// The projects an allow rule runs the server's tools in; null for every project the rule reaches, [] for none.
+export function runsIn(server: McpServer, rule: McpRule): string[] | null {
+  if (rule.verdict !== 'allow') return []
+  const free = server.runsWithoutAsking.filter((w) => w.rule === rule.rule)
+  // The core names the project of a project's own server also for a rule that holds everywhere.
+  if (free.some((w) => w.dir === (rule.dir ?? server.project ?? null))) return null
+  // A plugin's server that loads only where the person's own one is off.
+  return rule.dir === null ? free.flatMap((w) => w.dir ?? []) : []
+}
+
+// Both definitions look the same on the page, so the difference is in a part that is not shown.
+export const differsUnseen = (row: McpRow): boolean =>
+  row.differs && new Set(row.slots.flatMap((s) => (s.cell.definition ? JSON.stringify(s.cell.definition) : []))).size === 1
 
 export function subtitle(rows: McpRow[], usage: string): string {
   const remote = rows.filter((r) => isRemote(r.definition)).length

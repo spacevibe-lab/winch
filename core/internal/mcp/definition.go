@@ -74,7 +74,7 @@ var (
 
 var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
-// variable is a name the shell may show. A key pasted where a variable's name belongs is not one.
+// variable is a name a copy may write as a variable; a key pasted where one belongs is not.
 func variable(name string) string {
 	if !variableName.MatchString(name) || keyLike(name) || redact.Command(name) != name {
 		return ""
@@ -97,7 +97,7 @@ func hiddenOf(cli usage.CLI, raw ojson.Value) []Hidden {
 		reference := func(text string) string {
 			for _, p := range []*regexp.Regexp{wholeRef, bearerRef} {
 				if m := p.FindStringSubmatch(text); m != nil {
-					return variable(m[1])
+					return shownVariable(m[1])
 				}
 			}
 			return ""
@@ -109,15 +109,13 @@ func hiddenOf(cli usage.CLI, raw ojson.Value) []Hidden {
 	table("env", "env", literal)
 	names, _ := envVars(raw)
 	for _, name := range names {
-		if variable(name) == "" {
-			name = redact.Mark
-		}
-		out = append(out, Hidden{Kind: "env", Name: name, From: variable(name)})
+		name = shownVariable(name)
+		out = append(out, Hidden{Kind: "env", Name: name, From: name})
 	}
 	table("http_headers", "header", literal)
-	table("env_http_headers", "header", variable)
+	table("env_http_headers", "header", shownVariable)
 	if name, ok := raw.StringMember("bearer_token_env_var"); ok {
-		out = append(out, Hidden{Kind: "header", Name: "Authorization", From: variable(name)})
+		out = append(out, Hidden{Kind: "header", Name: "Authorization", From: shownVariable(name)})
 	}
 	return out
 }
@@ -187,6 +185,7 @@ func (e Entry) definition(cli usage.CLI) Definition {
 	if d.Transport == stdio {
 		words := commandWords(e.Raw)
 		d.Command, d.HiddenArgs = showCommand(words)
+		d.HiddenArgs += unreadArgs(e.Raw)
 		d.ScriptMissing = missingScripts(words)
 		return d
 	}
@@ -200,6 +199,19 @@ func commandWords(raw ojson.Value) []string {
 	command, _ := raw.StringMember("command")
 	args, _ := raw.Member("args")
 	return append([]string{command}, stringsOf(args)...)
+}
+
+// unreadArgs counts what stands in args and is no text.
+func unreadArgs(raw ojson.Value) int {
+	value, there := raw.PresentMember("args")
+	if !there {
+		return 0
+	}
+	items, isList := value.ArrayValue()
+	if !isList {
+		return 1
+	}
+	return len(items) - len(stringsOf(value))
 }
 
 // missingScripts are the absolute script paths the command runs when none of them exists. A command with a

@@ -161,6 +161,9 @@ func TestShowURL(t *testing.T) {
 		{"https://sk-abcdefghijklmnopqrstuvwx1.h.io/mcp", "https://•••", true},
 		{"https://token=abcdefghij/mcp", "https://•••", true},
 		{"https://h;password=hunter2/mcp", "https://h", true},
+		{"https://server.example.ai/@scope/fetch/mcp?key=hunter2", "https://server.example.ai/…", true},
+		{"https://u:x/@hunter2@h.example/m", "https://•••", true},
+		{"https://h.example/mcp?user=me@hunter2", "https://•••", true},
 		{"https:/h/m?a=hunter2", "•••", true},
 		{"postgres://u:hunter2@h/db", "•••", true},
 		{"hunter2", "•••", true},
@@ -193,7 +196,9 @@ func TestShowCommand(t *testing.T) {
 		{[]string{"docker", "run", "-i", "--rm", "-e", "DB=hunter2", "--env=K=hunter2", "ghcr.io/github/mcp:v1", "stdio"}, "docker run -i --rm ghcr.io/github/mcp:v1", 4},
 		{[]string{"docker", "run", "--label", "hunter2", "img"}, "docker run", 3},
 		{[]string{"sh", "-c", "ssh host 'npx srv --key hunter2'"}, "sh", 2},
-		{[]string{"/usr/bin/npx x --key hunter2"}, "/usr/bin/npx", 1},
+		{[]string{"/usr/bin/npx x --key hunter2"}, "/usr/bin/npx", 3},
+		{[]string{"npx -y mcp-remote --token", "hunter2"}, "npx", 4},
+		{[]string{"docker run --name", "hunter2", "img"}, "docker", 4},
 		{[]string{"/gone/My App/bin", "hunter2"}, "/gone/My", 2},
 		{[]string{"TOKEN=hunter2", "x"}, "•••", 1},
 		{[]string{"sk-abcdefghijklmnopqrstuv"}, "•••", 0},
@@ -218,6 +223,9 @@ func TestSameDefinition(t *testing.T) {
 		{"remote", `{"type":"http","url":"https://h","headers":{"authorization":"Bearer ${T}"}}`, `{"url":"https://h","bearer_token_env_var":"T"}`, true},
 		{"another hidden argument", `{"command":"x","args":["a"]}`, `{"command":"x","args":["b"]}`, false},
 		{"another value", `{"command":"x","env":{"K":"v"}}`, `{"command":"x","env":{"K":"w"}}`, false},
+		{"headers from a script", `{"type":"http","url":"https://h","headersHelper":"x"}`, `{"url":"https://h"}`, false},
+		{"a setting of one agent", `{"command":"x"}`, `{"command":"x","enabled_tools":["a"]}`, false},
+		{"a value that is not text", `{"command":"x","env":{"PORT":5}}`, `{"command":"x"}`, false},
 		{"local and remote", `{"command":"x"}`, `{"url":"https://h"}`, false},
 	} {
 		if got := sameDefinition(parse(t, tt.claude), parse(t, tt.codex)); got != tt.want {
@@ -435,6 +443,12 @@ func TestPluginTwinRunsWhereTheOwnServerIsOff(t *testing.T) {
 			t.Fatalf("%+v", row.RunsWithoutAsking)
 		}
 	}
+	h.write(".claude.json", `{"mcpServers":{"l":{"type":"http","url":"https://h.example/mcp"},"m":{"type":"http","url":"https://h.example/mcp"}},"projects":{"HOME/w":{"disabledMcpServers":["l"]}}}`)
+	for _, s := range h.read().Servers {
+		if len(s.loadsIn) != 0 {
+			t.Errorf("%s loads in %v beside the second own server", s.Name, s.loadsIn)
+		}
+	}
 	h.write(".claude/plugins/installed_plugins.json", "{")
 	if Build(h.r, h.read(), Input{Now: time.Now()}).ClaudeRead {
 		t.Error("an unreadable plugin list counts as read")
@@ -469,6 +483,21 @@ func TestMeetAndCovers(t *testing.T) {
 	}
 }
 
+// What stands in args without being text is counted, and a key in place of a variable's name is masked.
+func TestDefinitionOfOddShapes(t *testing.T) {
+	d := Entry{Raw: parse(t, `{"command":"x","args":["a",5]}`)}.definition(usage.Claude)
+	if d.HiddenArgs != 2 {
+		t.Errorf("a number: %+v", d)
+	}
+	if d = (Entry{Raw: parse(t, `{"command":"x","args":"--key hunter2"}`)}).definition(usage.Claude); d.HiddenArgs != 1 {
+		t.Errorf("text: %+v", d)
+	}
+	d = Entry{Raw: parse(t, `{"url":"https://h","bearer_token_env_var":"supersecretpass"}`)}.definition(usage.Codex)
+	if d.Hidden[0].From != "•••" {
+		t.Errorf("a key: %+v", d.Hidden)
+	}
+}
+
 // Whatever a definition holds: no panic, and a marked word shows only where the program, package or script stands.
 func FuzzShow(f *testing.F) {
 	for _, seed := range []string{`a "b c"d`, `--x="a b"`, "a\vb", "https://u:p@h/x?k=v#f", "https://sk-abcdefghijklmnopqrstuvwx.h/x", "docker", "-e", ""} {
@@ -476,7 +505,7 @@ func FuzzShow(f *testing.F) {
 	}
 	f.Fuzz(func(t *testing.T, a, b, c string) {
 		words := []string{a, b, c}
-		if shown, hidden := showCommand(words); shown == "" || hidden < 0 || hidden > len(words) {
+		if shown, hidden := showCommand(words); shown == "" || hidden < 0 || hidden > len(words)+len(strings.Fields(a)) {
 			t.Fatalf("%q %d", shown, hidden)
 		}
 		if shown, _, hidden := showURL("https://h.example/mcp?" + b); b != "" && (!hidden && shown != "https://h.example/mcp") {

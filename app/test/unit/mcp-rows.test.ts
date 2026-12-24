@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildMcpRows, countServers, countText, mayBeMore, filterServers, headline, lastUsedOf, projectName, rowLastUsed, rowLine, sortServers, subtitle,
+  buildMcpRows, countServers, countText, differsUnseen, mayBeMore, filterServers, headline, lastUsedOf, projectName, rowLastUsed, rowLine, runsIn, sortServers, subtitle,
 } from '../../src/renderer/src/mcp/mcp-rows'
-import type { McpCell, McpDefinition, McpRows, McpServer, RegistryAgent } from '../../src/shared/wire'
+import type { McpCell, McpDefinition, McpRows, McpRule, McpServer, RegistryAgent } from '../../src/shared/wire'
 
 const NOW = new Date('2026-12-24T01:00:00Z')
 const supports = { skill: true, agent: true, hook: true, rule: true, logs: true, limits: true }
@@ -44,9 +44,9 @@ describe('headline', () => {
     expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, claudeRead: false })).toBe('1 MCP server found')
     expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, rulesRead: false })).toBe('1 MCP server found')
   })
-  it('says at least while a rule file is unread', () => {
+  it('claims only what the read files say while a rule file is unread', () => {
     const rows = rowsOf(server('a', has(), missing, runs(PROJECTS[0])))
-    expect(headline(rows, PROJECTS, short, { ...READ, rulesRead: false })).toBe('At least 1 MCP server runs a tool without asking in acme-api')
+    expect(headline(rows, PROJECTS, short, { ...READ, rulesRead: false })).toBe('By the files Winch could read, 1 MCP server runs a tool without asking in acme-api')
   })
   it('does not say every project when the server is off in one', () => {
     expect(head(server('a', has({ offIn: [PROJECTS[0]] }), missing, runs(null)))).toBe('1 of 1 MCP server runs a tool without asking in most projects')
@@ -140,6 +140,17 @@ describe('second line', () => {
       'acme-web · shared · waiting for approval · Local · npx -y thing',
     )
     expect(line(server('a', has(), missing, { source: 'plugin', plugin: 'figma' }))).toBe('figma plugin · Local · npx -y thing')
+  })
+  it('lists a rule that runs a plugin server only where the own one is off', () => {
+    const everywhere = { rule: 'mcp__plugin_p_l', verdict: 'allow', scope: 'global', dir: null, whole: true } as McpRule
+    const at = (dir: string | null) => server('l', has(), missing, { rules: [everywhere], runsWithoutAsking: [{ rule: everywhere.rule, dir }] })
+    expect(runsIn(at(PROJECTS[0]), everywhere)).toEqual([PROJECTS[0]])
+    expect(runsIn(at(null), everywhere)).toBeNull()
+    expect(runsIn(server('l', has(), missing, { rules: [everywhere] }), everywhere)).toEqual([])
+  })
+  it('says when only a hidden part differs', () => {
+    expect(differsUnseen(rowsOf(server('a', has(), has(), { differs: true }))[0])).toBe(true)
+    expect(differsUnseen(rowsOf(server('a', has(), has()))[0])).toBe(false)
   })
   it('counts the arguments that are not shown', () => {
     expect(line(server('a', has({ definition: def({ hiddenArgs: 3 }) })))).toBe('Local · npx -y thing · 3 arguments hidden')

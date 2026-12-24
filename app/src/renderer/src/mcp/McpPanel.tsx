@@ -9,7 +9,7 @@ import type { McpDefinition, McpRule, McpServer } from '@shared/wire'
 import { AgentToggle } from '../equipment/AgentTile'
 import { holds } from '../equipment/item-rows'
 import { PanelFrame } from '../equipment/PanelFrame'
-import { argsCount, baseName, isRemote, lastUsedOf, lastUsedWhy, projectName, PROJECT_SERVERS, readOnlyWhy, type McpRow, type McpSlot } from './mcp-rows'
+import { argsCount, baseName, differsUnseen, isRemote, lastUsedOf, lastUsedWhy, projectName, PROJECT_SERVERS, readOnlyWhy, runsIn, type McpRow, type McpSlot } from './mcp-rows'
 
 interface Names {
   short: (text: string) => string
@@ -32,7 +32,7 @@ function Definition({ definition, short }: { definition: McpDefinition; short: N
         </p>
         {address && <p className="font-mono text-xs wrap-anywhere">{short(address)}</p>}
         {!remote && !!definition.hiddenArgs && <p className="text-xs text-muted-foreground">{argsCount(definition.hiddenArgs)}, because arguments can hold secrets.</p>}
-        {remote && definition.urlHidden && <p className="text-xs text-muted-foreground">The rest of the address is hidden, because it can hold secrets.</p>}
+        {remote && definition.urlHidden && <p className="text-xs text-muted-foreground">{definition.host ? 'The rest of the address' : 'The address'} is hidden, because it can hold secrets.</p>}
         {definition.scriptMissing.map((path) => (
           <p key={path} className="text-xs wrap-anywhere text-warn-text">
             Script missing: <span className="font-mono">{short(path)}</span>
@@ -233,7 +233,7 @@ function AgentLine({ row, slot, projects, now, busy, names, onToggle, onEnabled 
   )
 }
 
-function RuleLine({ rule, names, onOpenRules }: { rule: McpRule; names: Names; onOpenRules: () => void }) {
+function RuleLine({ rule, only, names, onOpenRules }: { rule: McpRule; only: string[] | null; names: Names; onOpenRules: () => void }) {
   const verdict = rule.verdict[0].toUpperCase() + rule.verdict.slice(1)
   const where = rule.dir === null ? 'every project' : `${names.project(rule.dir)} · ${rule.scope === 'local' ? 'only you' : 'shared'}`
   return (
@@ -242,6 +242,7 @@ function RuleLine({ rule, names, onOpenRules }: { rule: McpRule; names: Names; o
         <span className="truncate font-mono text-xs" title={rule.rule}>{rule.rule}</span>
         <span className="text-xs text-muted-foreground">
           {verdict} · {where}
+          {!!only?.length && ` · runs only in ${list.format(only.map(names.project))}`}
         </span>
       </span>
       <Button variant="ghost" size="xs" className="-mr-2 shrink-0 font-normal text-muted-foreground" onClick={onOpenRules} aria-label={`Rules, for ${rule.rule}`}>
@@ -253,14 +254,13 @@ function RuleLine({ rule, names, onOpenRules }: { rule: McpRule; names: Names; o
 }
 
 function Rules({ server, names, onOpenRules }: { server: McpServer; names: Names; onOpenRules: () => void }) {
-  // The core names the project of a project's own server also for a rule that holds everywhere.
-  const runs = (r: McpRule) => r.verdict === 'allow' && server.runsWithoutAsking.some((w) => w.rule === r.rule && w.dir === (r.dir ?? server.project ?? null))
+  const runs = (r: McpRule) => runsIn(server, r)?.length !== 0
   const asked = server.rules.filter(runs)
   const rest = server.rules.filter((r) => !runs(r))
   const rows = (rules: McpRule[]) => (
     <ul className="flex flex-col">
       {rules.map((rule) => (
-        <RuleLine key={`${rule.verdict} ${rule.scope} ${rule.dir} ${rule.rule}`} rule={rule} names={names} onOpenRules={onOpenRules} />
+        <RuleLine key={`${rule.verdict} ${rule.scope} ${rule.dir} ${rule.rule}`} rule={rule} only={runsIn(server, rule)} names={names} onOpenRules={onOpenRules} />
       ))}
     </ul>
   )
@@ -315,6 +315,7 @@ export function McpPanel({ row, projects, now, busy, short, onClose, onToggle, o
       ) : (
         <p>Not known: its file could not be read.</p>
       )}
+      {differsUnseen(row) && <p className="-mt-4 text-xs text-muted-foreground">They differ in a part that is not shown here.</p>}
       {defined.some((s) => s.cell.definition!.hidden.length > 0) && (
         <p className="-mt-4 text-xs text-muted-foreground">Env and header values are never shown.{copies && ' A copy carries them.'}</p>
       )}

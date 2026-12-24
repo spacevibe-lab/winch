@@ -96,7 +96,12 @@ type Snapshot struct {
 	trusted []string
 	// claudePart and codexPart are true when a problem names a file with that agent's servers.
 	claudePart, codexPart bool
+	// Unread are the settings files that could have approved a shared server.
+	Unread []Unread
 }
+
+// Unread is a file that could not be read, with the line that says so.
+type Unread struct{ File, Line string }
 
 // Find is the server with this id.
 func (s Snapshot) Find(id string) (Server, bool) {
@@ -110,6 +115,7 @@ func (s Snapshot) Find(id string) (Server, bool) {
 // Trusted says that the person accepted Claude Code's trust dialog for the folder or one above it.
 func (s Snapshot) Trusted(dir string) bool {
 	return slices.ContainsFunc(s.trusted, func(t string) bool {
+		t, dir := textjs.Normalize(t), textjs.Normalize(dir)
 		return t == dir || strings.HasPrefix(dir, strings.TrimSuffix(t, "/")+"/")
 	})
 }
@@ -181,6 +187,7 @@ func (rd *reader) replaced() {
 		if s.Claude == nil || s.ClaudeState == Skipped || (s.Source != User && s.Source != FromPlugin) {
 			continue
 		}
+		twins := 0
 		for _, other := range rd.snap.Servers {
 			if other.Claude == nil || other.Source == FromPlugin || (other.ClaudeState != On && other.Source != Local) || other.ClaudeState == Skipped {
 				continue
@@ -197,11 +204,16 @@ func (rd *reader) replaced() {
 				}
 			case s.Source == FromPlugin:
 				s.ClaudeState, s.Skipped = Skipped, "Claude Code uses your own server "+other.Name+" with the same address or command"
-				if len(other.OffIn) > 0 {
-					s.loadsIn = other.OffIn
-					s.Skipped += ", except in the projects where that one is off"
+				// With more than one such server the plugin's loads only where all of them are off.
+				if twins++; twins == 1 {
+					s.loadsIn = slices.Clone(other.OffIn)
+				} else {
+					s.loadsIn = slices.DeleteFunc(s.loadsIn, func(dir string) bool { return !containsDir(other.OffIn, dir) })
 				}
 			}
+		}
+		if len(s.loadsIn) > 0 {
+			s.Skipped += ", except in the projects where that one is off"
 		}
 	}
 }
@@ -213,6 +225,13 @@ func (rd *reader) problem(file, reason, effect string) {
 		rd.snap.claudePart = true
 	}
 	rd.snap.Problems = append(rd.snap.Problems, file+" "+reason+", so "+effect)
+}
+
+func (rd *reader) unread(file, reason string) {
+	line := Unread{file, file + " " + reason + ", so Winch cannot tell which shared MCP servers are approved."}
+	if !slices.Contains(rd.snap.Unread, line) {
+		rd.snap.Unread = append(rd.snap.Unread, line)
+	}
 }
 
 // projects are the entries of ~/.claude.json's projects whose folder exists or cannot be looked at.
@@ -430,21 +449,32 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 		if len(shared) == 0 {
 			continue
 		}
-		project, _, projectReason := inventory.ReadConfig(textjs.JoinPath(p.dir, ".claude", "settings.json"))
-		local, _, localReason := inventory.ReadConfig(textjs.JoinPath(p.dir, ".claude", "settings.local.json"))
+		unsure := userReason != ""
+		if unsure {
+			rd.unread(rd.r.Claude.HookFile, userReason)
+		}
+		read := func(dir, name string) ojson.Value {
+			file := textjs.JoinPath(dir, ".claude", name)
+			value, _, reason := inventory.ReadConfig(file)
+			if reason != "" {
+				unsure = true
+				rd.unread(file, reason)
+			}
+			return value
+		}
+		project, local := read(p.dir, "settings.json"), read(p.dir, "settings.local.json")
 		// In a repository Claude Code keeps this file at the root, for a worktree at the main checkout's root.
-		atRoot, rootReason := ojson.Object(), ""
+		atRoot := ojson.Object()
 		if root := LocalSettingsRoot(rd.r, p.dir); root != "" {
-			atRoot, _, rootReason = inventory.ReadConfig(textjs.JoinPath(root, ".claude", "settings.local.json"))
+			atRoot = read(root, "settings.local.json")
 		}
 		approvals := approvals{user: user, project: project, local: local, root: atRoot, state: p.entry, trusted: rd.snap.Trusted(p.dir)}
-		unsure := userReason != "" || projectReason != "" || localReason != "" || rootReason != ""
 		for _, m := range shared {
 			state := approvals.of(m.Key)
 			switch {
 			case unsure && state != Rejected:
 				state = Unknown
-				rd.snap.claudePart = true // the rules of the same files carry the problem line
+				rd.snap.claudePart = true
 			case state == On && slices.Contains(p.off, m.Key):
 				state = Off
 			}

@@ -22,7 +22,7 @@ func TestMCPRowsReadsRulesAtTheRepositoryRoot(t *testing.T) {
 		"repo/.claude/settings.local.json":     `{"permissions":{"allow":["mcp__db__*"]}}`,
 		"repo/sub/README":                      "",
 		".claude/settings.json":                "{}",
-		".claude.json":                         `{"mcpServers":{"db":{"command":"x"}},"projects":{"HOME/repo/sub":{},"HOME/solo":{}}}`,
+		".claude.json":                         `{"mcpServers":{"db":{"command":"x"}},"projects":{"HOME/repo/sub":{},"HOME/solo/":{},"HOME/repo/sub/README":{}}}`,
 		"solo/.claude/settings.local.json":     `{"permissions":{"allow":["mcp__db__solo"]}}`,
 		"repo/sub/.claude/settings.local.json": `{"permissions":{"allow":["mcp__db__*"]}}`,
 	} {
@@ -51,5 +51,38 @@ func TestMCPRowsReadsRulesAtTheRepositoryRoot(t *testing.T) {
 	runs := rows.Servers[0].RunsWithoutAsking
 	if len(runs) != 2 || len(rows.Servers[0].Rules) != 2 || *runs[0].Dir != filepath.Join(dir, "repo/sub") || *runs[1].Dir != filepath.Join(dir, "solo") {
 		t.Fatalf("%+v", runs)
+	}
+}
+
+// A settings file that could have approved a shared server is named, also where the rules accept it.
+func TestMCPRowsNamesAnUnreadApprovalFile(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		".claude/settings.json":         "{}",
+		".claude.json":                  `{"projects":{"HOME/w":{}}}`,
+		"w/.mcp.json":                   `{"mcpServers":{"db":{"command":"x"}}}`,
+		"w/.claude/settings.local.json": "",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(strings.ReplaceAll(text, "HOME", dir)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Config{Test: true, UserHome: dir}
+	r, err := roots.Resolve(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg, r, proc.NewFixture(nil, nil, nil, 0), nil)
+	defer s.Close()
+	rows, err := s.mcpRows(context.Background(), none{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows.ClaudeRead || len(rows.Problems) != 1 || !strings.Contains(rows.Problems[0], "settings.local.json") {
+		t.Fatalf("%+v", rows)
 	}
 }
