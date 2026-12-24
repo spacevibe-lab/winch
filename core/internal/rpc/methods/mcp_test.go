@@ -13,15 +13,18 @@ import (
 )
 
 // Claude Code keeps settings.local.json at the root of a repository, so a rule there holds in a project under it, and
-// only there when the root itself is no project.
+// only there when the root itself is no project. The same rule in both files counts once, and a folder without session
+// logs counts too.
 func TestMCPRowsReadsRulesAtTheRepositoryRoot(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"repo/.git/HEAD":                   "",
-		"repo/.claude/settings.local.json": `{"permissions":{"allow":["mcp__db__*"]}}`,
-		"repo/sub/README":                  "",
-		".claude/settings.json":            "{}",
-		".claude.json":                     `{"mcpServers":{"db":{"command":"x"}},"projects":{"HOME/repo/sub":{}}}`,
+		"repo/.git/HEAD":                       "",
+		"repo/.claude/settings.local.json":     `{"permissions":{"allow":["mcp__db__*"]}}`,
+		"repo/sub/README":                      "",
+		".claude/settings.json":                "{}",
+		".claude.json":                         `{"mcpServers":{"db":{"command":"x"}},"projects":{"HOME/repo/sub":{},"HOME/solo":{}}}`,
+		"solo/.claude/settings.local.json":     `{"permissions":{"allow":["mcp__db__solo"]}}`,
+		"repo/sub/.claude/settings.local.json": `{"permissions":{"allow":["mcp__db__*"]}}`,
 	} {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -46,7 +49,7 @@ func TestMCPRowsReadsRulesAtTheRepositoryRoot(t *testing.T) {
 		t.Fatalf("%+v", rows)
 	}
 	runs := rows.Servers[0].RunsWithoutAsking
-	if len(runs) != 1 || runs[0].Dir == nil || *runs[0].Dir != filepath.Join(dir, "repo/sub") {
+	if len(runs) != 2 || len(rows.Servers[0].Rules) != 2 || *runs[0].Dir != filepath.Join(dir, "repo/sub") || *runs[1].Dir != filepath.Join(dir, "solo") {
 		t.Fatalf("%+v", runs)
 	}
 }

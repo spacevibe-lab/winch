@@ -63,6 +63,8 @@ type Row struct {
 	Cells             map[string]Cell `json:"cells"`
 	Rules             []Rule          `json:"rules"`
 	RunsWithoutAsking []Free          `json:"runsWithoutAsking"`
+	// Differs says that the two agents hold different definitions, also where the shell cannot see the difference.
+	Differs bool `json:"differs"`
 }
 
 // Rows is the mcp.rows result.
@@ -138,6 +140,7 @@ func Build(r roots.Roots, snap Snapshot, in Input) Rows {
 		out.Servers = append(out.Servers, Row{
 			ID: s.ID(), Name: s.Name, Source: s.Source, Plugin: s.Plugin, Project: s.Project,
 			Cells: map[string]Cell{string(usage.Claude): claude, string(usage.Codex): codex}, Rules: rules, RunsWithoutAsking: free,
+			Differs: s.Claude != nil && s.Codex != nil && !sameDefinition(s.Claude.Raw, s.Codex.Raw),
 		})
 	}
 	return out
@@ -315,34 +318,44 @@ func rulesOf(s Server, all []Rule, trusted func(dir string) bool) (rules []Rule,
 		r.Whole = !part && covers(tool, every)
 		rules = append(rules, r)
 	}
-	if s.ClaudeState != On {
+	if s.ClaudeState != On && len(s.loadsIn) == 0 {
 		return rules, free
 	}
 	seen := map[string]bool{}
 	for _, r := range rules {
-		if r.Verdict != "allow" || (r.Dir != nil && (containsDir(s.OffIn, *r.Dir) || containsDir(s.ReplacedIn, *r.Dir))) {
+		if r.Verdict != "allow" || (r.Scope == "project" && r.Dir != nil && !trusted(*r.Dir)) {
 			continue
 		}
-		if r.Scope == "project" && r.Dir != nil && !trusted(*r.Dir) {
-			continue
+		dirs := []*string{r.Dir}
+		if r.Dir == nil && here != "" {
+			dirs = []*string{&here}
+		}
+		if len(s.loadsIn) > 0 {
+			dirs = nil
+			for _, dir := range s.loadsIn {
+				if r.Dir == nil || textjs.Normalize(*r.Dir) == textjs.Normalize(dir) {
+					dirs = append(dirs, &dir)
+				}
+			}
 		}
 		tool, _ := pattern(r)
-		beaten := slices.ContainsFunc(rules, func(o Rule) bool {
-			other, part := pattern(o)
-			reaches := here != "" || o.Dir == nil || (r.Dir != nil && *o.Dir == *r.Dir)
-			return o.Verdict != "allow" && reaches && ((!part && covers(other, tool)) || textjs.Trim(o.Rule) == textjs.Trim(r.Rule))
-		})
-		dir := r.Dir
-		if dir == nil && here != "" {
-			dir = &here
-		}
-		key := r.Rule
-		if dir != nil {
-			key += "\x00" + *dir
-		}
-		if !beaten && !seen[key] {
-			seen[key] = true
-			free = append(free, Free{Rule: r.Rule, Dir: dir})
+		for _, dir := range dirs {
+			if dir != nil && (containsDir(s.OffIn, *dir) || containsDir(s.ReplacedIn, *dir)) {
+				continue
+			}
+			beaten := slices.ContainsFunc(rules, func(o Rule) bool {
+				other, part := pattern(o)
+				reaches := o.Dir == nil || (dir != nil && textjs.Normalize(*o.Dir) == textjs.Normalize(*dir))
+				return o.Verdict != "allow" && reaches && ((!part && covers(other, tool)) || textjs.Trim(o.Rule) == textjs.Trim(r.Rule))
+			})
+			key := r.Rule
+			if dir != nil {
+				key += "\x00" + *dir
+			}
+			if !beaten && !seen[key] {
+				seen[key] = true
+				free = append(free, Free{Rule: r.Rule, Dir: dir})
+			}
 		}
 	}
 	return rules, free

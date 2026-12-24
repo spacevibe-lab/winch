@@ -139,78 +139,89 @@ func TestUnreadableFilesAreNotEmpty(t *testing.T) {
 	}
 }
 
-func TestMasking(t *testing.T) {
-	for _, tt := range []struct{ in, want string }{
-		{"https://mcp.linear.app/mcp", "https://mcp.linear.app/mcp"},
-		{"https://user:pass@h.example/x", "https://•••@h.example/x"},
-		{"https://h.example/mcp?key=abc&team=x#frag", "https://h.example/mcp?key=•••&team=•••#•••"},
-		{"https://h.example/s/4f9a8c7b6d5e4f3a2b1c/mcp", "https://h.example/s/•••/mcp"},
-		{"https://h.example/${TEAM}/mcp?key=${KEY}", "https://h.example/${TEAM}/mcp?key=${KEY}"},
-		{"https://h.example/?k=${KEY:-hunter2}", "https://h.example/?k=•••"},
-		{"https://h.example/m;jsessionid=hunter2/x", "https://h.example/m;jsessionid=•••/x"},
-		{"https://u:hunter2#a@h/m", "https://•••"},
-		{"postgres://u:ab/hunter2@h/db", "postgres://•••"},
-		{"postgres://u:1/hunter2@h/db", "postgres://•••"},
-		{"https:/h/m?a=hunter2", "•••"},
-		{"${BASE}/mcp?k=hunter2", "${BASE}/mcp?k=•••"},
-		{"https://h.example/@scope/mcp", "https://h.example/@scope/mcp"},
-		{"https://h.example/v2025-04-08/mcp", "https://h.example/v2025-04-08/mcp"},
+func TestShowURL(t *testing.T) {
+	for _, tt := range []struct {
+		in, want string
+		hidden   bool
+	}{
+		{"https://mcp.linear.app/mcp", "https://mcp.linear.app/mcp", false},
+		{"https://api.githubcopilot.com/mcp/", "https://api.githubcopilot.com/mcp/", false},
+		{"http://localhost:3000/api/v1/sse", "http://localhost:3000/api/v1/sse", false},
+		{"http://[::1]:80", "http://[::1]:80", false},
+		{"https://h.example/${TEAM}/mcp", "https://h.example/${TEAM}/mcp", false},
+		{"${BASE}/mcp", "${BASE}/mcp", false},
+		{"${BASE}/mcp?k=hunter2", "${BASE}/mcp", true},
+		{"https://user:hunter2@h.example/mcp", "https://h.example/mcp", true},
+		{"https://h.example/mcp?key=hunter2#x", "https://h.example/mcp", true},
+		{"https://h.example/s/hunter2/mcp", "https://h.example/…", true},
+		{"https://h.example/mcp;jsessionid=hunter2", "https://h.example/mcp", true},
+		{"https://me:hunt;er2@h.example/mcp", "https://•••", true},
+		{"https://u:12/hunter2@h/m", "https://•••", true},
+		{"https://u:hunter#2@h/m", "https://•••", true},
+		{"https://sk-abcdefghijklmnopqrstuvwx1.h.io/mcp", "https://•••", true},
+		{"https://token=abcdefghij/mcp", "https://•••", true},
+		{"https://h;password=hunter2/mcp", "https://h", true},
+		{"https:/h/m?a=hunter2", "•••", true},
+		{"postgres://u:hunter2@h/db", "•••", true},
+		{"hunter2", "•••", true},
 	} {
-		if got := maskURL(tt.in); got != tt.want {
-			t.Errorf("maskURL(%q) = %q, want %q", tt.in, got, tt.want)
+		got, host, hidden := showURL(tt.in)
+		if got != tt.want || hidden != tt.hidden || strings.Contains(got+host, "hunter2") {
+			t.Errorf("showURL(%q) = %q, %v, want %q, %v", tt.in, got, hidden, tt.want, tt.hidden)
 		}
 	}
+}
+
+func TestShowCommand(t *testing.T) {
 	for _, tt := range []struct {
-		in   []string
-		want string
+		in     []string
+		want   string
+		hidden int
 	}{
-		{[]string{"npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/x/work"}, "npx -y @modelcontextprotocol/server-filesystem /Users/x/work"},
-		{[]string{"npx", "@playwright/mcp@latest"}, "npx @playwright/mcp@latest"},
-		{[]string{"x", "--api-key", "hunter2"}, "x --api-key •••"},
-		{[]string{"x", "--api-key=hunter2"}, "x --api-key=•••"},
-		{[]string{"x", "--api-key", "--verbose"}, "x --api-key --verbose"},
-		{[]string{"npx", "mcp-remote", "https://h/mcp", "--header", "X-Thing: hunter2"}, "npx mcp-remote https://h/mcp --header X-Thing:•••"},
-		{[]string{"docker", "run", "-e", "DB=hunter2", "-e", "NAME", "img"}, "docker run -e DB=••• -e NAME img"},
-		{[]string{"npx", "server-postgres", "postgresql://u:hunter2@localhost:5432/db"}, "npx server-postgres postgresql://•••@localhost:5432/db"},
-		{[]string{"x", "a1b2c3d4e5f6a7b8c9d0"}, "x •••"},
-		{[]string{"x", "sk-abcdefghijklmnopqrstuv"}, "x •••"},
-		{[]string{"node", "/w/a1b2c3d4e5f6a7b8c9d0/index.js"}, "node /w/a1b2c3d4e5f6a7b8c9d0/index.js"},
-		{[]string{"x", "/a1b2c3d4e5f6a7b8c9d0/k"}, "x /•••/k"},
-		{[]string{"x", "--token", "${TOKEN}"}, "x --token ${TOKEN}"},
-		{[]string{"sh", "-lc", "/usr/local/bin/foo --key hunter2 -v"}, "sh -lc /usr/local/bin/foo --key ••• -v"},
-		{[]string{"sh", "-c", "npx foo --pat 'hunter2 x' | tee /tmp/log"}, "sh -c npx foo --pat '•••' | tee /tmp/log"},
-		{[]string{"sh", "-c", `docker run -e FOO=hunter2 -H "X-Thing: hunter2 y" img`}, `sh -c docker run -e FOO=••• -H "X-Thing:•••" img`},
-		{[]string{"env", "DB_PASS=hunter2", "GITHUB_PAT=hunter2", "x"}, "env DB_PASS=••• GITHUB_PAT=••• x"},
-		{[]string{"x", "--pass", "hunter2", "--passphrase", "hunter2", "-eAPI=hunter2"}, "x --pass ••• --passphrase ••• -eAPI=•••"},
-		{[]string{"x", "Server=db;Pwd=hunter2;Mode=ro"}, "x Server=db;Pwd=•••;Mode=ro"},
-		{[]string{"/usr/bin/npx x https://h/p?sid=hunter2"}, "/usr/bin/npx x https://h/p?sid=•••"},
-		{[]string{"x", "/hook/v1/a8Kd93LqpZ71mXc0Rt5V"}, "x /hook/v1/•••"},
-		{[]string{"x", "--db-pass=hunter2", "--auth.token", "hunter2", "--secret-id", "hunter2", "--token:hunter2", "/token:hunter2"}, "x --db-pass=••• --auth.token ••• --secret-id ••• --token:••• /token:•••"},
-		{[]string{"curl", "-u", "me:hunter2", "-HX-Foo: hunter2", "--header", "Authorization hunter2"}, "curl -u me:••• -HX-Foo:••• --header •••"},
-		{[]string{"sh", "-c", "export FOO_PASS=hunter2; run"}, "sh -c export FOO_PASS=••• run"},
-		{[]string{"x", `{"pass":"hunter2","mode":"ro"}`}, `x {"pass":•••,"mode":"ro"}`},
-		{[]string{"x", "--token", "-hunter2"}, "x --token •••"},
-		{[]string{"x", "--token\u00a0hunter2"}, "x --token\u00a0•••"},
-		{[]string{"x", "u:hunter2@h/m", "h/m?a=hunter2", "npm:pkg@1.2.3", "${K-hunter2}"}, "x u:•••@h/m h/m?a=••• npm:pkg@1.2.3 ${K-•••}"},
-		{[]string{"uvx", "--from", "git+https://github.com/o/r@main", "mcp-server", "--port", "8080", "--config", "production.json"}, "uvx --from git+https://github.com/o/r@main mcp-server --port 8080 --config production.json"},
-		{[]string{"sh", "-c", `npx -y notes-mcp --dir "/w" --title="My Notes"`}, `sh -c npx -y notes-mcp --dir "/w" --title="My Notes"`},
-		{[]string{"foo", "--config", `{"name": "My server"}`}, `foo --config {"name": "My server"}`},
-		{[]string{"sh", "-c", `cd "$HOME/My Projects"/a && node x`}, `sh -c cd "$HOME/My Projects"/a && node x`},
-		{[]string{"x", `["a b"]`, "a\vb", "don't stop don't"}, "x [\"a b\"] a\vb don't stop don't"},
-		{[]string{"x", `{"headers":{"Authorization":"Bearer hunter2 x"}}`}, `x {"headers":{"Authorization":•••}}`},
-		{[]string{"sh", "-c", "TOKEN=hunter2 npx -y @org/server --port 80"}, "sh -c TOKEN=••• npx -y @org/server --port 80"},
-		{[]string{"env", "DB_PASS=my hunter2", "x"}, "env DB_PASS=••• x"},
-		{[]string{"sh", "-c", "npx foo \\\n --token \\\n hunter2"}, "sh -c npx foo --token •••"},
-		{[]string{"x", "--connection=jdbc:sqlserver://h:1433;databaseName=app;user=sa;password=hunter2;encrypt=true"}, "x --connection=jdbc:sqlserver://h:1433;•••"},
-		{[]string{"curl", "--user=me:hunter2", "-ume:hunter2", "--authorization", "hunter2", "--auth-header", "hunter2"}, "curl --user=me:••• -ume:••• --authorization ••• --auth-header •••"},
-		{[]string{"x", "{'pass': 'hunter2'}"}, "x {'pass': •••}"},
-		{[]string{"docker", "run", "--user", "1000:1000", "img", "--max-tokens", "8000", "--tokenizer=cl100k"}, "docker run --user 1000:1000 img --max-tokens 8000 --tokenizer=cl100k"},
-		{[]string{"x", "--path=/w", "--compat", "on"}, "x --path=/w --compat on"},
-		{[]string{"x", "postgresql://u:hunter#2@localhost/db"}, "x postgresql://•••"},
-		{[]string{"x", "${A:-hunter2}"}, "x ${A:-•••}"},
+		{[]string{"npx", "-y", "@upstash/context7-mcp"}, "npx -y @upstash/context7-mcp", 0},
+		{[]string{"npx", "@playwright/mcp@latest"}, "npx @playwright/mcp@latest", 0},
+		{[]string{"npx", "-y", "@modelcontextprotocol/server-filesystem", "/Users/x/work"}, "npx -y @modelcontextprotocol/server-filesystem", 1},
+		{[]string{"npx", "mcp-remote", "https://h/mcp", "--header", "X: hunter2"}, "npx mcp-remote", 3},
+		{[]string{"npx", "--key", "hunter2", "pkg"}, "npx", 3},
+		{[]string{"npx", "a1b2c3d4e5f6a7b8c9d0"}, "npx", 1},
+		{[]string{"uvx", "mcp-server-git==1.2.3", "--repo", "/w"}, "uvx mcp-server-git==1.2.3", 2},
+		{[]string{"uv", "run", "server.py"}, "uv run server.py", 0},
+		{[]string{"uv", "--directory", "/w", "run", "x"}, "uv", 4},
+		{[]string{"node", "/w/a1b2c3d4e5f6a7b8c9d0/index.js", "hunter2"}, "node /w/a1b2c3d4e5f6a7b8c9d0/index.js", 1},
+		{[]string{"node", "/w/x.js?key=hunter2.js"}, "node", 1},
+		{[]string{"python3.12", "-u", "-m", "my.server", "--pin", "1"}, "python3.12 -u -m my.server", 2},
+		{[]string{"docker", "run", "-i", "--rm", "-e", "DB=hunter2", "--env=K=hunter2", "ghcr.io/github/mcp:v1", "stdio"}, "docker run -i --rm ghcr.io/github/mcp:v1", 4},
+		{[]string{"docker", "run", "--label", "hunter2", "img"}, "docker run", 3},
+		{[]string{"sh", "-c", "ssh host 'npx srv --key hunter2'"}, "sh", 2},
+		{[]string{"/usr/bin/npx x --key hunter2"}, "/usr/bin/npx", 1},
+		{[]string{"/gone/My App/bin", "hunter2"}, "/gone/My", 2},
+		{[]string{"TOKEN=hunter2", "x"}, "•••", 1},
+		{[]string{"sk-abcdefghijklmnopqrstuv"}, "•••", 0},
+		{[]string{"${HOME}/bin/x", "hunter2"}, "${HOME}/bin/x", 1},
+		{[]string{"github-mcp", "hunter2"}, "github-mcp", 1},
+		{[]string{""}, "•••", 0},
+		{[]string{"  "}, "•••", 1},
 	} {
-		if got := strings.Join(maskArgs(tt.in), " "); got != tt.want {
-			t.Errorf("maskArgs(%q) = %q, want %q", tt.in, got, tt.want)
+		if got, hidden := showCommand(tt.in); got != tt.want || hidden != tt.hidden {
+			t.Errorf("showCommand(%q) = %q, %d, want %q, %d", tt.in, got, hidden, tt.want, tt.hidden)
+		}
+	}
+}
+
+func TestSameDefinition(t *testing.T) {
+	for _, tt := range []struct {
+		name, claude, codex string
+		want                bool
+	}{
+		{"local", `{"command":"x","args":["a"],"env":{"K":"v","P":"${P}"}}`, `{"command":"x","args":["a"],"env":{"K":"v"},"env_vars":["P"]}`, true},
+		{"no type and no args", `{"type":"stdio","command":"x"}`, `{"command":"x","enabled":false}`, true},
+		{"remote", `{"type":"http","url":"https://h","headers":{"authorization":"Bearer ${T}"}}`, `{"url":"https://h","bearer_token_env_var":"T"}`, true},
+		{"another hidden argument", `{"command":"x","args":["a"]}`, `{"command":"x","args":["b"]}`, false},
+		{"another value", `{"command":"x","env":{"K":"v"}}`, `{"command":"x","env":{"K":"w"}}`, false},
+		{"local and remote", `{"command":"x"}`, `{"url":"https://h"}`, false},
+	} {
+		if got := sameDefinition(parse(t, tt.claude), parse(t, tt.codex)); got != tt.want {
+			t.Errorf("%s: %v", tt.name, got)
 		}
 	}
 }
@@ -409,6 +420,33 @@ func TestProjectDenyOnAProjectServer(t *testing.T) {
 	}
 }
 
+// A plugin's server the person's own one stands in for loads where that one is off, so an allow rule counts there.
+func TestPluginTwinRunsWhereTheOwnServerIsOff(t *testing.T) {
+	h := newHome(t, map[string]string{
+		".claude/settings.json":                  `{"enabledPlugins":{"p@m":true}}`,
+		".claude/plugins/installed_plugins.json": `{"plugins":{"p@m":[{"installPath":"HOME/.claude/plugins/p"}]}}`,
+		".claude/plugins/p/.mcp.json":            `{"l":{"type":"http","url":"https://h.example/mcp"}}`,
+		".claude.json":                           `{"mcpServers":{"l":{"type":"http","url":"https://h.example/mcp"}},"projects":{"HOME/w":{"disabledMcpServers":["l"]}}}`,
+		"w/a":                                    "",
+	})
+	rows := Build(h.r, h.read(), Input{Now: time.Now(), Rules: []Rule{{Rule: "mcp__plugin_p_l", Verdict: "allow", Scope: "global"}}})
+	for _, row := range rows.Servers {
+		if row.Source == FromPlugin && (len(row.RunsWithoutAsking) != 1 || *row.RunsWithoutAsking[0].Dir != h.dir+"/w") {
+			t.Fatalf("%+v", row.RunsWithoutAsking)
+		}
+	}
+	h.write(".claude/plugins/installed_plugins.json", "{")
+	if Build(h.r, h.read(), Input{Now: time.Now()}).ClaudeRead {
+		t.Error("an unreadable plugin list counts as read")
+	}
+	h.write("w/.mcp.json", `{"mcpServers":{"db":{"command":"x"}}}`)
+	h.write("w/.claude/settings.local.json", "{")
+	h.write(".claude/plugins/installed_plugins.json", `{"plugins":{}}`)
+	if Build(h.r, h.read(), Input{Now: time.Now()}).ClaudeRead {
+		t.Error("an unreadable approval file counts as read")
+	}
+}
+
 func TestMeetAndCovers(t *testing.T) {
 	for _, tt := range []struct {
 		a, b           string
@@ -431,15 +469,19 @@ func TestMeetAndCovers(t *testing.T) {
 	}
 }
 
-// Whatever an argument holds, masking ends and does not panic.
-func FuzzMaskArgs(f *testing.F) {
-	for _, seed := range []string{`a "b c"d`, `--x="a b"`, "a\vb", `{"a": "b c"}`, "https://u:p@h/x?k=v#f", "\\ x", "' \""} {
-		f.Add("-c", seed)
+// Whatever a definition holds: no panic, and a marked word shows only where the program, package or script stands.
+func FuzzShow(f *testing.F) {
+	for _, seed := range []string{`a "b c"d`, `--x="a b"`, "a\vb", "https://u:p@h/x?k=v#f", "https://sk-abcdefghijklmnopqrstuvwx.h/x", "docker", "-e", ""} {
+		f.Add("npx", seed, "x")
 	}
-	f.Fuzz(func(t *testing.T, a, b string) {
-		if got := maskArgs([]string{a, b}); len(got) != 2 {
-			t.Fatalf("%q", got)
+	f.Fuzz(func(t *testing.T, a, b, c string) {
+		words := []string{a, b, c}
+		if shown, hidden := showCommand(words); shown == "" || hidden < 0 || hidden > len(words) {
+			t.Fatalf("%q %d", shown, hidden)
 		}
-		maskURL(b)
+		if shown, _, hidden := showURL("https://h.example/mcp?" + b); b != "" && (!hidden && shown != "https://h.example/mcp") {
+			t.Fatalf("%q", shown)
+		}
+		showURL(b)
 	})
 }

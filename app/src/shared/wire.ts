@@ -124,8 +124,10 @@ export interface McpHidden {
 
 export interface McpDefinition {
   transport: 'stdio' | 'http' | 'sse' | 'ws' | 'unknown'
-  command?: string // local: the command with its arguments, secrets masked
-  url?: string // remote: secrets masked
+  command?: string // local: the program and the package, image or script it runs
+  hiddenArgs?: number // how many arguments `command` leaves out
+  url?: string // remote: the scheme, the host and a path of well-known words
+  urlHidden?: boolean // the address holds more than `url`
   host?: string
   hidden: McpHidden[]
   scriptMissing: string[] // the script paths it names, when none of them exists; else empty
@@ -169,6 +171,7 @@ export interface McpServer {
   cells: Record<McpAgent, McpCell>
   rules: McpRule[] // the Claude Code rules that name it
   runsWithoutAsking: { rule: string; dir: string | null }[] // the allow rules that no ask or deny rule beats
+  differs: boolean // the two agents hold different definitions, also where only hidden parts differ
 }
 
 export interface McpRows {

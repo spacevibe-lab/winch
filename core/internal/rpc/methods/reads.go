@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	"winch.spacevibe.dev/core/internal/clean"
+	"winch.spacevibe.dev/core/internal/fsx"
 	"winch.spacevibe.dev/core/internal/inventory"
 	"winch.spacevibe.dev/core/internal/mcp"
 	"winch.spacevibe.dev/core/internal/rpc"
@@ -46,42 +48,50 @@ func (s *Services) mcpRows(ctx context.Context, _ none) (mcp.Rows, error) {
 		return mcp.Rows{}, err
 	}
 	scopes := []rules.Scope{rules.Global}
+	// A folder Claude Code knows counts without session logs too.
 	folders := slices.Clone(projects)
-	under := map[string][]string{} // a repository's root, whose local settings count in the projects under it
-	for _, dir := range projects {
-		scopes = append(scopes, rules.ProjectScope(dir), rules.LocalScope(dir))
-	}
-	// A folder Claude Code knows is no project here until it has settings of its own; the root's count in it anyway.
 	for _, dir := range snap.Projects {
-		if !slices.Contains(folders, dir) {
+		if !slices.Contains(folders, dir) && fsx.RealPath(filepath.Join(dir, ".claude")) != fsx.RealPath(s.roots.Claude.Root) {
 			folders = append(folders, dir)
 		}
 	}
+	under := map[string][]string{} // a repository's root, whose local settings count in the folders under it
 	for _, dir := range folders {
+		scopes = append(scopes, rules.ProjectScope(dir), rules.LocalScope(dir))
 		if root := mcp.LocalSettingsRoot(s.roots, dir); root != "" {
 			under[root] = append(under[root], dir)
 		}
 	}
+	known := slices.Clone(folders)
 	for _, root := range slices.Sorted(maps.Keys(under)) {
-		if !slices.Contains(projects, root) {
+		if !slices.Contains(folders, root) {
 			scopes = append(scopes, rules.LocalScope(root))
-			folders = append(folders, root)
+			known = append(known, root)
 		}
 	}
-	listing, err := rules.NewStore(s.roots, func() []string { return folders }).ListRules(scopes...)
+	listing, err := rules.NewStore(s.roots, func() []string { return known }).ListRules(scopes...)
 	if err != nil {
 		return mcp.Rows{}, err
 	}
 	in := mcp.Input{Now: s.now()}
-	for _, r := range listing.Rules {
-		rule := mcp.Rule{Rule: r.Rule, Verdict: string(r.Verdict), Scope: string(r.Scope), Dir: r.Dir}
-		if r.Dir == nil || slices.Contains(projects, *r.Dir) || slices.Contains(snap.Projects, *r.Dir) {
-			in.Rules = append(in.Rules, rule)
+	seen := map[string]bool{}
+	add := func(r rules.Rule, dir *string) {
+		key := string(r.Verdict) + "\x00" + string(r.Scope) + "\x00" + r.Rule
+		if dir != nil {
+			key += "\x00" + *dir
 		}
-		if r.Dir != nil && rule.Scope == "local" {
+		if !seen[key] {
+			seen[key] = true
+			in.Rules = append(in.Rules, mcp.Rule{Rule: r.Rule, Verdict: string(r.Verdict), Scope: string(r.Scope), Dir: dir})
+		}
+	}
+	for _, r := range listing.Rules {
+		if r.Dir == nil || slices.Contains(folders, *r.Dir) {
+			add(r, r.Dir)
+		}
+		if r.Dir != nil && string(r.Scope) == "local" {
 			for _, dir := range under[*r.Dir] {
-				rule.Dir = &dir
-				in.Rules = append(in.Rules, rule)
+				add(r, &dir)
 			}
 		}
 	}

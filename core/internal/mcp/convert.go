@@ -57,6 +57,27 @@ func Convert(from usage.CLI, name string, raw ojson.Value) Conversion {
 	return c
 }
 
+// sameDefinition says that both agents start or reach the same server with the same values.
+func sameDefinition(claude, codex ojson.Value) bool {
+	c := toClaude(codex)
+	return c.Refused == "" && slices.Equal(fingerprint(claude), fingerprint(c.JSON))
+}
+
+func fingerprint(raw ojson.Value) []string {
+	address, _ := raw.StringMember("url")
+	env, _ := pairsOf(raw, "env")
+	headers, _ := pairsOf(raw, "headers")
+	var values []string
+	for _, p := range env {
+		values = append(values, "env\x00"+p.key+"\x00"+p.value)
+	}
+	for _, p := range headers {
+		values = append(values, "header\x00"+strings.ToLower(p.key)+"\x00"+p.value)
+	}
+	slices.Sort(values)
+	return append(append(commandWords(raw), "\x00", transportOf(usage.Claude, raw), address), values...)
+}
+
 type pair struct{ key, value string }
 
 // pairsOf is a string → string object; ok is false for any other shape. A missing key is empty.
@@ -102,7 +123,7 @@ func dropsOf(raw ojson.Value, kept ...string) []string {
 	for _, m := range members {
 		if !keep[m.Key] {
 			keep[m.Key] = true
-			out = append(out, m.Key)
+			out = append(out, shownName(m.Key))
 		}
 	}
 	return out

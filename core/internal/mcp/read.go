@@ -65,6 +65,8 @@ type Server struct {
 	// ReplacedIn are the projects where a shared or local server takes the place of this user server.
 	ReplacedIn []string
 	Skipped    string
+	// loadsIn are the projects a skipped plugin's server loads in all the same: where the person's own one is off.
+	loadsIn []string
 }
 
 // ID names the server on the wire. It holds no secret and stays the same while the definition changes.
@@ -196,6 +198,7 @@ func (rd *reader) replaced() {
 			case s.Source == FromPlugin:
 				s.ClaudeState, s.Skipped = Skipped, "Claude Code uses your own server "+other.Name+" with the same address or command"
 				if len(other.OffIn) > 0 {
+					s.loadsIn = other.OffIn
 					s.Skipped += ", except in the projects where that one is off"
 				}
 			}
@@ -332,7 +335,10 @@ func (rd *reader) userServers(state ojson.Value, projects []claudeProject, codex
 }
 
 func (rd *reader) pluginServers(projects []claudeProject) {
-	plugins, problems, _ := inventory.EnabledPlugins(rd.r)
+	plugins, problems, known := inventory.EnabledPlugins(rd.r)
+	if !known {
+		rd.snap.claudePart = true
+	}
 	rd.snap.Problems = append(rd.snap.Problems, problems...)
 	for _, p := range plugins {
 		found := map[string]Entry{}
@@ -438,6 +444,7 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 			switch {
 			case unsure && state != Rejected:
 				state = Unknown
+				rd.snap.claudePart = true // the rules of the same files carry the problem line
 			case state == On && slices.Contains(p.off, m.Key):
 				state = Off
 			}
@@ -452,7 +459,7 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 // repository. "" when that is dir itself, or the home folder.
 func LocalSettingsRoot(r roots.Roots, dir string) string {
 	root := repositoryRoot(dir)
-	if root == dir || root == "" || textjs.JoinPath(root, ".claude") == r.Claude.Root {
+	if root == dir || root == "" || fsx.PathPresence(root) == fsx.Missing || textjs.JoinPath(root, ".claude") == r.Claude.Root {
 		return ""
 	}
 	return root

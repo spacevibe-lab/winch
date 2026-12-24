@@ -345,7 +345,7 @@ type CleanMoveResult = {
 }
 ```
 
-MCP servers (Go: [mcp/rows.go](../../core/internal/mcp/rows.go), [mcp/definition.go](../../core/internal/mcp/definition.go); TypeScript, member by member: the `Mcp*` types of [`wire.ts`](../../app/src/shared/wire.ts)). Every command and address on it is masked, and an env or header value is never on it ([mcp.md](mcp.md)).
+MCP servers (Go: [mcp/rows.go](../../core/internal/mcp/rows.go), [mcp/definition.go](../../core/internal/mcp/definition.go); TypeScript, member by member: the `Mcp*` types of [`wire.ts`](../../app/src/shared/wire.ts)). A command and an address on it hold only their harmless parts, and an env or header value is never on it ([mcp.md](mcp.md)).
 
 Limits. The shape follows the projection the frozen [`limits.json`](../../core/testdata/fixtures/golden/limits.json) golden uses, which the Go test compares against; `statusline` sits beside the entries, outside that projection. Its timestamps (`at`, `resetsAt`, `statusline.at`) are seconds since 1970 as numbers (fractions allowed), the one place this protocol does not use ISO text; do not convert them.
 

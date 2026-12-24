@@ -12,7 +12,7 @@ Reference pages for the engine (the Go core) and the shell's link to it: where e
 | Mutations: every write to a CLI's configuration, the journal, Undo, restorable copies, the write lock, and the JSON and TOML handling writes depend on | [mutations.md](mutations.md) | `core/internal/mutate`, `core/internal/fsx`, `core/internal/ojson`, `core/internal/toml`, `core/internal/findings` (the Keep list, journaled like a config edit) |
 | Activity: sessions running now, their titles, failed commands and open tool calls, and Stop | [activity.md](activity.md) | `core/internal/activity`, `core/internal/proc`, `core/internal/textjs`, `core/internal/redact` |
 | Rules: the permission entries of Claude Code's settings, the capability grid, and the read-only summary of Codex permissions | [rules.md](rules.md) | `core/internal/rules` |
-| MCP servers of both CLIs: where they are defined, approval, masking, the copy between the two formats | [mcp.md](mcp.md) | `core/internal/mcp`, `core/internal/mutate/mcp.go` |
+| MCP servers of both CLIs: where they are defined, approval, what is hidden, the copy between the two formats | [mcp.md](mcp.md) | `core/internal/mcp`, `core/internal/mutate/mcp.go` |
 | Clean: session logs by age, the cache allowlist and its evidence, the move to the macOS Trash, its Undo, and the usage archive that keeps a moved log's counts | [clean.md](clean.md) | `core/internal/clean`, `core/internal/mutate` (system-trash), `core/internal/usage` (archive) |
 | Shell data flow: main process, preload bridge and renderer, how a call and a notification travel | [shell-data-flow.md](shell-data-flow.md) | `app/src` |
 

@@ -46,9 +46,6 @@ export function projectName(path: string, known: string[], short: (path: string)
 
 export const isRemote = (d: McpDefinition | null) => d !== null && (d.transport === 'http' || d.transport === 'sse' || d.transport === 'ws')
 
-const shape = (d: McpDefinition) =>
-  JSON.stringify([d.transport, d.command, d.url, d.hidden.map((h) => `${h.kind} ${h.name} ${h.from ?? ''}`).sort()])
-
 const SHARED = "a project's shared .mcp.json"
 export const readOnlyWhy = (readOnly: McpRow['readOnly']) => `Copy and Remove are off: it belongs to ${readOnly === 'plugin' ? 'a plugin' : SHARED}`
 
@@ -75,6 +72,7 @@ function slotState(cell: McpCell): Pick<McpSlot, 'state' | 'look' | 'title'> {
   }
 }
 
+export const argsCount = (n: number) => `${n} ${n === 1 ? 'argument' : 'arguments'} hidden`
 export const hiddenCount = (n: number) => `${n} hidden ${n === 1 ? 'value' : 'values'}`
 
 function toggleOf(slot: Omit<McpSlot, 'toggle'>, slots: Omit<McpSlot, 'toggle'>[], readOnly: McpRow['readOnly'], differs: boolean): Toggle {
@@ -101,7 +99,7 @@ export function buildMcpRows(data: McpRows, registry: RegistryAgent[], scanFaile
   return data.servers.map((server): McpRow => {
     const readOnly = server.source === 'plugin' || server.source === 'shared' ? server.source : null
     const definitions = data.agents.flatMap((id) => server.cells[id].definition ?? [])
-    const differs = new Set(definitions.map(shape)).size > 1
+    const { differs } = server
     const bare = agents.map((agent): Omit<McpSlot, 'toggle'> => {
       const reported = server.cells[agent.id as McpAgent]
       const cell: McpCell = scanFailed && reported.use === 'scanning' ? { ...reported, use: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
@@ -172,6 +170,7 @@ export function rowLine(row: McpRow, known: string[], short: (path: string) => s
   if (definition.transport === 'ws') parts.push({ text: 'WebSocket' })
   if (remote && (definition.host || definition.url)) parts.push({ text: definition.host || definition.url! })
   if (!remote && definition.command) parts.push({ text: short(definition.command), mono: true })
+  if (!remote && definition.hiddenArgs) parts.push({ text: argsCount(definition.hiddenArgs) })
   const hidden = definition.hidden.filter((h) => !h.from).length
   if (hidden > 0) parts.push({ text: hiddenCount(hidden) })
   if (row.offIn.length > 0) parts.push({ text: `off in ${row.offIn.length === 1 ? projectName(row.offIn[0], known, short) : `${row.offIn.length} projects`}` })
@@ -198,6 +197,9 @@ export function headline(rows: McpRow[], known: string[], short: (path: string) 
     return r.server.runsWithoutAsking.some((rule) => rule.dir === null) && !offIn?.length && !replacedIn?.length && r.server.rules.every((rule) => rule.verdict === 'allow' || rule.dir === null)
   })
   const where = dirs.includes(null) ? (everywhere ? 'in every project' : 'in most projects') : folders.length === 1 ? `in ${projectName(folders[0], known, short)}` : `in ${folders.length} projects`
+  if (mayBeMore({ kind: 'runs' }, read)) {
+    return `At least ${hits.length} MCP ${hits.length === 1 ? 'server runs' : 'servers run'} a tool without asking ${where}`
+  }
   return `${hits.length} of ${servers} ${hits.length === 1 ? 'runs' : 'run'} a tool without asking ${where}`
 }
 

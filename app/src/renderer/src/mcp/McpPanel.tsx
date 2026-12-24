@@ -9,7 +9,7 @@ import type { McpDefinition, McpRule, McpServer } from '@shared/wire'
 import { AgentToggle } from '../equipment/AgentTile'
 import { holds } from '../equipment/item-rows'
 import { PanelFrame } from '../equipment/PanelFrame'
-import { baseName, isRemote, lastUsedOf, lastUsedWhy, projectName, PROJECT_SERVERS, readOnlyWhy, type McpRow, type McpSlot } from './mcp-rows'
+import { argsCount, baseName, isRemote, lastUsedOf, lastUsedWhy, projectName, PROJECT_SERVERS, readOnlyWhy, type McpRow, type McpSlot } from './mcp-rows'
 
 interface Names {
   short: (text: string) => string
@@ -31,6 +31,8 @@ function Definition({ definition, short }: { definition: McpDefinition; short: N
           {definition.transport === 'ws' && ' · WebSocket'}
         </p>
         {address && <p className="font-mono text-xs wrap-anywhere">{short(address)}</p>}
+        {!remote && !!definition.hiddenArgs && <p className="text-xs text-muted-foreground">{argsCount(definition.hiddenArgs)}, because arguments can hold secrets.</p>}
+        {remote && definition.urlHidden && <p className="text-xs text-muted-foreground">The rest of the address is hidden, because it can hold secrets.</p>}
         {definition.scriptMissing.map((path) => (
           <p key={path} className="text-xs wrap-anywhere text-warn-text">
             Script missing: <span className="font-mono">{short(path)}</span>

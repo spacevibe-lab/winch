@@ -19,7 +19,7 @@ const missing: McpCell = { state: 'missing', copy: { ok: true, carries: 0, drops
 const notRead: McpCell = { state: 'notRead', removable: false, switchable: false }
 
 function server(name: string, claude: McpCell, codex: McpCell = missing, more: Partial<McpServer> = {}): McpServer {
-  return { id: `${more.source ?? 'user'}:${more.project ?? ''}:${name}`, name, source: 'user', cells: { claude, codex }, rules: [], runsWithoutAsking: [], ...more }
+  return { id: `${more.source ?? 'user'}:${more.project ?? ''}:${name}`, name, source: 'user', cells: { claude, codex }, rules: [], runsWithoutAsking: [], differs: false, ...more }
 }
 const READ = { rulesRead: true, claudeRead: true, codexRead: true }
 const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [], ...READ })
@@ -43,6 +43,10 @@ describe('headline', () => {
     expect(head(server('a', has()))).toBe('No MCP server runs a tool without asking in Claude Code')
     expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, claudeRead: false })).toBe('1 MCP server found')
     expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, rulesRead: false })).toBe('1 MCP server found')
+  })
+  it('says at least while a rule file is unread', () => {
+    const rows = rowsOf(server('a', has(), missing, runs(PROJECTS[0])))
+    expect(headline(rows, PROJECTS, short, { ...READ, rulesRead: false })).toBe('At least 1 MCP server runs a tool without asking in acme-api')
   })
   it('does not say every project when the server is off in one', () => {
     expect(head(server('a', has({ offIn: [PROJECTS[0]] }), missing, runs(null)))).toBe('1 of 1 MCP server runs a tool without asking in most projects')
@@ -78,7 +82,7 @@ describe('slots', () => {
     expect(one.slots.map((s) => s.toggle.does)).toEqual(['ask', 'copy'])
   })
   it('says only Undo brings a definition that differs back', () => {
-    const [row] = rowsOf(server('a', has(), has({ definition: def({ command: 'other' }) })))
+    const [row] = rowsOf(server('a', has(), has(), { differs: true }))
     expect(row.differs).toBe(true)
     expect(row.slots[0].toggle).toMatchObject({ does: 'remove', why: expect.stringContaining('only Undo') })
   })
@@ -136,6 +140,9 @@ describe('second line', () => {
       'acme-web · shared · waiting for approval · Local · npx -y thing',
     )
     expect(line(server('a', has(), missing, { source: 'plugin', plugin: 'figma' }))).toBe('figma plugin · Local · npx -y thing')
+  })
+  it('counts the arguments that are not shown', () => {
+    expect(line(server('a', has({ definition: def({ hiddenArgs: 3 }) })))).toBe('Local · npx -y thing · 3 arguments hidden')
   })
   it('does not count a value read from a variable as hidden in the file', () => {
     expect(line(server('a', has({ definition: def({ hidden: [{ kind: 'header', name: 'A', from: 'TOKEN' }] }) })))).toBe('Local · npx -y thing')

@@ -23,9 +23,12 @@ type Hidden struct {
 
 // Definition is what the shell shows of a server.
 type Definition struct {
-	Transport     string   `json:"transport"`
-	Command       string   `json:"command,omitempty"`
+	Transport string `json:"transport"`
+	Command   string `json:"command,omitempty"`
+	// HiddenArgs counts the arguments Command leaves out; URLHidden says that the address holds more than URL.
+	HiddenArgs    int      `json:"hiddenArgs,omitempty"`
 	URL           string   `json:"url,omitempty"`
+	URLHidden     bool     `json:"urlHidden,omitempty"`
 	Host          string   `json:"host,omitempty"`
 	Hidden        []Hidden `json:"hidden"`
 	ScriptMissing []string `json:"scriptMissing"`
@@ -86,7 +89,7 @@ func hiddenOf(cli usage.CLI, raw ojson.Value) []Hidden {
 		members, _ := value.ObjectValue()
 		for _, m := range members {
 			text, _ := m.Value.StringValue()
-			out = append(out, Hidden{Kind: kind, Name: m.Key, From: from(text)})
+			out = append(out, Hidden{Kind: kind, Name: shownName(m.Key), From: from(text)})
 		}
 	}
 	literal := func(string) string { return "" }
@@ -183,13 +186,12 @@ func (e Entry) definition(cli usage.CLI) Definition {
 	d := Definition{Transport: transportOf(cli, e.Raw), Hidden: hiddenOf(cli, e.Raw), ScriptMissing: []string{}}
 	if d.Transport == stdio {
 		words := commandWords(e.Raw)
-		d.Command = strings.Join(maskArgs(words), " ")
+		d.Command, d.HiddenArgs = showCommand(words)
 		d.ScriptMissing = missingScripts(words)
 		return d
 	}
 	if address, ok := e.Raw.StringMember("url"); ok {
-		d.URL = maskURL(address)
-		d.Host = hostOf(d.URL)
+		d.URL, d.Host, d.URLHidden = showURL(address)
 	}
 	return d
 }
@@ -211,7 +213,7 @@ func missingScripts(words []string) []string {
 		quoted[i] = "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
 	}
 	paths, others := inventory.ScriptPaths(strings.Join(quoted, " "))
-	if others || slices.ContainsFunc(paths, func(p string) bool { return fsx.PathPresence(p) != fsx.Missing }) {
+	if others || slices.ContainsFunc(paths, func(p string) bool { return !isScript(p) || fsx.PathPresence(p) != fsx.Missing }) {
 		return []string{}
 	}
 	return paths

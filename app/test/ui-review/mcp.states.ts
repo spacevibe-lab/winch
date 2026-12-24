@@ -44,6 +44,13 @@ function differs(home: FixtureHome) {
   addMockMcp(home)
   edit(mcpPaths(home).claude, (json) => (json.mcpServers.github = { type: 'stdio', command: 'github-mcp', args: ['--read-only'], env: { GITHUB_TOKEN: 'fixture-secret-differs' } }))
 }
+function withArgs(home: FixtureHome) {
+  addMockMcp(home)
+  edit(mcpPaths(home).claude, (json) => {
+    json.mcpServers.files = { type: 'stdio', command: 'npx', args: ['-y', 'files-mcp', '--token', 'fixture-secret-args', '/tmp'] }
+    json.mcpServers.keyed = { type: 'http', url: 'https://mcp.keyed.example/s/fixture-secret-url/mcp' }
+  })
+}
 function rejected(home: FixtureHome) {
   addMockMcp(home)
   const file = join(home.dir, '.claude', 'settings.json')
@@ -127,6 +134,7 @@ export const mcpStates: PageStates = {
     },
     { name: 'panel-local', about: 'a local program both or one agent has', home: addMockMcp, go: select('memory') },
     { name: 'panel-differs', about: 'the two agents hold different definitions', home: differs, go: select('github') },
+    { name: 'panel-args', about: 'a local program with arguments that are not shown', home: withArgs, go: select('files') },
     { name: 'panel-rejected', about: 'a shared server turned down', home: rejected, go: select('filesystem') },
     { name: 'panel-skipped', about: 'a server Claude Code does not load: a URL without a type', home: skipped, go: select('untyped') },
     {
