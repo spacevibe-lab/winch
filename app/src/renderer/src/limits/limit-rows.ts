@@ -9,6 +9,9 @@ const STALE_AFTER = 6 * HOUR // shown but never judged from here on
 const COUNTDOWN_LEAD = HOUR // LC3, LC4
 const FIVE_HOURS = 300
 const WEEK = 10_080
+const LAST_DATE = 8.64e12 // the last moment JavaScript can write; formatting a later one throws
+
+export const ALL_MODELS = 'All models'
 
 export type Tone = 'warn' | 'bad'
 
@@ -51,21 +54,25 @@ function judge(left: number, timeLeft: number | null): { tone: Tone | null; behi
   return { tone: left <= 5 || lag > 15 ? 'bad' : lag > 3 ? 'warn' : null, behind: lag > 3 }
 }
 
-function windowRow(cli: string, w: LimitsWindow, stale: boolean, now: number): WindowRow {
+// The share left as it is written: any share left at all is at least 1%, so 0% is only written for nothing left.
+const wholeLeft = (used: number) => (used >= 100 ? 0 : Math.min(100, Math.max(1, Math.round(100 - used))))
+
+// What is written is what is judged, so that a row's figure and its triangle never disagree.
+function windowRow(cli: string, w: LimitsWindow, index: number, stale: boolean, now: number): WindowRow {
   const togo = w.resetsAt - now
   const known = w.current && togo > 0
-  const left = Math.min(100, Math.max(0, 100 - w.usedPercent))
-  const timeLeft = known && w.minutes ? Math.min(100, (togo / (w.minutes * MINUTE)) * 100) : null
+  const left = wholeLeft(w.usedPercent)
+  const timeLeft = known && w.minutes ? Math.round(Math.min(100, (togo / (w.minutes * MINUTE)) * 100)) : null
   const judged = known && !stale ? judge(left, timeLeft) : { tone: null, behind: false }
   return {
-    key: `${cli}:${w.id}`,
+    key: `${cli}:${index}:${w.id}`, // two windows the agent did not name apart have one id
     name: windowName(w),
-    scope: w.scope ?? 'All models',
-    left: known ? Math.round(left) : null,
+    scope: w.scope ?? (w.id.includes('scoped') ? 'Some models' : ALL_MODELS),
+    left: known ? left : null,
     over: known && w.usedPercent > 100,
-    timeLeft: timeLeft === null ? null : Math.round(timeLeft),
+    timeLeft,
     ...judged,
-    resetsAt: w.resetsAt,
+    resetsAt: Math.min(w.resetsAt, LAST_DATE),
     counting: known && (w.minutes === FIVE_HOURS || w.minutes === WEEK) && togo <= COUNTDOWN_LEAD,
   }
 }
@@ -85,13 +92,15 @@ export function buildLimits(entries: LimitsEntry[], registry: RegistryAgent[], n
     const entry = entries.find((e) => e.cli === id)
     if (!entry || entry.state === 'notInstalled') return []
     const stale = entry.at !== null && now - entry.at >= STALE_AFTER
-    const windows = entry.windows.filter((w) => w.active).map((w) => windowRow(id, w, stale, now))
+    const windows = entry.windows.filter((w) => w.active).map((w, index) => windowRow(id, w, index, stale, now))
     return [{ id, name, plan: entry.plan && capital(entry.plan), readAt: entry.at, stale, note: noteOf(entry, name, windows.length), windows }]
   })
 }
 
+// The window with the least left; one over its limit comes before one that is just used up.
 export function tightest(agent: AgentLimits): WindowRow | null {
-  return agent.windows.reduce<WindowRow | null>((least, w) => (w.left !== null && (least === null || w.left < least.left!) ? w : least), null)
+  const rank = (w: WindowRow) => (w.over ? -1 : w.left!)
+  return agent.windows.filter((w) => w.left !== null).reduce<WindowRow | null>((least, w) => (least === null || rank(w) < rank(least) ? w : least), null)
 }
 
 export const shareText = (w: WindowRow) => (w.left === null ? '?' : w.over ? 'Over' : `${w.left}%`)
@@ -133,7 +142,14 @@ export interface Reset {
 }
 
 export const AXIS = 7 * DAY
-const WORDS = 17 // percent of the axis a dot and its words take in the smallest window
+// Percent of the axis a dot, its clock time and its names take in the smallest window: 17 for "5-hour".
+const wordsWidth = (names: string) => 4 + 1.1 * (6 + names.length)
+
+// A scoped window is named with its scope, unless the same window for all models is reset with it.
+function namesOf(own: WindowRow[]): string {
+  const whole = new Set(own.filter((w) => w.scope === ALL_MODELS).map((w) => w.name))
+  return [...new Set(own.map((w) => (whole.has(w.name) ? w.name : `${w.name} ${w.scope}`)))].join(', ')
+}
 
 // One dot per moment: windows that are reset together share it.
 export function nextResets(agent: AgentLimits, now: number): Reset[] {
@@ -147,12 +163,14 @@ export function nextResets(agent: AgentLimits, now: number): Reset[] {
   const ends: number[] = [] // where the words end on each line
   return groups.map((own) => {
     const from = ((own[0].resetsAt - now) / AXIS) * 100
-    const flip = from + WORDS > 100
-    const [start, end] = flip ? [from - WORDS, from] : [from, from + WORDS]
+    const names = namesOf(own)
+    const words = wordsWidth(names)
+    const flip = from + words > 100
+    const [start, end] = flip ? [from - words, from] : [from, from + words]
     const free = ends.findIndex((e) => e <= start)
     const level = free < 0 ? ends.length : free
     ends[level] = end
-    return { key: own[0].key, at: own[0].resetsAt, names: [...new Set(own.map((w) => w.name))].join(', '), from, flip, level }
+    return { key: own[0].key, at: own[0].resetsAt, names, from, flip, level }
   })
 }
 

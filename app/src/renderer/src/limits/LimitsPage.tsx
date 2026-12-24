@@ -7,7 +7,7 @@ import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { Note } from '../equipment/page-parts'
 import { LimitList } from './LimitList'
 import { NextResets } from './NextResets'
-import { buildLimits, needsSeconds, shareText, tightest } from './limit-rows'
+import { ALL_MODELS, buildLimits, needsSeconds, shareText, tightest } from './limit-rows'
 import { useLimits } from './use-limits'
 
 const seconds = () => Date.now() / 1000
@@ -28,19 +28,20 @@ export function LimitsPage() {
   }, [ticking])
 
   const windows = agents.flatMap((a) => a.windows)
-  const judged = agents.some((a) => !a.stale && a.windows.some((w) => w.left !== null))
+  const judged = agents.some((a) => !a.stale && a.windows.some((w) => w.timeLeft !== null))
   const metrics: Metric[] = [
     { key: 'all', label: 'All windows', value: windows.length, hint: `${agents.length} ${agents.length === 1 ? 'agent' : 'agents'}` },
     ...agents.map((a) => {
       const least = tightest(a)
-      const which = least && `${least.name.toLowerCase()}${least.scope === 'All models' ? '' : ` ${least.scope}`}`
+      const which = least && `${least.name.toLowerCase()}${least.scope === ALL_MODELS ? '' : ` ${least.scope}`}`
       return {
         key: a.id,
         icon: <AgentMark id={a.id} name={a.name} />,
         label: a.name,
         value: least?.left ?? null,
-        text: least ? shareText(least) : undefined,
-        hint: least ? `${least.over ? 'the limit' : 'left'}, ${which}` : undefined,
+        // Rows with nothing known left are still listed by a click.
+        text: least ? shareText(least) : a.windows.length > 0 ? '?' : undefined,
+        hint: least ? `${least.over ? 'the limit' : 'left'}, ${which}` : a.windows.length > 0 ? 'reset since the last reading' : undefined,
       }
     }),
     {

@@ -57,7 +57,7 @@ export function LimitList({ agents, now }: { agents: AgentLimits[]; now: number 
                   <Short
                     muted
                     icon={<Clock className={cn(a.stale && 'text-warn')} />}
-                    hint={a.stale ? `Read more than 6 hours ago${a.id === 'claude' ? '. Open /usage in Claude Code to record a new reading' : ''}` : 'When the agent recorded these figures'}
+                    hint={`Recorded by the agent ${ago(a.readAt, now)}${a.stale ? ', too old to judge' : ''}${a.stale && a.id === 'claude' ? '. Open /usage in Claude Code to record a new reading' : ''}`}
                   >
                     {`Read ${ago(a.readAt, now)}`}
                   </Short>

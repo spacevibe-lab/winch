@@ -15,10 +15,10 @@ export function NextResets({ agents, now }: { agents: AgentLimits[]; now: number
   return (
     <section aria-labelledby="next-resets" className="flex flex-col gap-2 tabular-nums">
       <h2 id="next-resets" className={cn(GROUP_TITLE, 'px-3')}>Next resets</h2>
-      <div className="rounded-xl border bg-card px-4 py-3">
+      <div className="@container/resets rounded-xl border bg-card px-4 py-3">
         <div className="relative">
           <div className="absolute inset-y-0 right-0 left-10" aria-hidden>
-            {days[0].from > 6 && <span className="absolute text-xs text-muted-foreground">Today</span>}
+            {days[0].from > 4 && <span className={cn('absolute text-xs text-muted-foreground', days[0].from <= 7 && 'hidden @[900px]/resets:inline')}>Today</span>}
             {days.map(({ at, from }) => (
               <span key={at} className="absolute inset-y-0 border-l pl-1.5 text-xs text-muted-foreground" style={{ left: `${from}%` }}>
                 {from < 95 && weekday.format(at * 1000)}
@@ -30,6 +30,9 @@ export function NextResets({ agents, now }: { agents: AgentLimits[]; now: number
               <li key={a.id} aria-label={a.name} className="flex items-center gap-4 py-2">
                 <AgentFrame id={a.id} name={a.name} />
                 <ul className="relative flex-1" style={{ height: LINE * (1 + Math.max(...a.resets.map((r) => r.level))) }}>
+                  {[...new Set(a.resets.map((r) => r.level))].map((level) => (
+                    <li key={level} aria-hidden className="absolute inset-x-0 h-px bg-border" style={{ top: (level + 0.5) * LINE }} />
+                  ))}
                   {a.resets.map((r) => (
                     <li
                       key={r.key}

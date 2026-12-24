@@ -34,6 +34,9 @@ describe('buildLimits', () => {
     expect(at(5, 2)).toMatchObject({ tone: 'bad', behind: false })
     expect(at(6, 2)).toMatchObject({ tone: null })
     expect(row(win(96, 42, { minutes: null }))).toMatchObject({ tone: 'bad', timeLeft: null })
+    // Judged as written: 5.4% reads "5%" and is red; a share left of 0.4% is not 0%.
+    expect(row(win(94.6, 2))).toMatchObject({ left: 5, tone: 'bad' })
+    expect(shareText(row(win(99.6, 42)))).toBe('1%')
   })
 
   it('never judges a reading of 6 hours or more', () => {
@@ -57,6 +60,17 @@ describe('buildLimits', () => {
     const [agent] = buildLimits([entry([win(99, -1), win(66, 42), win(88, 42, { scope: 'Opus' })])], AGENTS, NOW)
     expect(tightest(agent)?.scope).toBe('Opus')
     expect(tightest(buildLimits([entry([win(99, -1)])], AGENTS, NOW)[0])).toBeNull()
+    expect(tightest(buildLimits([entry([win(100, 42), win(103, 42, { scope: 'Opus' })])], AGENTS, NOW)[0])?.scope).toBe('Opus')
+  })
+
+  it('never calls a scoped window without a name "All models", and keeps two of them apart', () => {
+    const [a, b] = rows([win(1, 42, { id: 'weekly_scoped' }), win(2, 42, { id: 'weekly_scoped' })])
+    expect([a.scope, b.scope]).toEqual(['Some models', 'Some models'])
+    expect(a.key).not.toBe(b.key)
+  })
+
+  it('keeps a reset no date can hold within what can be written', () => {
+    expect(() => new Intl.DateTimeFormat('en').format(row(win(1, 1, { resetsAt: 9e15 })).resetsAt * 1000)).not.toThrow()
   })
 })
 
@@ -83,6 +97,7 @@ describe('nextResets', () => {
   const of = (...windows: LimitsWindow[]) => nextResets(buildLimits([entry(windows)], AGENTS, NOW)[0], NOW)
   it('puts windows reset together on one dot, and leaves out what is past or beyond the week', () => {
     expect(of(win(1, 42), win(1, 42, { scope: 'Opus' }), win(1, 2, { minutes: 300 }), win(1, -1), win(1, 200)).map((r) => r.names)).toEqual(['5-hour', 'Weekly'])
+    expect(of(win(1, 42), win(1, 90, { scope: 'Opus' })).map((r) => r.names)).toEqual(['Weekly', 'Weekly Opus'])
   })
   it('moves words that would cover others to the next line, and turns them at the end of the axis', () => {
     expect(of(win(1, 2, { minutes: 300 }), win(1, 12), win(1, 60, { minutes: 1440 })).map((r) => r.level)).toEqual([0, 1, 0])
