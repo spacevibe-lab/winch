@@ -1,0 +1,24 @@
+// A state of a page as the review sees it. Each one starts its own app on its own synthetic home.
+import type { Locator, Page } from '@playwright/test'
+import type { FixtureHome } from '../fixture'
+import { hooksStates } from './hooks.states'
+
+export interface State {
+  name: string
+  about: string // what the reviewer is looking at
+  size?: [number, number] // 1280 x 1024 unless given
+  mock?: string // the mock file that draws this state, at the same size
+  home?: (home: FixtureHome) => void
+  core?: string // a shell script that stands in for the core
+  open?: false // the page never gets ready in this state
+  go?: (page: Page) => Promise<void>
+  pointer?: true // the state is about the pointer, so it stays where `go` left it
+}
+export interface PageStates {
+  label: string // in the sidebar
+  ready: (page: Page) => Promise<void>
+  states: State[]
+  moving: (page: Page) => Locator[] // changes with the date; covered in the approved pictures
+}
+
+export const PAGES: Record<string, PageStates> = { hooks: hooksStates }

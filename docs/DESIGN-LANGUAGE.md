@@ -26,4 +26,6 @@ Icons are Lucide through `lucide-react` (1.87.0, the set the mock uses; PT8), dr
 
 ## Checking the look
 
-`scripts/dev-fixture.sh --shots <dir>` writes one headless 1440 x 900 PNG per page (`<page>.png`) on a synthetic home; `SPACEVIBE_SHOT_SCREEN` takes a comma list of page keys. A shot is compared with its mock shot by eye; a headless shot proves neither keyboard behaviour nor the owner's approval.
+`scripts/dev-fixture.sh --shots <dir>` writes one headless 1440 x 900 PNG per page (`<page>.png`) on a synthetic home; `SPACEVIBE_SHOT_SCREEN` takes a comma list of page keys. A headless shot proves neither keyboard behaviour nor the owner's approval.
+
+Before the owner looks at a built page, an agent reviews it with the [`ui-review` skill](../.claude/skills/ui-review/SKILL.md). `scripts/ui-review.sh <page> <dir>` takes 2x pictures of every state of the page, puts them beside the approved mock and reads sizes, colours, contrast, corners and cut text from the running app, so a reviewer never estimates them from a picture. What the owner says about a page goes into its [checklist](../.claude/skills/ui-review/checklist.md).

@@ -32,6 +32,7 @@
     "test",
     "electron.vite.config.ts",
     "vitest.config.mts",
-    "playwright.config.ts"
+    "playwright.config.ts",
+    "playwright.review.config.ts"
   ]
 }
