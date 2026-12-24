@@ -37,7 +37,7 @@ An Apple Developer Program membership is needed for all of it. The build signs a
 
 The release holds the DMG people download, and the ZIP and `winch-mac-arm64.json` that installed copies read. Keep the file names: the feed holds the address of the ZIP.
 
-**On a Mac instead of the workflow:** `scripts/build-app.sh --release` with the certificate in the login keychain and `APPLE_KEYCHAIN_PROFILE` set to a profile made with `xcrun notarytool store-credentials`. The files are in `build/electron/`; `gh release create v<version> --draft` with the DMG, the ZIP and the JSON makes the same draft.
+**On a Mac instead of the workflow:** `scripts/build-app.sh --release` with the certificate in the login keychain and `APPLE_KEYCHAIN_PROFILE` set to a profile made with `xcrun notarytool store-credentials`. The files are in `build/electron/`; `gh release create v<version> --draft --target <the commit you built>` with the DMG, the ZIP and the JSON makes the same draft.
 
 ## Test an update
 
@@ -45,7 +45,7 @@ A copy updates only to a release GitHub calls latest, so the first real test is 
 
 ## When a release is bad
 
-Publish a higher version with the fix; copies never go back to a lower one. To stop the offer until then, delete the bad release: GitHub's "latest" falls back to the one before.
+Publish a higher version with the fix; copies never go back to a lower one. To stop the offer until then, delete the bad release: GitHub's "latest" falls back to the one before. Before the second Winch release that is `v0.1.0`, which has no feed, so checks then fail until the fix is out.
 
 ## Load-bearing
 

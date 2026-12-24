@@ -107,6 +107,9 @@ if [[ "${MODE}" == release ]]; then
   echo "==> verify the release"
   xcrun stapler validate "${APP_BUNDLE}"
   xcrun stapler validate "${DMG}"
+  (cd app && node -e 'const { updateFeed } = JSON.parse(require("@electron/asar").extractFile(process.argv[1], "package.json"))
+    if (updateFeed !== process.argv[2]) { console.error("The app has no update feed"); process.exit(1) }' \
+    "../${APP_BUNDLE}/Contents/Resources/app.asar" "${RELEASES}/latest/download/${FEED}")
   spctl --assess --type execute --verbose=2 "${APP_BUNDLE}"
   spctl --assess --type open --context context:primary-signature --verbose=2 "${DMG}"
   node scripts/update-feed.mjs "build/electron/Winch-${VERSION}-arm64-mac.zip" "${VERSION}" "${RELEASES}/download/v${VERSION}" "build/electron/${FEED}"

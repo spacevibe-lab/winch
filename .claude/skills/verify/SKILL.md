@@ -11,7 +11,7 @@ Run everything in the background. No window on the owner's screen, no real confi
 
 - `scripts/dev.sh`: opens a window, reads the real `~/.claude` and `~/.codex`, and `pkill`s the owner's running Winch.
 - `scripts/dev-fixture.sh` with no flag (run mode opens a window); `open build/Winch.app`.
-- `scripts/build-app.sh --distribution`, `scripts/test-update.sh`, `scripts/release.sh`, `scripts/generate-update-feed.sh`, Sparkle `generate_keys` (Keychain, signing; B8, B9).
+- `scripts/build-app.sh --distribution` or `--release`, `scripts/test-update.sh`, `scripts/release.sh`, `scripts/generate-update-feed.sh`, Sparkle `generate_keys` (Keychain, signing; B8, B9).
 - Bare `swift test` (B2), or writing into `/private/tmp/spacevibe-fixture-home` (shared, read-only; B6).
 
 ## 1. Cheap checks first

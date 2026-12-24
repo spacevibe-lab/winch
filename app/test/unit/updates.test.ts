@@ -6,13 +6,14 @@ const NOW = 1_800_000_000_000
 interface Setup {
   latest?: string | null
   settings?: UpdateSettings
+  downloaded?: string | null
   answers?: { offer?: boolean; ready?: boolean }
   fail?: 'check' | 'download' | 'install'
   options?: Partial<UpdatesOptions>
 }
 
 // Records every call, so a test sees what was asked of the network and of the person, in order.
-function setup({ latest = '0.3.0', settings = { automatic: true, lastCheck: null }, answers = {}, fail, options }: Setup = {}) {
+function setup({ latest = '0.3.0', settings = { automatic: true, lastCheck: null }, downloaded = null, answers = {}, fail, options }: Setup = {}) {
   const calls: string[] = []
   const saved: UpdateSettings[] = []
   const step = (name: 'check' | 'download' | 'install') => {
@@ -21,7 +22,7 @@ function setup({ latest = '0.3.0', settings = { automatic: true, lastCheck: null
   }
   const feed: UpdateFeed = {
     check: async () => (step('check'), latest),
-    download: async () => step('download'),
+    download: async () => (step('download'), downloaded),
     // The real one never settles when it works, because the app quits.
     install: async () => (step('install'), undefined as never),
   }
@@ -113,11 +114,26 @@ describe('Updates', () => {
     expect(calls.slice(0, 2)).toEqual(['ready 0.3.0', 'install'])
   })
 
-  it.each(['download', 'install'] as const)('says that the %s failed and can start again', async (fail) => {
-    const { updates, calls } = setup({ fail })
+  it('names the version that was downloaded, not an older one that was offered', async () => {
+    const { updates, calls } = setup({ downloaded: '0.4.0', answers: { ready: false } })
     await updates.act()
-    expect(calls.at(-1)).toBe(`failed ${fail}`)
-    expect(updates.phase).toBe('idle')
+    expect(calls).toEqual(['check', 'offer 0.3.0', 'download', 'ready 0.4.0'])
+  })
+
+  it('can start again after a failed download, but not after a failed restart', async () => {
+    const download = setup({ fail: 'download' })
+    await download.updates.act()
+    expect(download.calls.at(-1)).toBe('failed download')
+    expect(download.updates.phase).toBe('idle')
+
+    const install = setup({ fail: 'install' })
+    await install.updates.act()
+    expect(install.calls.at(-1)).toBe('failed install')
+    expect(install.updates.phase).toBe('stopped')
+    install.calls.length = 0
+    await install.updates.tick()
+    await install.updates.act()
+    expect(install.calls).toEqual([])
   })
 
   it('does not download where macOS cannot replace the app', async () => {

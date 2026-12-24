@@ -1,6 +1,6 @@
 // The Electron side of updates (EL-R7): the feed, the questions, the settings file and the menu.
 // The decisions are in updates.ts.
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, autoUpdater, BrowserWindow, dialog, Menu, net, session, type MessageBoxOptions } from 'electron'
 import { newerRelease, parseSettings, Updates, type UpdateFailure, type UpdateFeed, type UpdatePhase, type UpdatePrompts, type UpdateStore } from './updates'
@@ -37,12 +37,15 @@ function createFeed(url: string): UpdateFeed {
     check: () => fetchLatest(url),
     download: () =>
       new Promise((resolve, reject) => {
-        const settle = (then: () => void) => () => {
-          autoUpdater.off('update-downloaded', done).off('update-not-available', gone).off('error', gone)
-          then()
+        const stop = () => autoUpdater.off('update-downloaded', done).off('update-not-available', gone).off('error', gone)
+        const done = (_event: unknown, _notes: string, name: string) => {
+          stop()
+          resolve(/\d+\.\d+\.\d+$/.exec(name ?? '')?.[0] ?? null) // "Winch 0.3.0", from the feed
         }
-        const done = settle(resolve)
-        const gone = settle(() => reject(new Error('The update was not downloaded.')))
+        const gone = () => {
+          stop()
+          reject(new Error('The update was not downloaded.'))
+        }
         autoUpdater.on('update-downloaded', done).on('update-not-available', gone).on('error', gone)
         autoUpdater.checkForUpdates()
       }),
@@ -55,7 +58,8 @@ function createFeed(url: string): UpdateFeed {
 }
 
 async function ask(options: MessageBoxOptions): Promise<number> {
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  // A question on a minimized window would wait unseen.
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().find((w) => w.isVisible() && !w.isMinimized())
   return (await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))).response
 }
 
@@ -63,7 +67,7 @@ async function ask(options: MessageBoxOptions): Promise<number> {
 const FAILED: Record<UpdateFailure, { message: string; detail: string }> = {
   check: { message: 'Winch could not check for updates', detail: 'Check your connection and try again.' },
   download: { message: 'Winch could not download the update', detail: 'You still have the version you had. Check your connection and try again.' },
-  install: { message: 'Winch could not install the update', detail: 'You still have the version you had. Download the new one from the Winch releases page on GitHub.' },
+  install: { message: 'Winch could not install the update', detail: 'You still have the version you had. Quit Winch, open it again, then check for updates.' },
 }
 
 const prompts: UpdatePrompts = {
@@ -119,6 +123,7 @@ const ACTION: Record<UpdatePhase, string> = {
   downloading: 'Downloading Update…',
   ready: 'Restart to Update…',
   installing: 'Installing Update…',
+  stopped: 'Reopen Winch to Update',
 }
 
 // Electron's own menu with the two update items in the app menu. The Settings page will show them too (spec
@@ -160,6 +165,18 @@ function buildMenu(updates: Updates): Menu {
   ])
 }
 
+// Squirrel cannot write to a read-only volume: the disk image, or the hidden place macOS runs a quarantined copy from. A
+// folder that only an administrator may write to is fine, because macOS then asks for the password.
+function replaceable(): boolean {
+  if (process.execPath.includes('/AppTranslocation/')) return false
+  try {
+    accessSync(process.execPath, constants.W_OK)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'EROFS'
+  }
+  return true
+}
+
 /** Call once the app is ready. */
 export function startUpdates(): void {
   const url = feedUrl()
@@ -168,7 +185,7 @@ export function startUpdates(): void {
     prompts,
     store: settingsStore(),
     online: () => net.isOnline(),
-    replaceable: () => !/^\/Volumes\/|\/AppTranslocation\//.test(process.execPath),
+    replaceable,
     now: () => Date.now(),
     onChange: () => Menu.setApplicationMenu(buildMenu(updates)),
   })

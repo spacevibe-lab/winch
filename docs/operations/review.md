@@ -37,7 +37,7 @@ Read the final diff and take the first row that matches. A pull request with par
 | Stopping a process | `core/internal/activity/stop.go`, `core/internal/proc` |
 | Secrets | `core/internal/redact`, and any new text the core sends to the shell from a config file or a log |
 | The boundary between page and machine | `app/src/main`, `app/src/preload`, `app/src/shared/methods.ts`, `core/internal/rpc` |
-| Network, once it exists | the update check, the download of a pasted link (S-R5) |
+| Network | the update check and download (`app/src/main/updater.ts`, `updates.ts`), and once it exists the download of a pasted link (S-R5) |
 | Data Winch keeps | the format of the journal, the archive and the settings in its data folder |
 | Shipping | `scripts/build-app.sh`, `app/electron-builder.yml`, the bundle id and signing (B3), `.github/workflows/`, a deploy of `site/` |
 

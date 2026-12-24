@@ -5,8 +5,11 @@
 export interface UpdateFeed {
   /** The newer version, or null when this one is the latest. */
   check(): Promise<string | null>
-  /** Downloads and unpacks it. From then on macOS puts it in place the next time Winch starts. */
-  download(): Promise<void>
+  /**
+   * Downloads and unpacks the latest version, and says which that was: a newer one can come out while the offer is open.
+   * From then on macOS puts it in place the next time Winch starts.
+   */
+  download(): Promise<string | null>
   /** Quits and starts the new version. It settles only when that fails. */
   install(): Promise<never>
 }
@@ -35,7 +38,9 @@ export interface UpdateStore {
   write(settings: UpdateSettings): void
 }
 
-export type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready' | 'installing'
+// `stopped` lasts until Winch is opened again: after a failed restart, Electron's updater answers every later download
+// wrongly and can restart the app when its last window closes.
+export type UpdatePhase = 'idle' | 'checking' | 'downloading' | 'ready' | 'installing' | 'stopped'
 
 export interface UpdatesOptions {
   feed: UpdateFeed | null
@@ -126,6 +131,7 @@ export class Updates {
 
   /** The menu item: a check the person asked for, or the restart into a version already downloaded. */
   async act(): Promise<void> {
+    if (this.current === 'stopped') return
     await this.alone(async () => {
       if (!this.o.feed) return this.o.prompts.noSource()
       if (this.current === 'ready' && this.version) return this.install(this.o.feed, this.version)
@@ -170,9 +176,15 @@ export class Updates {
     }
     if (!this.o.replaceable()) return prompts.moveFirst(version)
     if (!(await prompts.offer(version))) return
-    if (!(await this.download(feed))) return
-    this.version = version
-    await this.install(feed, version)
+    this.enter('downloading')
+    try {
+      this.version = (await feed.download()) ?? version
+    } catch {
+      this.enter('idle')
+      await prompts.failed('download')
+      return
+    }
+    await this.install(feed, this.version)
   }
 
   private async install(feed: UpdateFeed, version: string): Promise<void> {
@@ -182,20 +194,8 @@ export class Updates {
     try {
       await feed.install()
     } catch {
-      this.enter('idle')
+      this.enter('stopped')
       await this.o.prompts.failed('install')
-    }
-  }
-
-  private async download(feed: UpdateFeed): Promise<boolean> {
-    this.enter('downloading')
-    try {
-      await feed.download()
-      return true
-    } catch {
-      this.enter('idle')
-      await this.o.prompts.failed('download')
-      return false
     }
   }
 
