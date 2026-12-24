@@ -140,7 +140,7 @@ export const hooksStates: PageStates = {
         chmodSync(codexOf(home), 0o000)
       },
     },
-    { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec sleep 60\n', open: false },
+    { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
     { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },
   ],
 }

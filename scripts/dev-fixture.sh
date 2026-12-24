@@ -52,12 +52,13 @@ export CLAUDE_CONFIG_DIR="${FIX}/.claude"
 export CODEX_HOME="${FIX}/.codex"
 export SPACEVIBE_HOME="${FIX}/.spacevibe"
 export SPACEVIBE_TEST=1
+export WINCH_USER_DATA="${FIX}/Library/Application Support/Electron"
 export SPACEVIBE_PROC_FIXTURE="${FIX}/.spacevibe/activity-proc.json"
 [ -f "${SPACEVIBE_PROC_FIXTURE}" ] || { echo "missing ${SPACEVIBE_PROC_FIXTURE}" >&2; exit 1; }
 
 case "${MODE}" in
   prepare)
-    for v in HOME CLAUDE_CONFIG_DIR CODEX_HOME SPACEVIBE_HOME SPACEVIBE_TEST SPACEVIBE_PROC_FIXTURE SPACEVIBE_CORE_BINARY; do printf "export %s='%s'\n" "$v" "${!v}"; done ;;
+    for v in HOME CLAUDE_CONFIG_DIR CODEX_HOME SPACEVIBE_HOME SPACEVIBE_TEST SPACEVIBE_PROC_FIXTURE SPACEVIBE_CORE_BINARY WINCH_USER_DATA; do printf "export %s='%s'\n" "$v" "${!v}"; done ;;
   shots)
     case "${SHOT_DIR}" in /*) ;; *) SHOT_DIR="${PWD}/${SHOT_DIR}" ;; esac
     (cd app && npm run --silent build && WINCH_SHOT_DIR="${SHOT_DIR}" WINCH_FIXTURE_HOME="${FIX}" npx playwright test -c playwright.shots.config.ts) ;;

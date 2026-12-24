@@ -15,6 +15,10 @@ function coreBinary(): string {
   return join(app.getAppPath(), '..', '.build', 'winch-core', 'winch')
 }
 
+// Runs on a synthetic home keep Chromium's files there: macOS does not find that folder through HOME, and apps that
+// share one folder replace each other's caches while they are in use. Honored only in an unpackaged run.
+if (!app.isPackaged && process.env.WINCH_USER_DATA) app.setPath('userData', process.env.WINCH_USER_DATA)
+
 const connection = new CoreConnection({
   binary: coreBinary(),
   env: process.env,
