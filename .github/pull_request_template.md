@@ -10,6 +10,15 @@
 - [ ] No real configuration, names or paths in tests, fixtures, screenshots or docs (S-R1, S-R2)
 - [ ] The page that documents a changed behavior is updated (`docs/README.md` names it)
 
+## Review
+
+<!-- Maintainers and agents: docs/operations/review.md. Outside contributors can delete this section. -->
+
+- Level and why: <!-- None, Light, Medium or High -->
+- Commit reviewed:
+- Found and fixed:
+- Not checked:
+
 ## Screenshots
 
 <!-- For an interface change: before and after, taken on the fixture home. Delete this section otherwise. -->
