@@ -17,13 +17,7 @@ import { Segmented } from '@/components/ui/segmented'
 import type { RuleCheck, Verdict } from '@shared/wire'
 import { UNDO_MS } from '../loadout'
 import { RuleText } from './RulePanel'
-import { STATE_LABEL, VERDICTS, type RuleFile, type RuleRow } from './rule-rows'
-
-const LOST: Record<Verdict, string> = {
-  allow: 'This file will no longer allow what it matches.',
-  ask: 'This file will no longer make Claude Code ask for what it matches.',
-  deny: 'This file will no longer block what it matches.',
-}
+import { skippedAllow, STATE_LABEL, VERDICTS, type RuleFile, type RuleRow } from './rule-rows'
 
 export function RemoveRuleDialog({ row, busy, short, onClose, onRemove }: {
   row: RuleRow
@@ -41,7 +35,7 @@ export function RemoveRuleDialog({ row, busy, short, onClose, onRemove }: {
         <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle className="max-w-full truncate" title={row.rule}>Remove this rule?</AlertDialogTitle>
           <AlertDialogDescription>
-            {LOST[row.verdict]} Other files stay as they are. You can undo this for {UNDO_MS / 1000} seconds. {after}
+            Claude Code will no longer find it in this file; its other rules and permission mode decide then. Other files stay as they are. You can undo this for {UNDO_MS / 1000} seconds. {after}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {/* The light frame the Hooks dialogs have: what is in it goes. */}
@@ -100,8 +94,9 @@ export function AddRuleDialog({ files, first, busy, short, onClose, onAdd }: {
 
   const checked = text && check?.of === text ? check.result : null
   const twin = file?.rows.find((r) => r.rule === text)
-  const problem = checked?.message ?? (twin && `This file already has that rule under ${STATE_LABEL[twin.verdict]}.`)
-  const ready = !!file && !!checked?.valid && !twin
+  const skipped = verdict === 'allow' && skippedAllow(text) && "Claude Code skips an allow rule with * in the server's name. Use Ask or Deny, or name the server."
+  const problem = checked?.message ?? (skipped || undefined) ?? (twin && `This file already has that rule under ${STATE_LABEL[twin.verdict]}.`)
+  const ready = !!file && !!checked?.valid && !twin && !skipped
   return (
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent

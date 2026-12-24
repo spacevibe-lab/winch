@@ -73,7 +73,7 @@ function CellEditor({ file, cell, busy, onSet }: { file: RuleFile; cell: Capabil
       </dl>
       {lost.length > 0 && (
         <p className="text-xs wrap-anywhere text-muted-foreground" role="status">
-          Not offered: this would drop <RuleNames rules={lost} />, and nothing new covers {lost.length === 1 ? 'it' : 'them'}. Change {lost.length === 1 ? 'that rule' : 'those rules'} in the list instead.
+          Not offered: this would drop <RuleNames rules={lost} />, and the new rules are not as strict there. Change {lost.length === 1 ? 'that rule' : 'those rules'} in the list instead.
         </p>
       )}
       <div className="flex items-center justify-between gap-3">

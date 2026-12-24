@@ -50,7 +50,17 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
     if (removing && !row) setRemoving(false)
   }, [removing, row])
 
-  const write = (method: CoreMethod, target: RuleFile, params: Record<string, unknown>) => loadout.write(method, { scope: target.scope, dir: target.dir, ...params })
+  // Closing the panel gives the focus back to the list it was opened from.
+  const close = () => {
+    const from = selected?.file
+    const inPanel = document.activeElement?.closest('aside')
+    setSelected(null)
+    if (inPanel && from) content.current?.querySelector<HTMLElement>(`[role="listbox"][data-file="${CSS.escape(from)}"]`)?.focus({ preventScroll: true })
+  }
+
+  const write = (method: CoreMethod, target: RuleFile, params: Record<string, unknown>) => 
+    // The core's sentence names the project's folder only; where two share that name, the toast shows the path too.
+    loadout.write(method, { scope: target.scope, dir: target.dir, ...params }, target.name.includes('/') ? short(target.path) : undefined)
   const change = (r: RuleRow, to: Verdict) => {
     // The selection follows the rule to its new verdict, also when the filter then hides it.
     void write('rules.changeVerdict', r.file, { rule: r.rule, from: r.verdict, to }).then((done) => {
@@ -180,8 +190,8 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
           )}
         </div>
         {(row || file) && <div className="absolute inset-0 z-20 bg-scrim @[920px]:hidden" aria-hidden onClick={(e) => e.detail < 2 && setSelected(null)} />}
-        {row && <RulePanel row={row} busy={rules.busy} short={short} onClose={() => setSelected(null)} onVerdict={(to) => change(row, to)} onRemove={() => setRemoving(true)} />}
-        {file && <FilePanel key={file.key} file={file} busy={rules.busy} short={short} onClose={() => setSelected(null)} onSet={(cell, verdict) => write('rules.setCapability', file, { capability: cell.capability, verdict })} />}
+        {row && <RulePanel row={row} busy={rules.busy} short={short} onClose={close} onVerdict={(to) => change(row, to)} onRemove={() => setRemoving(true)} />}
+        {file && <FilePanel key={file.key} file={file} busy={rules.busy} short={short} onClose={close} onSet={(cell, verdict) => write('rules.setCapability', file, { capability: cell.capability, verdict })} />}
         {row && removing && <RemoveRuleDialog row={row} busy={rules.busy} short={short} onClose={() => setRemoving(false)} onRemove={() => remove(row)} />}
         {adding && <AddRuleDialog files={targets} first={file?.key ?? row?.file.key ?? 'global:'} busy={rules.busy} short={short} onClose={() => showAdd(false)} onAdd={add} />}
       </div>

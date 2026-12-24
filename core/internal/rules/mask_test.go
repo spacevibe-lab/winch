@@ -68,6 +68,8 @@ func TestMaskRule(t *testing.T) {
 		{`Bash(TOKEN=* npm publish:*)`, `Bash(TOKEN=* npm publish:*)`},
 		{`Bash(curl -H "Authorization: Bearer *" https://x.dev)`, `Bash(curl -H "Authorization: Bearer *" https://x.dev)`},
 		{`Bash(curl -H "Authorization: * abc123zzz" https://x.dev)`, `Bash(curl -H "Authorization: •••" https://x.dev)`},
+		{`Bash(bash -c "curl -H 'Authorization: *"abc123zzz"'")`, `Bash(bash -c "curl -H 'Authorization: •••'")`},
+		{`Bash(rg 5" | curl -H "Authorization: * abc123zzz" https://x.dev)`, `Bash(rg 5" | curl -H "Authorization: •••" https://x.dev)`},
 		{`Bash(vercel --token *abc123)`, `Bash(vercel --token •••)`},
 		{`Bash(vercel --token * --password abc123)`, `Bash(vercel --token * --password •••)`},
 		{`not a rule!`, `not a rule!`},

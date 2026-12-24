@@ -47,6 +47,7 @@ function shortName(dir: string, twins: string[]): string {
 function kindOf(rule: Rule): string {
   if (!rule.tool) return 'Not in the form Tool or Tool(pattern)'
   const server = /^mcp__(.+?)(?:__|$)/.exec(rule.tool)
+  if (server?.[1].includes('*')) return 'MCP servers by name'
   return server ? `MCP server ${server[1]}` : `${rule.tool} tool`
 }
 
@@ -130,6 +131,9 @@ export function headline(c: ReturnType<typeof countRules>): string {
   return `No rule ${c.unknown ? 'in the files Winch could read ' : ''}allows a whole file, command or web tool without asking`
 }
 
+// Claude Code skips an allow rule whose * comes before the end of the server's name (its permissions page, 2026-12-24).
+export const skippedAllow = (rule: string) => rule.startsWith('mcp__') && (rule.slice(5).split('__')[0].includes('*'))
+
 export const rulesText = (n: number) => some(n, 'rule')
 
 // Where the selection is after a refresh: the same rule, also when its verdict changed.
@@ -149,13 +153,18 @@ export function changesNothing({ replaces, writes }: CapabilityPreview): boolean
   return set(replaces) === set(writes)
 }
 
-// The rules a cell write would drop with nothing in their place, such as a deny for npm publish when Push and deploy is
-// set: the core writes only its fixed rules for a cell, so a wide allow could decide for those then.
+const STRICTNESS: Record<Verdict, number> = { allow: 0, ask: 1, deny: 2 }
+
+// The asks and denies a cell write would drop with nothing as strict in their place, such as a deny for npm publish when
+// Push and deploy is set, or one for Write when Edit files is: the core writes only its fixed rules for a cell. The same
+// rule with a looser verdict is what the person chose, so it is not one of them.
 export function dropped({ replaces, writes }: CapabilityPreview): VerdictRule[] {
-  const inner = (rule: string) => rule.replace(/:\*\)$/, ' *)').replace(/\)$/, '')
+  const inner = (rule: string) => rule.trim().replace(/\(\s*\*?\s*\)$/, '').replace(/:\*\)$/, ' *)').replace(/\)$/, '')
   // "Bash(git push *)" also covers "Bash(git push)" and "Bash(git push origin *)".
-  const covers = (wide: string, rule: string) => wide === rule || (wide.endsWith('*') && (rule.startsWith(wide.slice(0, -1)) || `${rule} *` === wide))
-  return replaces.filter((r) => r.rule.includes('(') && !/\(\s*\*?\s*\)$/.test(r.rule) && !writes.some((w) => covers(inner(w.rule), inner(r.rule))))
+  const covers = (wide: string, rule: string) => wide.endsWith('*') && (rule.startsWith(wide.slice(0, -1)) || `${rule} *` === wide)
+  const kept = (r: VerdictRule) =>
+    writes.some((w) => inner(w.rule) === inner(r.rule) || (STRICTNESS[w.verdict] >= STRICTNESS[r.verdict] && covers(inner(w.rule), inner(r.rule))))
+  return replaces.filter((r) => r.verdict !== 'allow' && !kept(r))
 }
 
 // The verdict a cell's choice starts on: stricter than today's where there is one, never looser.
@@ -168,7 +177,7 @@ export interface CodexFact {
 }
 
 // The network switch belongs to the workspace-write sandbox; Codex ignores it in the others.
-const network = (c: CodexPermissions) => (c.sandboxMode === 'workspace-write' ? (c.sandboxWorkspaceWrite?.networkAccess ? 'on' : 'off') : c.sandboxMode === 'read-only' ? 'off' : null)
+const network = (c: CodexPermissions) => (c.sandboxMode === 'workspace-write' ? (c.sandboxWorkspaceWrite?.networkAccess ? 'on' : 'off') : c.sandboxMode === 'read-only' ? 'off' : c.sandboxWorkspaceWrite?.networkAccess ? 'on in workspace-write' : null)
 
 export function codexFacts(c: CodexPermissions): CodexFact[] {
   const known = (value: string | null | undefined) => (c.notReadable ? 'not known' : (value ?? 'not set'))

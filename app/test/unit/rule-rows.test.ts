@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CapabilityPreview, CodexPermissions, Rule, RulesSnapshot, RuleScope, Verdict } from '../../src/shared/wire'
-import { buildFiles, changesNothing, codexFacts, countRules, dropped, filterFiles, findRow, headline, nextVerdict } from '../../src/renderer/src/rules/rule-rows'
+import { buildFiles, changesNothing, codexFacts, countRules, dropped, filterFiles, findRow, headline, nextVerdict, skippedAllow } from '../../src/renderer/src/rules/rule-rows'
 import { readAll } from '../../src/renderer/src/rules/use-rules'
 
 const HOME = '/h'
@@ -115,12 +115,20 @@ describe('a cell write', () => {
     expect(lost('Bash(git push:*)', 'Bash(git push)', 'Bash(git push origin main)', 'Bash(vercel --prod:*)')).toEqual([])
     expect(lost('Bash(git push:*)', 'Bash(npm publish:*)', 'Bash(vercelx)')).toEqual(['Bash(npm publish:*)', 'Bash(vercelx)'])
     const secrets = dropped(preview([['deny', 'Read(**/.env)'], ['deny', 'Read(./.env.local)']], [['ask', 'Read(./.env)'], ['ask', 'Read(./.env.*)']]))
-    expect(secrets.map((r) => r.rule)).toEqual(['Read(**/.env)'])
+    expect(secrets.map((r) => r.rule)).toEqual(['Read(**/.env)', 'Read(./.env.local)'])
+    const force: [Verdict, string][] = [['allow', 'Bash(git push:*)'], ['deny', 'Bash(git push --force:*)']]
+    expect(dropped(preview(force, [['allow', 'Bash(git push *)']])).map((r) => r.rule)).toEqual(['Bash(git push --force:*)'])
+    expect(dropped(preview(force, [['deny', 'Bash(git push *)']]))).toEqual([])
+    expect(dropped(preview([['deny', 'Write'], ['allow', 'MultiEdit'], ['deny', 'Edit(*)']], [['ask', 'Edit']])).map((r) => r.rule)).toEqual(['Write'])
     expect(dropped(preview([['allow', 'Read(*)'], ['allow', 'Read']], [['ask', 'Read']]))).toEqual([])
   })
   it('never starts on a looser verdict', () => {
     expect((['allow', 'ask', 'deny', 'none'] as const).map(nextVerdict)).toEqual(['ask', 'deny', 'deny', 'ask'])
   })
+})
+
+it('knows the MCP allow rules Claude Code skips', () => {
+  expect(['mcp__*', 'mcp__git*__x', 'mcp__exa__*', 'mcp__exa', 'Bash(mcp__*)'].map(skippedAllow)).toEqual([true, true, false, false, false])
 })
 
 describe('codexFacts', () => {
@@ -136,7 +144,7 @@ describe('codexFacts', () => {
     const on = { networkAccess: true, writableRoots: [] }
     expect(facts({ sandboxMode: 'workspace-write', sandboxWorkspaceWrite: on }).Network).toBe('on')
     expect(facts({ sandboxMode: 'read-only', sandboxWorkspaceWrite: on }).Network).toBe('off')
-    expect(facts({ sandboxWorkspaceWrite: on }).Network).toBe('not set')
+    expect(facts({ sandboxWorkspaceWrite: on }).Network).toBe('on in workspace-write')
   })
   it('names the profile where Codex uses one', () => {
     expect(facts({ model: 'profiles', defaultPermissions: 'work', profiles: [{ name: 'work', networkFlags: [{ key: 'enabled', value: true }] }] })).toMatchObject({ 'Permission profile': 'work', Network: 'on' })
