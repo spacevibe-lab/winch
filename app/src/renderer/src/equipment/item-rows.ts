@@ -182,6 +182,7 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       const entry = format ? `${copyName}.${format.ext}` : copyName
       const taken = [...items.values()].find((i) => i.folder === target.path && i.entry.toLowerCase() === entry)
       if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` }
+      if (format && target.ignored?.some((name) => name.toLowerCase() === entry)) return { ...base, state: 'missing', copyBlocked: `cannot be copied: ${agent.name} ignores the file ${entry} that is already there` }
       const alsoReads = agents.filter((a) => a.id !== agent.id && target.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
       return { ...base, state: 'missing', copyTo: target.path, alsoReads, copyDrops: format?.drops ?? null }
     })

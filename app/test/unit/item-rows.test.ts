@@ -248,6 +248,11 @@ describe('subagents', () => {
     const row = agentRows([file('rev', 'claude'), file('other', 'codex', 'rev.toml')]).find((r) => r.name === 'rev')!
     expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: a file named rev.toml already holds other' })
   })
+  it('offers no copy when a file its agent ignores is in the way', () => {
+    const inTheWay = folders.map((f) => (f.ownedBy === 'codex' ? { ...f, ignored: ['Rev.toml'] } : f))
+    const [row] = buildItemRows(loadout([file('rev', 'claude')], [], inTheWay), AGENTS, 'agent')
+    expect(row.slots[1]).toMatchObject({ copyTo: null, copyBlocked: 'cannot be copied: Codex ignores the file rev.toml that is already there' })
+  })
   it('offers the copy when only the file of the other format has that name', () => {
     const row = agentRows([file('rev', 'claude'), file('other', 'codex', 'rev.md')]).find((r) => r.name === 'rev')!
     expect(row.slots[1].copyTo).toBe('/h/.codex/agents')

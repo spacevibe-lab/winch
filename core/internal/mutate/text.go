@@ -168,7 +168,7 @@ func quotedEnd(text string, i int) int {
 	return -1
 }
 
-var headerRE = regexp.MustCompile(`\A---\r?\n[\s\S]*?\r?\n---\r?\n?`)
+var headerRE = regexp.MustCompile(`\A\x{FEFF}?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?`)
 
 // stripHeader is the text after the --- header, or the whole text when there is none.
 func stripHeader(text string) string {

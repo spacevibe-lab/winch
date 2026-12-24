@@ -71,6 +71,8 @@ export interface Folder {
   readBy: string[]
   ownedBy: string
   copyTarget: boolean
+  /** Files of an agents folder that its agent does not load: no items, but a copy cannot take their place. */
+  ignored?: string[]
 }
 
 export interface LoadoutRows {

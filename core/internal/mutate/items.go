@@ -327,6 +327,7 @@ func (tx *Tx) copyItem(item inventory.Item) (Entry, error) {
 		return Entry{}, fail("Could not read "+item.Path+". Nothing was changed.", coreerr.StatusConflict)
 	}
 	description, instructions := agentFields(strings.HasSuffix(item.Path, ".toml"), textjs.Repair(string(data)))
+	description = nonBlank(description, item.Description)
 	ops, err := tx.createAll([]usage.CLI{target}, func(cli usage.CLI) (createPlan, error) {
 		return tx.agentPlan(cli, name, description, instructions, true)
 	})

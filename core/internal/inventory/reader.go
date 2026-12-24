@@ -57,10 +57,14 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 			continue
 		}
 		skills, skillsUnreadable := readSkills(c.r.Skills, c.cli, nil, nil, &problems)
-		agents, agentsUnreadable := readAgents(c.r.Agents, c.cli, nil, nil, &problems)
+		var roles map[string]codexRole
+		if c.cli == Codex {
+			roles = codexRoles(c.r.Root)
+		}
+		agents, ignoredAgents, agentsUnreadable := readAgents(c.r.Agents, c.cli, nil, nil, roles, &problems)
 		items = append(append(items, skills...), agents...)
 		unreadable = unreadable.markIf(skillsUnreadable, c.cli, KindSkill).markIf(agentsUnreadable, c.cli, KindAgent)
-		folders = append(folders, ownFolders(c.cli, c.r)...)
+		folders = append(folders, ownFolders(c.cli, c.r, ignoredAgents)...)
 		if c.cli == Codex {
 			// Codex also reads the shared ~/.agents/skills (readers-map.go); only while its own folder is there. Its
 			// skills and problem lines stay out of every field the v5 shell decodes until RB-X1 (plan AR1).
@@ -98,7 +102,7 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 		owner := plugin.name
 		base := absolute(plugin.path)
 		skills, skillsUnreadable := readSkills(textjs.JoinPath(base, "skills"), Claude, &owner, nil, &problems)
-		agents, agentsUnreadable := readAgents(textjs.JoinPath(base, "agents"), Claude, &owner, nil, &problems)
+		agents, _, agentsUnreadable := readAgents(textjs.JoinPath(base, "agents"), Claude, &owner, nil, nil, &problems)
 		items = append(append(items, skills...), agents...)
 		unreadable = unreadable.markIf(skillsUnreadable, Claude, KindSkill).markIf(agentsUnreadable, Claude, KindAgent)
 		hookFile := textjs.JoinPath(base, "hooks", "hooks.json")
@@ -125,7 +129,7 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 		// A project row holds Claude items only, so an unreadable project folder leaves no row whose Claude cell
 		// could read unknown: the problem line is all there is to say.
 		skills, _ := readSkills(textjs.JoinPath(dir, "skills"), Claude, nil, &project, &problems)
-		agents, _ := readAgents(textjs.JoinPath(dir, "agents"), Claude, nil, &project, &problems)
+		agents, _, _ := readAgents(textjs.JoinPath(dir, "agents"), Claude, nil, &project, nil, &problems)
 		items = append(append(items, skills...), agents...)
 		for _, name := range []string{"settings.json", "settings.local.json"} {
 			file := textjs.JoinPath(dir, name)
@@ -265,18 +269,16 @@ func readSkills(dir string, cli CLI, owner, project *string, problems *[]string)
 	return out, folderUnreadable
 }
 
-// readAgents is readSkills for subagents.
-func readAgents(dir string, cli CLI, owner, project *string, problems *[]string) (out []Item, folderUnreadable bool) {
+// readAgents is readSkills for subagents: only the files the CLI itself loads (agent-files.go). roles are the files Codex's
+// config.toml names. skipped are the file names it left out for that reason.
+func readAgents(dir string, cli CLI, owner, project *string, roles map[string]codexRole, problems *[]string) (out []Item, skipped []string, folderUnreadable bool) {
 	folderUnreadable = isUnreadableFolder(dir)
 	if folderUnreadable {
 		*problems = append(*problems, dir+" cannot be read, so its agents cannot be shown.")
 	}
+	extension := agentExtension(cli)
 	for _, entry := range listDir(dir) {
-		if isSystemName(entry) {
-			continue
-		}
-		isMarkdown := strings.HasSuffix(entry, ".md")
-		if !isMarkdown && !strings.HasSuffix(entry, ".toml") {
+		if isSystemName(entry) || !strings.HasSuffix(entry, extension) {
 			continue
 		}
 		path := textjs.JoinPath(dir, entry)
@@ -285,22 +287,31 @@ func readAgents(dir string, cli CLI, owner, project *string, problems *[]string)
 			*problems = append(*problems, path+" cannot be read, so this agent is not shown.")
 			continue
 		}
-		var fields map[string]string
-		fallback := strings.TrimSuffix(entry, ".toml")
-		if isMarkdown {
-			fields = ParseFrontmatter(text)
-			fallback = strings.TrimSuffix(entry, ".md")
+		var name, description, ignored string
+		if cli == Codex {
+			var role *codexRole
+			if named, found := roles[fsx.RealPath(path)]; found {
+				role = &named
+			}
+			name, description, ignored, ok = codexAgent(text, role)
 		} else {
-			fields = TOMLFields(text)
+			name, description, ignored, ok = claudeAgent(text, strings.TrimSuffix(entry, extension), owner != nil)
+		}
+		if !ok {
+			skipped = append(skipped, entry)
+			if ignored != "" {
+				*problems = append(*problems, path+" is ignored by "+agentReader(cli)+" because "+ignored+", so this agent is not shown.")
+			}
+			continue
 		}
 		out = append(out, Item{
 			ID: string(cli) + ":agent:" + idTag(owner, project) + ":" + entry, CLI: cli, Kind: KindAgent,
-			Name: nonEmpty(fields["name"], fallback), Entry: entry, Description: fields["description"],
+			Name: name, Entry: entry, Description: description,
 			Owner: ownerOf(owner, path), Path: path, File: path, Removable: isUserLevel(owner, project),
 			Scope: scopeOf(project), Project: project,
 		})
 	}
-	return out, folderUnreadable
+	return out, skipped, folderUnreadable
 }
 
 // TOMLFields are the name and description of a Codex agent .toml: the first assignment of each key, in any
