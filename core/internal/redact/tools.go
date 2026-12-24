@@ -158,12 +158,15 @@ var tools = func() []tool {
 var wrappers = map[string]int{
 	"sudo": 0, "doas": 0, "env": 0, "exec": 0, "time": 0, "nohup": 0, "nice": 0, "ionice": 0, "command": 0, "builtin": 0,
 	"eval": 0, "xargs": 0, "parallel": 0, "watch": 0, "caffeinate": 0, "arch": 0, "stdbuf": 0, "setsid": 0, "strace": 0,
-	"npx": 0, "bunx": 0, "sshpass": 0, "timeout": 1, "gtimeout": 1, "flock": 1, "chroot": 1, "uv": 1, "poetry": 1, "pnpm": 1,
-	"ssh": 1, "docker": 3, "podman": 3, "nerdctl": 3, "docker-compose": 2, "podman-compose": 2, "kubectl": 2, "oc": 2,
+	"npx": 0, "bunx": 0, "sshpass": 0, "uvx": 0, "xcrun": 0, "timeout": 1, "gtimeout": 1, "flock": 1, "chroot": 1, "uv": 1,
+	"poetry": 1, "pnpm": 1, "pipx": 1,
+	// runsNext knows what stands in front of the command of these.
+	"ssh": 1, "docker": 1, "podman": 1, "nerdctl": 1, "docker-compose": 1, "podman-compose": 1, "kubectl": 1, "oc": 1,
 }
 
 var (
 	assignment = regexp.MustCompile(`^\w+=`)
+	folder     = regexp.MustCompile(`^(?:~|[A-Za-z]:|\$\{?\w+\}?)?[/\\]`)
 	keywords   = strings.Fields(`if while until do then else elif ! { }`)
 	// runNext is a word that the next command always follows.
 	runNext = strings.Fields(`-- -exec -execdir -ok -okdir --entrypoint`)
@@ -177,7 +180,8 @@ const (
 )
 
 // wordsBefore splits the command that ends in the middle of text. open is the start of the word it ends in. A quote
-// that is still open holds a command of its own when nested is set (sh -c "a; mysql"), else it is part of that word.
+// that is still open holds a command of its own when nested is set (sh -c "a; mysql"), else it is part of that word, as
+// the spaces of a folder are.
 func wordsBefore(text string, nested bool) (words []string, open string) {
 	var word strings.Builder
 	end := func() {
@@ -200,7 +204,7 @@ func wordsBefore(text string, nested bool) (words []string, open string) {
 				}
 			}
 			inside := text[from:min(i, len(text))]
-			if i >= len(text) && (nested || strings.ContainsAny(inside, " \t\n;|&(`")) {
+			if i >= len(text) && (nested || strings.ContainsAny(inside, " \t\n;|&(`") && !folder.MatchString(inside)) {
 				return wordsBefore(inside, nested)
 			}
 			word.WriteString(inside)
@@ -233,43 +237,64 @@ func runsAfter(words []string) (ok, ports bool) {
 	if len(words) == 0 || slices.Contains(runNext, words[len(words)-1]) {
 		return true, false
 	}
-	name := path.Base(words[0])
-	own, known := wrappers[name]
-	if !known {
+	if _, known := wrappers[path.Base(words[0])]; !known {
 		return false, false
 	}
-	rest := words[1:]
-	count, plain := 0, 0
-	for i, w := range rest {
+	// A wrapper can run another one (sudo docker exec db mysql), so the nearest ones are asked too, each once.
+	// An exec behind the first word is docker's or kubectl's, not the shell's.
+	for i, tried := len(words)-1, 0; i >= 0 && tried < maxWrappers; i-- {
+		if _, known := wrappers[path.Base(words[i])]; known && (i == 0 || words[i] != "exec") {
+			if ok, ports := runsNext(path.Base(words[i]), words[i+1:]); ok {
+				return ok, ports
+			}
+			tried++
+		}
+	}
+	return false, false
+}
+
+// maxWrappers bounds the work on a long line that is prose and not a command.
+const maxWrappers = 8
+
+// runsNext reports whether the word after rest is the command that wrapper runs.
+func runsNext(wrapper string, rest []string) (ok, ports bool) {
+	last := ""
+	if len(rest) > 0 {
+		last = rest[len(rest)-1]
+	}
+	switch wrapper {
+	case "ssh":
+		own, all := ownWords(rest)
+		return own <= 1 && all > 0, true // the first word is the host
+	case "sudo", "doas":
+		if slices.Contains([]string{"-u", "-g", "--user", "--group"}, last) {
+			return false, false // a user name
+		}
+	case "docker", "podman", "nerdctl", "docker-compose", "podman-compose", "kubectl", "oc":
+		verb := slices.IndexFunc(rest, func(w string) bool { return w == "exec" || w == "run" || w == "create" })
+		if verb < 0 || strings.HasPrefix(last, "--") && !strings.Contains(last, "=") {
+			return false, false // no command, or the value of --name and the like
+		}
+		own, all := ownWords(rest[verb+1:])
+		return own <= 1 && all > 0, rest[verb] != "exec" // the first word is the container, pod or image
+	}
+	own, _ := ownWords(rest)
+	return own <= wrappers[wrapper], false
+}
+
+// ownWords counts the words that are neither an option nor an assignment: own leaves out the ones right behind an
+// option, which can be its value, and all does not.
+func ownWords(words []string) (own, all int) {
+	for i, w := range words {
 		if strings.HasPrefix(w, "-") || assignment.MatchString(w) {
 			continue
 		}
-		if _, inner := wrappers[path.Base(w)]; inner {
-			if ok, ports := runsAfter(rest[i:]); ok {
-				return ok, ports
-			}
-		}
-		plain++
-		// A word right behind an option can be its value.
-		if i == 0 || !strings.HasPrefix(rest[i-1], "-") {
-			count++
+		all++
+		if i == 0 || !strings.HasPrefix(words[i-1], "-") {
+			own++
 		}
 	}
-	if count > own {
-		return false, false
-	}
-	switch name {
-	case "ssh":
-		return plain > 0, true // the first word is the host
-	case "docker", "podman", "nerdctl", "docker-compose", "podman-compose", "kubectl", "oc":
-		last := rest[max(0, len(rest)-1):]
-		if len(last) == 1 && strings.HasPrefix(last[0], "--") && !strings.Contains(last[0], "=") {
-			return false, false // the value of --name and the like
-		}
-		creates := slices.Contains(rest, "run") || slices.Contains(rest, "create")
-		return creates || slices.Contains(rest, "exec"), creates
-	}
-	return true, false
+	return own, all
 }
 
 type span struct{ from, to int }

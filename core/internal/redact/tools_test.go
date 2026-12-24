@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 var marked = regexp.MustCompile(`‹[^›]*›`)
@@ -160,6 +161,10 @@ func TestCommandMasksPasswordArguments(t *testing.T) {
 		`ssh host "cd x && mysql -p‹fake›"`,
 		`"/usr/local/mysql/bin/mysql" -p‹fake›`,
 		`{ mysql -p‹fake›; }`,
+		`"/Applications/Local Sites/bin/mysql" -uroot -p‹fake›`,
+		`docker exec -it mysql mysql -p‹fake›`,
+		`sudo -u mysql mysql -p‹fake›`,
+		`sudo docker exec db env A=b mysql -p‹fake›`,
 		`case $x in a) mysql -p‹fake› ;; esac`,
 		`echo don't; mysql -p‹fake›`,
 		`if ! mysql -p‹fake›; then exit; fi`,
@@ -252,6 +257,10 @@ func TestCommandKeepsArgumentsThatLookLikePasswords(t *testing.T) {
 		"sudo find /opt/mysql -perm 644",
 		"sudo journalctl -u mongod -u mongo -p err",
 		"kubectl logs mongo -p container",
+		"docker exec mongo mkdir -p /data/x",
+		"kubectl exec mongo -- mkdir -p /data/x",
+		"sudo -u mongo mkdir -p /data/db",
+		"docker exec app pytest -k mongo -p no:cacheprovider",
 		"docker compose -f mongo -p proj up",
 		"pass=0; fail=0",
 		"COMPASS=1 make",
@@ -261,6 +270,24 @@ func TestCommandKeepsArgumentsThatLookLikePasswords(t *testing.T) {
 	} {
 		if got := Command(in); got != in {
 			t.Errorf("harmless text changed:\n got  %q\n want %q", got, in)
+		}
+	}
+}
+
+// A long line of prose names many programs that run others. The mask runs on every command of a log, so it must not slow
+// down with them.
+func TestCommandStaysQuickOnLongLines(t *testing.T) {
+	for _, in := range []string{
+		strings.Repeat("docker ", 200) + "mysql -px",
+		`claude -p "docker setup ` + strings.Repeat("the docker image needs time and the env uses docker ", 40) + `files with mysql in them"`,
+		strings.Repeat("docker docker mysql ", 1000),
+		strings.Repeat("mysql -pfake ; ", 1000),
+		strings.Repeat("sshpass -v ", 1000),
+	} {
+		start := time.Now()
+		Command(in)
+		if took := time.Since(start); took > 3*time.Second {
+			t.Errorf("%.40q… took %v", in, took)
 		}
 	}
 }
