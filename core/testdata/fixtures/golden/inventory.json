@@ -1347,9 +1347,13 @@
       "codex": [
         "SessionStart",
         "UserPromptSubmit",
+        "PreModelRequest",
+        "PostModelRequest",
         "PreToolUse",
         "PermissionRequest",
         "PostToolUse",
+        "PreCompact",
+        "PostCompact",
         "SubagentStart",
         "SubagentStop",
         "Interrupt",

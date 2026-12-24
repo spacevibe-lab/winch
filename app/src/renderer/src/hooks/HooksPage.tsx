@@ -43,7 +43,7 @@ function Legend({ rows }: { rows: HookRow[] }) {
       {rows.some((r) => r.readOnly) && (
         <span className="flex items-center gap-1.5">
           <Lock className="size-3" strokeWidth={1.75} aria-hidden />
-          read-only (plugin or project)
+          read-only (plugin{rows.some((r) => r.readOnly === 'config') ? ", project or Codex's config.toml" : ' or project'})
         </span>
       )}
     </div>
@@ -91,7 +91,7 @@ export function HooksPage({ loadout, now, home }: { loadout: Loadout; now: Date;
     const count = chipCount(kind, counts[kind], loadout.rows?.unreadable)
     return { ...chip(kind), count, title: count === '?' ? 'Not known: some hook files could not be read' : undefined }
   }
-  const files = (loadout.rows?.folders ?? []).filter((f) => f.kind === 'hook' && f.copyTarget).map((f) => short(f.path))
+  const files = (loadout.rows?.folders ?? []).filter((f) => f.kind === 'hook' && f.copyTarget).flatMap((f) => (f.ownedBy === 'codex' ? [f.path, f.path.replace(/[^/]+$/, 'config.toml')] : [f.path])).map(short)
   const looked = `Hooks are commands an agent runs by itself at set moments, such as before it uses a tool. Winch looked in ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...files, 'your Claude Code plugins and projects'])}.`
   const remove = (r: HookRow, agentIds: string[]) => {
     setRemoving(null)

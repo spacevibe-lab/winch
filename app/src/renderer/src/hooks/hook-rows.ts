@@ -7,6 +7,9 @@ export interface HookSlot {
   state: SlotState // `notRead` is the empty slot: no such event, or a project file Winch does not read
   title?: string // says which of the two an empty slot is
   file: string | null // where the agent has it
+  removable: boolean // it stands in a file Winch changes
+  keeps: string | null // Codex's config.toml when the hook stands there: Winch only reads that file, so a removal leaves it
+  partlyRead: boolean // another of its hook files could not be read, so it may have the hook there too
   copies: number // how often it stands there
   sameFile: string[] // other agents whose hook file is this very file, through a link: they lose the hook too
   cell: HookCell
@@ -24,7 +27,7 @@ export interface HookRow {
   command: string
   owner: string
   project: string | null
-  readOnly: 'plugin' | 'project' | null
+  readOnly: 'plugin' | 'project' | 'config' | null // config: only in Codex's config.toml
   file: string
   missingScripts: string[] // the scripts of a hook that has none left
   slots: HookSlot[]
@@ -41,6 +44,8 @@ export type HookFilter =
 const EVENT_TEXT: Record<string, string> = {
   SessionStart: 'when a session starts',
   UserPromptSubmit: 'when you send a prompt',
+  PreModelRequest: 'before a request to the model',
+  PostModelRequest: 'after the model answers',
   PreToolUse: 'before a tool runs',
   PermissionRequest: 'when the agent asks for permission',
   PostToolUse: 'after a tool runs',
@@ -93,7 +98,8 @@ export function hookAgents(loadout: LoadoutRows, registry: RegistryAgent[]): Reg
 
 // One row per event, matcher and command: Claude Code's and Codex's own hooks share one. A plugin's or a project's hook
 // is a row of its own, because the file it stands in is part of what it is. An empty matcher means the same as none.
-const rowKey = (h: InventoryHook) => JSON.stringify([h.removable ? 'own' : h.file, h.owner, h.key, h.matcher || null])
+const isOwn = (h: InventoryHook) => !h.project && h.owner === 'user'
+const rowKey = (h: InventoryHook) => JSON.stringify([isOwn(h) ? 'own' : h.file, h.owner, h.key, h.matcher || null])
 
 // The core's cells say `scanning` until a scan has finished, also after one failed, so the caller says which it is.
 export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], scanFailed = false): HookRow[] {
@@ -107,21 +113,32 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
 
   const rows = groups.map(([key, members]): HookRow => {
     const first = members[0]
-    const readOnly = first.removable ? null : first.project ? 'project' : 'plugin'
+    const readOnly = members.some((m) => m.removable) ? null : first.project ? 'project' : isOwn(first) ? 'config' : 'plugin'
     const slots = agents.map((agent): Omit<HookSlot, 'toggle'> => {
       const own = members.filter((m) => m.cli === agent.id)
       const reported = first.cliCells[agent.id] ?? { state: 'missing' }
       const cell: HookCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
-      const base = { agent, cell, file: null, copies: own.length, sameFile: [], copyTo: null, copyDrops: null }
+      const base = { agent, cell, file: null, removable: false, keeps: null, partlyRead: false, copies: own.length, sameFile: [], copyTo: null, copyDrops: null }
       if (own.length > 0) {
-        const sameFile = members.filter((m) => m.cli !== agent.id && realFile[m.file] === realFile[own[0].file]).map((m) => m.cli)
-        return { ...base, state: 'has', file: own[0].file, sameFile: [...new Set(sameFile)] }
+        const removable = own.filter((m) => m.removable)
+        const at = removable[0] ?? own[0]
+        const sameFile = members.filter((m) => m.cli !== agent.id && realFile[m.file] === realFile[at.file]).map((m) => m.cli)
+        return {
+          ...base,
+          state: 'has',
+          file: at.file,
+          removable: removable.length > 0,
+          keeps: own.find((m) => isOwn(m) && !m.removable)?.file ?? null,
+          partlyRead: loadout.unreadable?.[agent.id]?.includes('hook') ?? false,
+          copies: own.filter((m) => m.file === at.file).length,
+          sameFile: [...new Set(sameFile)],
+        }
       }
       if (first.project) return { ...base, state: 'notRead', title: 'Winch does not read its project files' }
       if (!loadout.events[agent.id]?.includes(first.event)) return { ...base, state: 'notRead', title: 'no such event' }
       if (cell.state === 'unknown') return { ...base, state: 'unknown' }
       // Winch copies hooks into Claude Code only (HK1).
-      const target = agent.id === 'claude' && !readOnly ? loadout.folders.find((f) => f.kind === 'hook' && f.ownedBy === agent.id && f.copyTarget) : undefined
+      const target = agent.id === 'claude' && isOwn(first) ? loadout.folders.find((f) => f.kind === 'hook' && f.ownedBy === agent.id && f.copyTarget) : undefined
       return { ...base, state: 'missing', copyTo: target?.path ?? null, copyDrops: target && first.async ? 'async' : null }
     })
     return {
@@ -145,16 +162,21 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
   return rows.toSorted((a, b) => place(a.event) - place(b.event) || (place(a.event) === order.length ? a.event.localeCompare(b.event, 'en') : 0))
 }
 
+export const CONFIG_READ_ONLY = "Read-only: Winch does not change Codex's config.toml"
+
 function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'>[], readOnly: HookRow['readOnly']): Toggle {
-  if (readOnly) return { does: 'none', why: `Read-only: it belongs to a ${readOnly}` }
+  if (readOnly === 'plugin' || readOnly === 'project') return { does: 'none', why: `Read-only: it belongs to a ${readOnly}` }
   if (slot.state === 'unknown' || slot.state === 'notRead') return { does: 'none', why: 'Some of its hook files could not be read' }
   if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: `Winch does not copy hooks into ${slot.agent.name}` }
+  if (!slot.removable) return { does: 'none', why: CONFIG_READ_ONLY }
   // AT3 and AT6: the last agent that has it, and a click that takes more than one, ask first.
   if (slot.sameFile.length > 0) return { does: 'ask', agents: [slot.agent.id, ...slot.sameFile], why: 'another agent reads the same file' }
+  if (slot.copies > 1) return { does: 'ask', agents: [slot.agent.id], why: `${slot.copies} copies go` }
+  if (slot.partlyRead && !slot.keeps) return { does: 'ask', agents: [slot.agent.id], why: 'some of its hook files could not be read' }
+  if (slot.keeps) return { does: 'remove', why: 'it stays in config.toml, which Winch does not change' }
   if (slots.filter(holds).length === 1) {
     return { does: 'ask', agents: [slot.agent.id], why: slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it' }
   }
-  if (slot.copies > 1) return { does: 'ask', agents: [slot.agent.id], why: `${slot.copies} copies go` }
   return slot.agent.id === 'claude' ? { does: 'remove' } : { does: 'remove', why: `only Undo brings it back, Winch does not copy hooks into ${slot.agent.name}` }
 }
 
@@ -163,7 +185,7 @@ export function idsOf(row: HookRow, agents: string[]): string[] {
   const byPlace = new Map<string, string>()
   for (const m of row.members) {
     const place = JSON.stringify([row.realFile[m.file] ?? m.file, m.matcher])
-    if (agents.includes(m.cli) && !byPlace.has(place)) byPlace.set(place, m.id)
+    if (m.removable && agents.includes(m.cli) && !byPlace.has(place)) byPlace.set(place, m.id)
   }
   return [...byPlace.values()]
 }

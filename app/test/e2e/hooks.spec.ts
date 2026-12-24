@@ -1,10 +1,10 @@
 // The Hooks page of the built app on a synthetic home (HK1): what it shows, and that every write reaches the hook file
 // and Undo takes it back byte for byte (EP-R3). WINCH_SHOT_DIR also writes a picture of each state.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
-import { addMockHooks } from '../hooks-home'
+import { addInlineHooks, addMockHooks } from '../hooks-home'
 import { launchApp } from '../launch'
 
 let home: FixtureHome
@@ -116,7 +116,7 @@ test('says what a hook is and where it looked when there is none', async () => {
   page = await app.firstWindow()
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Hooks', { exact: true }) }).click()
   await expect(page.locator('main h1')).toHaveText('No hooks yet')
-  await expect(page.locator('main')).toContainText('Winch looked in ~/.claude/settings.json, ~/.codex/hooks.json, and your Claude Code plugins and projects.')
+  await expect(page.locator('main')).toContainText('Winch looked in ~/.claude/settings.json, ~/.codex/hooks.json, ~/.codex/config.toml, and your Claude Code plugins and projects.')
 })
 
 test('copies a Codex hook into Claude Code from the logo, and Undo takes it away', async () => {
@@ -154,9 +154,10 @@ test('takes a hook both agents have from one at once, and from the last one afte
   await row('notify-done.sh').click()
   await panel('notify-done.sh').getByRole('button', { name: 'Remove…', exact: true }).click()
   await expect(dialog().getByRole('button', { name: 'Remove' })).toBeDisabled()
-  await dialog().getByRole('checkbox', { name: 'Claude Code' }).click()
   await dialog().getByRole('checkbox', { name: 'Codex' }).click()
-  await expect(dialog()).toContainText('Claude Code and Codex will no longer run it on Stop. No script is deleted. Only Undo brings it back to Codex, because Winch does not copy hooks there.')
+  await expect(dialog()).toContainText('Codex will no longer run it on Stop. No script is deleted. You can undo this for 10 seconds. After that, Winch cannot bring it back to Codex, because it does not copy hooks there.')
+  await dialog().getByRole('checkbox', { name: 'Claude Code' }).click()
+  await expect(dialog()).toContainText('Claude Code and Codex will no longer run it on Stop. No script is deleted. You can undo this for 10 seconds. After that, Winch cannot bring it back.')
   await expect(dialog()).toContainText('Hooks to remove (1)')
   await expect(goingFrom('~/.claude/settings.json')).toHaveText(['notify-done.shRuns on Stop'])
   await expect(goingFrom('~/.codex/hooks.json')).toHaveText(['notify-done.shRuns on Stop'])
@@ -169,7 +170,7 @@ test('takes a hook both agents have from one at once, and from the last one afte
 
   await row('load-context.sh').getByRole('button', { name: 'Remove load-context.sh from Claude Code…' }).click()
   await expect(goingFrom('~/.claude/settings.json')).toHaveText(['load-context.shRuns on SessionStart'])
-  await expect(dialog()).toContainText('You can undo this.')
+  await expect(dialog()).toContainText('You can undo this for 10 seconds. After that, Winch cannot bring it back.')
   await dialog().getByRole('button', { name: 'Remove' }).click()
   await expect(row('load-context.sh')).toHaveCount(0)
   await toast('Removed SessionStart hook from Claude Code').getByRole('button', { name: 'Undo' }).click()
@@ -181,6 +182,8 @@ test('removes every hook whose script is missing, and one Undo brings them back'
   const codex = JSON.parse(readFileSync(codexHooks(), 'utf8'))
   codex.hooks.Stop.push({ hooks: [{ type: 'command', command: `sh '${home.dir}/work/gone.sh'` }] })
   writeFileSync(codexHooks(), JSON.stringify(codex))
+  // One of the three stands in config.toml too.
+  appendFileSync(join(home.dir, '.codex', 'config.toml'), `\n[[hooks.Stop]]\nhooks = [{ type = "command", command = ${JSON.stringify(`sh '${home.dir}/work/gone.sh'`)} }]\n`)
   const before = [settings(), codexHooks()].map((f) => readFileSync(f))
   await open()
   await page.getByRole('button', { name: /^Script missing/ }).click()
@@ -191,12 +194,14 @@ test('removes every hook whose script is missing, and one Undo brings them back'
   await expect(dialog()).toContainText('Hooks to remove (3)')
   await expect(goingFrom('~/.claude/settings.json')).toHaveText(['tsc-watch.shRuns on PostToolUse, for Edit', 'notify.shRuns on Stop'])
   await expect(goingFrom('~/.codex/hooks.json')).toHaveText(['gone.shRuns on Stop'])
+  await expect(dialog()).toContainText('Their scripts are missing. Claude Code will no longer try to run 2 of them. Codex keeps 1 of them in ~/.codex/config.toml, which Winch does not change. You can undo this for 10 seconds. After that, Winch cannot bring 2 of them back.')
   await shot('missing-dialog')
   await dialog().getByRole('button', { name: 'Remove' }).click()
-  await expect(page.getByText('No hook matches this filter.')).toBeVisible()
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await expect(page.getByText('The script of 1 hook is missing. 1 read-only.')).toBeVisible()
   expect(readFileSync(settings(), 'utf8')).not.toContain('tsc-watch.sh')
-  await expect(toast('Removed 3 hooks from Claude Code and Codex')).toContainText('tsc-watch.sh, notify.sh, gone.sh')
-  await toast('Removed 3 hooks from Claude Code and Codex').getByRole('button', { name: 'Undo' }).click()
+  await expect(toast('Removed 3 hooks from Claude Code')).toContainText('tsc-watch.sh, notify.sh, gone.sh')
+  await toast('Removed 3 hooks from Claude Code').getByRole('button', { name: 'Undo' }).click()
   await expect(page.getByRole('option')).toHaveCount(3)
   expect([settings(), codexHooks()].map((f) => readFileSync(f))).toEqual(before)
 })
@@ -214,4 +219,64 @@ test('offers no write on a plugin hook, and says when a hook file cannot be read
   await shot('read-only')
   await page.setViewportSize({ width: 960, height: 800 })
   await shot('narrow')
+})
+
+test("shows the hooks of Codex's config.toml, copies them, and never changes that file", async () => {
+  addInlineHooks(home)
+  const config = join(home.dir, '.codex', 'config.toml')
+  const before = [config, codexHooks(), settings()].map((f) => readFileSync(f))
+  await open()
+  await expect(row('save-notes.sh')).toContainText('Global · config.toml')
+  await row('save-notes.sh').click()
+  await expect(panel('save-notes.sh')).toContainText('PreCompact')
+  await expect(panel('save-notes.sh')).toContainText('Read-only: Winch does not change Codex\'s config.toml.')
+  await expect(panel('save-notes.sh').getByRole('button', { name: /Remove/ })).toHaveCount(0)
+  await shot('config-toml')
+  await row('save-notes.sh').getByRole('button', { name: 'Copy save-notes.sh to Claude Code' }).click()
+  await expect(toast('Added PreCompact hook to Claude Code')).toBeVisible()
+  expect(commandsIn(settings(), 'PreCompact')).toEqual(['~/.codex/save-notes.sh'])
+  await toast('Added PreCompact hook to Claude Code').getByRole('button', { name: 'Undo' }).click()
+  await expect(row('save-notes.sh').getByRole('button', { name: 'Copy save-notes.sh to Claude Code' })).toBeVisible()
+
+  // A hook in both files goes from hooks.json only, and Codex still has it.
+  await expect(row('notify-done.sh')).toHaveCount(1)
+  await row('notify-done.sh').click()
+  await expect(panel('notify-done.sh').locator('[data-agent="codex"]')).toContainText('Also in config.toml, which Winch does not change')
+  await panel('notify-done.sh').getByRole('button', { name: 'Remove…', exact: true }).click()
+  await dialog().getByRole('checkbox', { name: 'Codex' }).click()
+  await expect(dialog()).toContainText('Remove notify-done.sh?Codex keeps it in ~/.codex/config.toml, which Winch does not change. No script is deleted. You can undo this for 10 seconds.Claude Code')
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(toast('Removed a copy of Stop hook')).toBeVisible()
+  expect(commandsIn(codexHooks(), 'Stop')).toEqual([])
+  await expect(panel('notify-done.sh').locator('[data-agent="codex"]')).toContainText('~/.codex/config.toml')
+  await toast('Removed a copy of Stop hook').getByRole('button', { name: 'Undo' }).click()
+  await expect(panel('notify-done.sh').locator('[data-agent="codex"]')).toContainText('Also in config.toml')
+  expect([config, codexHooks(), settings()].map((f) => readFileSync(f))).toEqual(before)
+})
+
+test('does not call a hook dead for a missing file that is only an argument', async () => {
+  const config = JSON.parse(readFileSync(settings(), 'utf8'))
+  config.hooks.Stop.push({ hooks: [{ type: 'command', command: `node ~/bin/report.mjs --outfile ${home.dir}/work/out.js` }] })
+  writeFileSync(settings(), JSON.stringify(config))
+  await open()
+  await expect(row('report.mjs')).toBeVisible()
+  await expect(row('report.mjs')).not.toContainText('script missing')
+})
+
+test("does not say Codex loses a hook while its config.toml cannot be read", async () => {
+  chmodSync(join(home.dir, '.codex', 'config.toml'), 0o000)
+  await open()
+  await row('notify-done.sh').getByRole('button', { name: 'Remove notify-done.sh from Codex…' }).click()
+  await expect(dialog()).toContainText('Codex may still have it, because some of its hook files could not be read.')
+  await expect(dialog()).not.toContainText('will no longer run it')
+  await dialog().getByRole('button', { name: 'Cancel' }).click()
+
+  // In bulk, each sentence counts the hooks of its own agents.
+  const codex = JSON.parse(readFileSync(codexHooks(), 'utf8'))
+  codex.hooks.Stop.push({ hooks: [{ type: 'command', command: `sh '${home.dir}/work/gone.sh'` }] })
+  writeFileSync(codexHooks(), JSON.stringify(codex))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.getByRole('button', { name: /^Script missing/ }).click()
+  await page.getByRole('button', { name: 'Remove 3 hooks…' }).click()
+  await expect(dialog()).toContainText('Claude Code will no longer try to run 2 of them. Codex may still have 1 of them, because some of its hook files could not be read.')
 })

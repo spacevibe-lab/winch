@@ -93,6 +93,24 @@ describe('rows', () => {
     expect(row.slots.map((s) => s.toggle)).toEqual(Array(2).fill({ does: 'none', why: 'Read-only: it belongs to a plugin' }))
   })
 
+  it("joins a hook of Codex's config.toml to its row, and takes away only what stands in hooks.json", () => {
+    const inline = { removable: false, file: '/h/.codex/config.toml' }
+    const [only] = rowsOf(hook('codex', 'Stop', 'x', inline))
+    expect(only).toMatchObject({ readOnly: 'config', slots: [{ state: 'missing', copyTo: SETTINGS, toggle: { does: 'copy' } }, { state: 'has', removable: false, toggle: { does: 'none' } }] })
+    const [both, ...rest] = rowsOf(hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x'), hook('codex', 'Stop', 'x', inline))
+    expect(rest).toEqual([])
+    expect(both).toMatchObject({ readOnly: null, slots: [{ toggle: { does: 'remove' } }, { file: CODEX, keeps: inline.file, copies: 1, toggle: { does: 'remove' } }] })
+    expect(idsOf(both, ['codex'])).toEqual([hook('codex', 'Stop', 'x').id])
+    // Claude Code is not the last agent that has it.
+    expect(rowsOf(hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x', inline))[0].slots.map((s) => s.toggle.does)).toEqual(['remove', 'none'])
+  })
+
+  it('asks first when another hook file of the agent could not be read', () => {
+    const both = loadout([hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x')])
+    const [row] = buildHookRows({ ...both, unreadable: { codex: ['hook'] } }, AGENTS)
+    expect(row.slots.map((s) => [s.partlyRead, s.toggle.does])).toEqual([[false, 'remove'], [true, 'ask']])
+  })
+
   it('says it does not know when the other hook file could not be read', () => {
     const [row] = rowsOf(hook('claude', 'Stop', 'x', { cliCells: { claude: ran(1, null), codex: { state: 'unknown' } } }))
     expect(row.slots[1].state).toBe('unknown')

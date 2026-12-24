@@ -85,6 +85,11 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 		case jsonUnreadable, jsonDenied:
 			problems = append(problems, c.r.HookFile+" "+unusableReason(status)+", so its hooks cannot be shown.")
 		}
+		if c.cli == Codex {
+			inline, complete := codexInlineHooks(c.r.Root, &problems, &otherHooks)
+			hooks = append(hooks, inline...)
+			unreadable = unreadable.markIf(!complete, Codex, KindHook)
+		}
 	}
 
 	claudeSettings, settingsStatus := readJSON(r.Claude.HookFile)
