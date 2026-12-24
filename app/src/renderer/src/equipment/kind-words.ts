@@ -7,7 +7,6 @@ export interface KindWords {
   one: string
   many: string
   column: string
-  agentsColumn: { label: string; minWidth: number }
   plugin: (owner: string) => string // where a plugin's item comes from, on its row
   readOnly: (owner: 'plugin' | 'project') => string // the lock's hint
   empty: string
@@ -19,7 +18,6 @@ export const KIND_WORDS: Record<ItemKind, KindWords> = {
     one: 'skill',
     many: 'skills',
     column: 'Skill',
-    agentsColumn: { label: 'Pinned agents', minWidth: 84 },
     plugin: (owner) => owner,
     readOnly: (owner) => `Belongs to a ${owner}: no Copy or Remove`,
     empty: "Skills in your agents' skills folders show here.",
@@ -29,7 +27,6 @@ export const KIND_WORDS: Record<ItemKind, KindWords> = {
     one: 'subagent',
     many: 'subagents',
     column: 'Subagent',
-    agentsColumn: { label: 'Agents', minWidth: 56 },
     plugin: (owner) => `${owner} plugin`,
     readOnly: (owner) => `Belongs to a ${owner}: no Copy or Remove`,
     empty: "Subagents in your agents' agents folders show here.",

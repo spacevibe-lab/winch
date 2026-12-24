@@ -57,13 +57,26 @@ export interface ItemRow {
   slots: Slot[]
 }
 
-export type Filter =
-  | { kind: 'all' | 'notInEvery' | 'neverRan' | 'ran' | 'addedRecently' }
-  | { kind: 'missingIn'; agent: string }
+export type Source = 'global' | 'project' | 'plugin'
 
-export interface Sort {
-  by: 'name' | 'lastUsed'
-  dir: 'asc' | 'desc'
+export type Filter =
+  | { kind: 'all' | 'neverRan' | 'addedRecently' }
+  | { kind: 'missingIn'; agent: string }
+  | { kind: 'from'; source: Source }
+
+export type Sort = { dir: 'asc' | 'desc' } & ({ by: 'name' | 'lastUsed' } | { by: 'sessions'; agent: string })
+
+// How many of the global items one agent lacks.
+export interface AgentCount {
+  agent: RegistryAgent
+  missing: number
+  copyable: number // of the missing ones, those a click can copy to it
+  unknown: number // those it may have, because some of its files could not be read
+}
+
+export interface Group {
+  title: string
+  rows: ItemRow[]
 }
 
 export interface LastUsed {
@@ -238,13 +251,21 @@ export function lastUsed(row: ItemRow, now: Date): LastUsed {
   return lastSeen(row.slots.filter(holds).map((s) => s.cell), now)
 }
 
+const ageInDays = (day: string, now: Date) => Math.round((Date.parse(now.toISOString().slice(0, 10)) - Date.parse(day.slice(0, 10))) / DAY_MS)
+
+// "3d", "2mo", "1y": short enough to stand beside an icon on every row (LB4). The words are in the hint.
+export function shortAge(day: string, now: Date): string {
+  const age = ageInDays(day, now)
+  return age <= 0 ? 'Today' : age < 30 ? `${age}d` : age < 365 ? `${Math.floor(age / 30)}mo` : `${Math.floor(age / 365)}y`
+}
+
 export function lastSeen(cells: ItemCell[], now: Date): LastUsed {
   if (cells.some((c) => c.state === 'scanning')) return { state: 'scanning', day: null, label: 'Scanning…' }
   const counted = cells.filter((c) => c.state === 'counted')
   if (counted.length === 0) return { state: 'unmeasurable', day: null, label: 'Unmeasurable' }
   const day = counted.map((c) => c.last).filter((d) => d !== null).sort().at(-1)
   if (day) {
-    const age = Math.round((Date.parse(now.toISOString().slice(0, 10)) - Date.parse(day.slice(0, 10))) / DAY_MS)
+    const age = ageInDays(day, now)
     return { state: 'ran', day, label: age <= 0 ? 'Today' : age === 1 ? 'Yesterday' : `${age} days ago` }
   }
   if (counted.some((c) => c.sessions > 0)) return { state: 'ran', day: null, label: 'Ran' }
@@ -252,14 +273,19 @@ export function lastSeen(cells: ItemCell[], now: Date): LastUsed {
   return { state: 'neverRan', day: null, label: 'Never ran' }
 }
 
+// Whether some agent's copy can go; the reason when none can is the panel's to say.
+export const canRemove = (row: ItemRow) => row.slots.some((s) => holds(s) && s.toggle.does !== 'none')
+
+export const sourceOf = (row: ItemRow): Source => (row.project ? 'project' : row.readOnly === 'plugin' ? 'plugin' : 'global')
+
 const matches = (row: ItemRow, filter: Filter, now: Date): boolean => {
   switch (filter.kind) {
     case 'all':
       return true
-    case 'notInEvery':
-      return row.slots.some((s) => s.state === 'missing')
     case 'missingIn':
       return row.slots.some((s) => s.state === 'missing' && s.agent.id === filter.agent)
+    case 'from':
+      return sourceOf(row) === filter.source
     default:
       return lastUsed(row, now).state === filter.kind
   }
@@ -267,16 +293,22 @@ const matches = (row: ItemRow, filter: Filter, now: Date): boolean => {
 
 export function countFilters(rows: ItemRow[], now: Date) {
   const count = (filter: Filter) => rows.filter((r) => matches(r, filter, now)).length
+  // A project's item belongs to that project's agent alone, so it says nothing about how alike the agents are.
+  const comparable = rows.filter((r) => !r.project)
   return {
-    all: rows.length,
-    // A project's item belongs to that project's agent alone, so it says nothing about how alike the agents are.
-    comparable: rows.filter((r) => !r.project).length,
-    inEvery: rows.filter((r) => !r.project && r.slots.every(holds)).length,
-    notInEvery: count({ kind: 'notInEvery' }),
     neverRan: count({ kind: 'neverRan' }),
-    ran: count({ kind: 'ran' }),
     addedRecently: count({ kind: 'addedRecently' }),
-    missingIn: Object.fromEntries((rows[0]?.slots ?? []).map(({ agent }) => [agent.id, count({ kind: 'missingIn', agent: agent.id })])),
+    from: { global: count({ kind: 'from', source: 'global' }), project: count({ kind: 'from', source: 'project' }), plugin: count({ kind: 'from', source: 'plugin' }) },
+    agents: (rows[0]?.slots ?? []).map(({ agent }, i): AgentCount => {
+      const slots = comparable.map((r) => r.slots[i])
+      const missing = slots.filter((s) => s.state === 'missing')
+      return {
+        agent,
+        missing: missing.length,
+        copyable: missing.filter((s) => s.toggle.does === 'copy').length,
+        unknown: slots.filter((s) => s.state === 'unknown').length,
+      }
+    }),
   }
 }
 
@@ -291,8 +323,32 @@ export function sortRows(rows: ItemRow[], sort: Sort, now: Date): ItemRow[] {
   const byName = (a: ItemRow, b: ItemRow) => a.name.localeCompare(b.name, 'en') || a.key.localeCompare(b.key, 'en')
   const sign = sort.dir === 'asc' ? 1 : -1
   if (sort.by === 'name') return rows.toSorted((a, b) => sign * byName(a, b))
+  if (sort.by === 'sessions') {
+    const sessions = new Map(rows.map((r) => [r.key, sessionsOf(r.slots.find((s) => s.agent.id === sort.agent))]))
+    return rows.toSorted((a, b) => sign * (sessions.get(a.key)! - sessions.get(b.key)!) || byName(a, b))
+  }
   const day = new Map(rows.map((r) => [r.key, lastUsed(r, now).day ?? '']))
   return rows.toSorted((a, b) => sign * day.get(a.key)!.localeCompare(day.get(b.key)!) || byName(a, b))
+}
+
+// The sessions that used it; -1 where there is no number, so such a row sorts under one that never ran.
+export const sessionsOf = (slot: Slot | undefined): number => (slot && holds(slot) && slot.cell.state === 'counted' ? slot.cell.sessions : -1)
+
+// The list in the order of what there is to do: what an agent lacks comes first, what cannot be changed here comes last.
+// Each group keeps the order of `rows`.
+export function groupRows(rows: ItemRow[]): Group[] {
+  const lacks = (r: ItemRow) => r.slots.filter((s) => s.state === 'missing')
+  const groupOf = (r: ItemRow) => (r.readOnly ? 'readOnly' : lacks(r).length > 0 ? 'missing' : r.slots.every(holds) ? 'every' : 'unknown')
+  const by = Map.groupBy(rows, groupOf)
+  const lacking = new Set((by.get('missing') ?? []).flatMap(lacks).map((s) => s.agent.name))
+  const only = rows[0]?.slots.length === 1 ? rows[0].slots[0].agent.name : null
+  const titles = {
+    missing: `Missing in ${lacking.size === 1 ? [...lacking][0] : 'an agent'}`,
+    unknown: 'Not known for every agent',
+    every: only ? `In ${only}` : 'In every agent',
+    readOnly: 'From a project or plugin',
+  }
+  return (['missing', 'unknown', 'every', 'readOnly'] as const).flatMap((g) => (by.has(g) ? [{ title: titles[g], rows: by.get(g)! }] : []))
 }
 
 export interface RemovalPlan {

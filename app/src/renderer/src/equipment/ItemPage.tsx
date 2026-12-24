@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Search } from 'lucide-react'
+import { AgentMark } from '@/components/agent-mark'
 import { PageHeader } from '@/components/page-header'
 import { Chip } from '@/components/ui/chip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -8,10 +9,12 @@ import type { ItemKind } from '@shared/wire'
 import type { Loadout } from '../loadout'
 import { DetailPanel } from './DetailPanel'
 import { ItemList } from './ItemList'
+import { MetricTabs, type Metric } from './MetricTabs'
 import { dayText, NoMatch, Note, Notices, problemsOf } from './page-parts'
 import { RemoveDialog } from './RemoveDialog'
-import { allCopies, buildItemRows, countFilters, filterRows, holds, planRemoval, shortPath, sortRows, type Copies, type Filter, type ItemRow, type Slot, type Sort } from './item-rows'
+import { allCopies, buildItemRows, countFilters, filterRows, groupRows, holds, planRemoval, shortPath, sortRows, type Copies, type Filter, type ItemRow, type Slot, type Sort } from './item-rows'
 import { KIND_WORDS } from './kind-words'
+import { SOURCES, SourceIcon } from './SourceIcon'
 
 const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
 
@@ -19,10 +22,9 @@ const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
 // filter or a selection never carries over from one page to the other.
 export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout: Loadout; now: Date; home: string | null }) {
   const words = KIND_WORDS[kind]
-  const some = (n: number) => `${n} ${n === 1 ? words.one : words.many}`
   const [filter, setFilter] = useState<Filter>({ kind: 'all' })
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<Sort>({ by: 'name', dir: 'asc' })
+  const [sort, setSort] = useState<Sort | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [removing, setRemoving] = useState<{ key: string; agents: string[] } | null>(null) // the row the dialog was opened for
 
@@ -32,7 +34,12 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
     [loadout.rows, loadout.registry, kind, scanFailed],
   )
   const counts = useMemo(() => countFilters(all, now), [all, now])
-  const rows = useMemo(() => sortRows(filterRows(all, filter, query, now), sort, now), [all, filter, query, sort, now])
+  const agents = all[0]?.slots.map((s) => s.agent) ?? []
+  // Until the person picks an order: the first agent's most used first.
+  const first = agents[0]?.id
+  const order = useMemo((): Sort => sort ?? (first ? { by: 'sessions', agent: first, dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, first])
+  const groups = useMemo(() => groupRows(sortRows(filterRows(all, filter, query, now), order, now)), [all, filter, query, order, now])
+  const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups])
   const copies = useMemo(() => (loadout.rows ? allCopies(loadout.rows) : NO_COPIES), [loadout.rows])
   const row = rows.find((r) => r.key === selected) ?? null
   const removals = row?.slots.filter(holds).map((s) => planRemoval(row, copies, [s.agent.id]).blocked) ?? []
@@ -42,11 +49,6 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
   useEffect(() => {
     if (removing && !dialogRow) setRemoving(null)
   }, [removing, dialogRow])
-  const agents = all[0]?.slots.map((s) => s.agent) ?? []
-  // The Subagents mock counts every row and names the two agents; Skills counts global skills only.
-  const inEveryOf = kind === 'agent' ? some(all.length) : `${counts.comparable} ${counts.comparable < all.length ? 'global ' : ''}${counts.comparable === 1 ? 'skill' : 'skills'}`
-  const everyAgent = kind === 'agent' && agents.length === 2 ? `both ${agents[0].name} and ${agents[1].name}` : 'every pinned agent'
-  const unknown = all.some((r) => r.slots.some((s) => s.state === 'unknown'))
 
   const short = (path: string) => shortPath(path, home)
   const problems = problemsOf(loadout)
@@ -59,10 +61,26 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
     ? loadout.scanError ? 'Usage is not known: the session logs could not be scanned' : 'Scanning session logs…'
     : since ? `Usage from logs since ${since} · ${sessions} ${sessions === 1 ? 'session' : 'sessions'} scanned` : 'No session logs found'
 
-  const missingAgent =
-    (filter.kind === 'missingIn' && agents.find((a) => a.id === filter.agent)) ||
-    agents.toSorted((a, b) => counts.missingIn[b.id] - counts.missingIn[a.id])[0]
-  const chip = (kind: Exclude<Filter['kind'], 'missingIn'>) => ({ pressed: filter.kind === kind, onClick: () => setFilter({ kind }) })
+  // The figures over the list, each the number of rows it lists. An agent that lacks nothing has none.
+  const lacking = counts.agents.filter((c) => c.missing > 0 || c.unknown > 0 || (filter.kind === 'missingIn' && filter.agent === c.agent.id))
+  const metrics: Metric[] = [
+    { key: 'all', label: `All ${words.many}`, value: all.length, hint: lacking.length === 0 && counts.agents.length > 1 ? 'nothing missing' : `${counts.from.global} global` },
+    ...lacking.map(({ agent, missing, copyable, unknown }) => ({
+      key: `missing:${agent.id}`,
+      icon: <span className="shrink-0 text-foreground"><AgentMark id={agent.id} name={agent.name} /></span>,
+      label: `Missing in ${agent.name}`,
+      short: 'Missing',
+      value: unknown > 0 ? null : missing,
+      hint: unknown > 0 ? 'some files unreadable' : copyable === missing ? 'can be copied' : `${copyable} can be copied`,
+    })),
+    { key: 'neverRan', label: 'Never ran', value: counts.neverRan, dot: true },
+    { key: 'addedRecently', label: 'Added recently', short: 'Added', value: counts.addedRecently },
+  ]
+  const metric = filter.kind === 'missingIn' ? `missing:${filter.agent}` : filter.kind
+  const pick = (key: string) => {
+    if (key === 'neverRan' || key === 'addedRecently') setFilter({ kind: key })
+    else setFilter(key === 'all' ? { kind: 'all' } : { kind: 'missingIn', agent: key.slice('missing:'.length) })
+  }
   const remove = async (r: ItemRow, agentIds: string[]) => {
     setRemoving(null)
     // The files change outside Winch: the core refuses when the removal is no longer the one shown here.
@@ -93,64 +111,53 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
                   problems.length > 0 ? <Note title={`No ${words.many} found`} /> : <Note title={`No ${words.many} yet`} text={words.empty} />
                 ) : (
                   <div className="flex flex-col gap-1 tabular-nums">
-                    <h1 className="text-xl font-medium">
-                      {agents.length === 1
-                        ? `${some(all.filter((r) => r.slots.some(holds)).length)} in ${agents[0].name}`
-                        : unknown
-                          ? `${some(all.length)} found` // no claim about every agent while one could not be read
-                          : `${counts.inEvery} of ${inEveryOf} ${counts.inEvery === 1 ? 'is' : 'are'} in ${everyAgent}`}
-                    </h1>
+                    <h1 className="text-xl font-medium">{words.column}s</h1>
                     <p className="text-muted-foreground">{subtitle}</p>
                   </div>
                 )}
                 <Notices loadout={loadout} problems={problems} home={home} />
                 {all.length > 0 && (
                   <>
-                    <div className="flex flex-col gap-3">
-                      <InputGroup size="lg">
+                    <MetricTabs metrics={metrics} selected={metric} onSelect={pick} />
+                    <div className="flex items-center gap-2">
+                      <InputGroup size="lg" className="w-auto flex-1">
                         <InputGroupAddon>
                           <Search strokeWidth={1.75} />
                         </InputGroupAddon>
                         <InputGroupInput aria-label={`Filter ${words.many}`} placeholder={`Filter ${words.many}`} value={query} onChange={(e) => setQuery(e.target.value)} />
                       </InputGroup>
-                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filters">
-                        <Chip {...chip('all')}>All</Chip>
-                        {agents.length > 1 && <Chip {...chip('notInEvery')} count={counts.notInEvery}>Not in every agent</Chip>}
-                        <Chip {...chip('neverRan')} dot count={counts.neverRan}>Never ran</Chip>
-                        <Chip {...chip('ran')} count={counts.ran}>Ran</Chip>
-                        <Chip {...chip('addedRecently')} count={counts.addedRecently}>Added recently</Chip>
-                        {agents.length > 1 && missingAgent && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger
-                              render={
-                                <Chip pressed={filter.kind === 'missingIn'} menu count={counts.missingIn[missingAgent.id]}>
-                                  Missing in {missingAgent.name}
-                                </Chip>
-                              }
-                            />
-                            <DropdownMenuContent className="w-auto min-w-44">
-                              {agents.map((a) => (
-                                <DropdownMenuItem key={a.id} onClick={() => setFilter({ kind: 'missingIn', agent: a.id })}>
-                                  {a.name}
-                                  <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{counts.missingIn[a.id]}</span>
-                                </DropdownMenuItem>
-                              ))}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </div>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
+                            <Chip size="lg" pressed={filter.kind === 'from'} menu>
+                              {filter.kind === 'from' ? <><SourceIcon source={filter.source} />{SOURCES[filter.source].label}</> : 'Where'}
+                            </Chip>
+                          }
+                        />
+                        <DropdownMenuContent align="end" className="w-auto min-w-44">
+                          <DropdownMenuItem onClick={() => setFilter({ kind: 'all' })}>Anywhere</DropdownMenuItem>
+                          {(['global', 'project', 'plugin'] as const).map((source) => (
+                            <DropdownMenuItem key={source} onClick={() => setFilter({ kind: 'from', source })}>
+                              <SourceIcon source={source} />
+                              {SOURCES[source].label}
+                              <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{counts.from[source]}</span>
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                     {rows.length > 0 ? (
                       <ItemList
                         words={words}
-                        rows={rows}
+                        groups={groups}
                         selected={selected}
-                        sort={sort}
+                        sort={order}
                         now={now}
                         busy={loadout.busy}
                         onSort={setSort}
                         onSelect={setSelected}
                         onToggle={toggle}
+                        onRemove={(r) => setRemoving({ key: r.key, agents: [] })}
                       />
                     ) : (
                       <NoMatch

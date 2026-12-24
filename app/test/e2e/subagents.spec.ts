@@ -11,6 +11,7 @@ let home: FixtureHome
 let app: ElectronApplication
 let page: Page
 
+const NAME = { position: { x: 40, y: 20 } } // on the row's name: its middle can be a logo, which is a switch
 const row = (name: string) => page.locator(`[role="option"][data-name="${name}"]`)
 const panel = (name: string) => page.getByRole('complementary', { name })
 const toast = (text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text })
@@ -52,24 +53,24 @@ test.afterEach(async () => {
 
 test('lists, filters and sorts the subagents of both agents', async () => {
   await open()
-  await expect(page.locator('main h1')).toHaveText('1 of 8 subagents is in both Claude Code and Codex')
+  await expect(page.locator('main h1')).toHaveText('Subagents')
+  await expect(page.getByRole('button', { name: 'Missing in Codex: 5, 4 can be copied' })).toBeVisible()
   await expect(page.getByText(/^Usage from logs since .+ sessions scanned$/)).toBeVisible()
   await row('code-explorer').getByRole('img', { name: 'Read-only' }).hover()
   await expect(page.getByText('Belongs to a plugin: no Copy or Remove')).toBeVisible()
   await expect(row('architect')).toContainText('Never ran')
   await expect(row('code-explorer')).toContainText('Maps a codebase before a change')
-  await expect(row('code-explorer').getByTitle('neon plugin')).toBeVisible()
+  await expect(row('code-explorer').getByText('neon plugin · ')).toBeVisible()
   await expect(row('tdd')).toHaveCount(0) // a skill
   await shot('list')
 
-  await page.getByRole('button', { name: /^Never ran/ }).click()
+  await page.getByRole('button', { name: /^Never ran:/ }).click()
   await expect(row('architect')).toBeVisible()
   await expect(row('react-reviewer')).toHaveCount(0)
-  await page.getByRole('button', { name: /^Missing in/ }).click()
-  await page.getByRole('menuitem', { name: /^Claude Code/ }).click()
+  await page.getByRole('button', { name: 'Missing in Claude Code: 1' }).click()
   await expect(page.getByRole('option')).toHaveCount(1)
   await expect(row('test-writer')).toBeVisible()
-  await page.getByRole('button', { name: 'All', exact: true }).click()
+  await page.getByRole('button', { name: 'All subagents' }).click()
 
   await page.getByRole('textbox', { name: 'Filter subagents' }).fill('postgres')
   await expect(page.getByRole('option')).toHaveCount(1)
@@ -77,6 +78,7 @@ test('lists, filters and sorts the subagents of both agents', async () => {
   await expect(page.getByText('No subagent matches this filter.')).toBeVisible()
   await page.getByRole('button', { name: 'Clear Filters' }).click()
 
+  await page.getByRole('button', { name: 'Sort by Subagent' }).click()
   await page.getByRole('button', { name: 'Sort by Subagent, ascending' }).click()
   await expect(page.getByRole('option').first()).toHaveAttribute('data-name', 'typescript-reviewer')
 })
@@ -84,7 +86,7 @@ test('lists, filters and sorts the subagents of both agents', async () => {
 test('copies from Claude Code to Codex as a .toml file, says what is dropped, and Undo takes it away', async () => {
   writeFileSync(claudeFile('typescript-reviewer'), '---\nname: typescript-reviewer\ndescription: Type safety and async correctness review\ntools: Read, Grep\nmodel: opus\n---\n\nCheck every "any".\n')
   await open()
-  await row('typescript-reviewer').click()
+  await row('typescript-reviewer').click(NAME)
   const codex = panel('typescript-reviewer').locator('[data-agent="codex"]')
   await expect(codex).toContainText('Missing · a copy goes to ~/.codex/agents')
   await expect(codex).toContainText('Keeps the name, description and instructions. Other fields, such as tools and model, are dropped.')
@@ -127,7 +129,7 @@ test('removes from the picked agents, and Undo puts the files back', async () =>
   const files = [claudeFile('security-reviewer'), codexFile('security-reviewer')]
   const before = files.map((f) => readFileSync(f))
   const dialog = page.getByRole('alertdialog')
-  await row('security-reviewer').click()
+  await row('security-reviewer').click(NAME)
   await panel('security-reviewer').getByRole('button', { name: 'Remove…', exact: true }).click()
   await expect(dialog.getByRole('button', { name: 'Remove' })).toBeDisabled()
   await dialog.getByRole('checkbox', { name: 'Claude Code' }).click()
@@ -240,12 +242,12 @@ test('does not count a file its agent ignores, and asks before the last working 
 
 test('offers no write on plugin and project subagents, and leaves the slot Winch does not read blank', async () => {
   await open()
-  await row('code-explorer').click()
+  await row('code-explorer').click(NAME)
   await expect(panel('code-explorer')).toContainText('From the neon plugin')
   await expect(row('code-explorer').getByRole('img', { name: 'Codex: missing' })).toBeVisible()
   await expect(panel('code-explorer').getByRole('button', { name: /Copy|Remove/ })).toHaveCount(0)
   await expect(row('code-explorer').getByRole('button')).toHaveCount(0)
-  await row('migration-reviewer').click()
+  await row('migration-reviewer').click(NAME)
   await expect(panel('migration-reviewer')).toContainText('Project subagent')
   await expect(panel('migration-reviewer')).toContainText('Winch does not read its project folders')
   await expect(row('migration-reviewer').getByRole('img', { name: 'Codex: missing' })).toHaveCount(0)
@@ -256,7 +258,7 @@ test('offers no write on plugin and project subagents, and leaves the slot Winch
 test('says why a copy is refused', async () => {
   writeFileSync(claudeFile('hollow'), '---\nname: hollow\ndescription: Has no instructions\n---\n')
   await open()
-  await row('hollow').click()
+  await row('hollow').click(NAME)
   await panel('hollow').getByRole('button', { name: 'Copy to Codex', exact: true }).click()
   await expect(toast('This subagent has no instructions to copy, so nothing was copied.')).toBeVisible()
   expect(existsSync(codexFile('hollow'))).toBe(false)
@@ -269,7 +271,7 @@ test('says the Codex folder could not be read instead of calling its subagents m
   try {
     await open()
     await expect(row('architect').getByRole('img', { name: 'Codex: not known, some of its files could not be read' })).toBeVisible()
-    await expect(page.locator('main h1')).toHaveText('7 subagents found')
+    await expect(page.getByRole('button', { name: 'Missing in Codex: not known' })).toBeDisabled()
     await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.codex/agents cannot be read, so its subagents cannot be shown.')
     await expect(row('architect').getByRole('button', { name: /Codex/ })).toHaveCount(0)
     await shot('unreadable')
@@ -289,7 +291,7 @@ test('explains an empty page', async () => {
 
 test('keeps the filter and the selection of Skills and Subagents apart', async () => {
   await open()
-  await row('architect').click()
+  await row('architect').click(NAME)
   await page.getByRole('textbox', { name: 'Filter subagents' }).fill('arch')
   await nav('Skills').click()
   await expect(page.getByRole('textbox', { name: 'Filter skills' })).toHaveValue('')
@@ -301,7 +303,7 @@ test('fits the smallest window', async () => {
   await open()
   await page.setViewportSize({ width: 960, height: 600 })
   await shot('small-list')
-  await row('test-writer').click()
+  await row('test-writer').click(NAME)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(960)
   await shot('small')
 })
