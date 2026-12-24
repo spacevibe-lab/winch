@@ -350,9 +350,9 @@ func TestFixtureMaterializeRebuildsStaleAndCorruptTrees(t *testing.T) {
 	if after, _ := os.Stat(settings); !os.SameFile(before, after) {
 		t.Error("a right tree was rebuilt")
 	}
-	// No staging or aside folder is left behind.
+	// No staging or aside folder is left behind: only the tree and its lock.
 	left, _ := os.ReadDir(filepath.Dir(root))
-	if len(left) != 1 {
+	if len(left) != 2 {
 		t.Errorf("leftover entries beside the tree: %v", left)
 	}
 	// A symlink or a plain file at the root is refused, never followed or removed.

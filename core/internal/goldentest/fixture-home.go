@@ -10,8 +10,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
+
+	"winch.spacevibe.dev/core/internal/fsx"
 )
 
 // CanonicalRoot is the path the frozen goldens are tied to. Ids in them (hook ids, project ids) are hashes of
@@ -24,8 +25,6 @@ const (
 	dataFolder       = ".spacevibe"
 	mtimeToleranceMS = 1.0
 )
-
-var materializeLock sync.Mutex
 
 // Manifest is fixtures/manifest.json: the fixed clock of the fixture, the placeholder, the content digest that
 // serves as the tree's stamp, and every file's modification time in ms since 1970 (git keeps no mtimes).
@@ -85,8 +84,11 @@ func Env(root string) map[string]string {
 // Materialize returns the shared read-only tree at CanonicalRoot, building it only when it is not already
 // right. It follows FixtureHome.materialize in Swift, so a Go and a Swift test run can share the tree: the
 // tree is reused while its stamp equals the manifest digest; otherwise it is built in a sibling staging
-// folder, the old tree is moved aside and the staging folder is renamed into place. If another process wins
-// the rename, its tree is used when it is right.
+// folder, the old tree is moved aside and the staging folder is renamed into place.
+//
+// go test runs one process per package, and they start together. The check and the replacement therefore happen
+// under one cross-process lock (<root>-lock): without it, a process that found no tree moves aside the right tree
+// another one has just built and is already reading. A right tree needs no lock, because nobody replaces one.
 //
 // Stronger than Swift: a matching stamp is not trusted alone. The tree must also hold exactly the files the
 // manifest lists with the committed bytes (token replaced by the root path) and mtimes, and no other file
@@ -96,8 +98,6 @@ func Materialize() (string, error) { return materializeAt(CanonicalRoot) }
 
 // materializeAt is Materialize for any root, so tests can exercise the rebuild on a temporary folder.
 func materializeAt(root string) (string, error) {
-	materializeLock.Lock()
-	defer materializeLock.Unlock()
 	fixtures, err := FixturesDir()
 	if err != nil {
 		return "", err
@@ -110,6 +110,16 @@ func materializeAt(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if treeIsRight(root, manifest, files) {
+		return root, nil
+	}
+	return fsx.WithWriteLockValue(root+"-lock", func() (string, error) {
+		return replaceLocked(root, manifest, files)
+	})
+}
+
+// replaceLocked builds the tree and puts it at root, unless another process did while this one waited for the lock.
+func replaceLocked(root string, manifest Manifest, files map[string][]byte) (string, error) {
 	if treeIsRight(root, manifest, files) {
 		return root, nil
 	}
@@ -141,9 +151,7 @@ func materializeAt(root string) (string, error) {
 	}
 	if err := os.Rename(staging, root); err != nil {
 		_ = os.RemoveAll(staging)
-		if !treeIsRight(root, manifest, files) { // another process may have won the race
-			return "", errors.New("goldentest: cannot move the fixture tree into place")
-		}
+		return "", errors.New("goldentest: cannot move the fixture tree into place")
 	}
 	if aside != "" {
 		_ = os.RemoveAll(aside)
