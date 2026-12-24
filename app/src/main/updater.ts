@@ -58,8 +58,11 @@ function createFeed(url: string): UpdateFeed {
 }
 
 async function ask(options: MessageBoxOptions): Promise<number> {
-  // A question on a minimized window would wait unseen.
-  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().find((w) => w.isVisible() && !w.isMinimized())
+  // On a window it is a sheet; without one macOS stops the whole main process until the answer. So a window that is out of
+  // sight comes back for its question.
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (win?.isMinimized()) win.restore()
+  else if (win && !win.isVisible()) win.show()
   return (await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))).response
 }
 
@@ -185,6 +188,7 @@ export function startUpdates(): void {
     prompts,
     store: settingsStore(),
     online: () => net.isOnline(),
+    visible: () => BrowserWindow.getAllWindows().some((win) => win.isVisible() && !win.isMinimized()),
     replaceable,
     now: () => Date.now(),
     onChange: () => Menu.setApplicationMenu(buildMenu(updates)),

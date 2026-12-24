@@ -38,6 +38,7 @@ function setup({ latest = '0.3.0', settings = { automatic: true, lastCheck: null
     },
     store: { read: () => settings, write: (s) => void saved.push(s) },
     online: () => true,
+    visible: () => true,
     replaceable: () => true,
     now: () => NOW,
     onChange: () => {},
@@ -66,8 +67,8 @@ describe('Updates', () => {
     expect(calls.length).toBe(checks)
   })
 
-  it('makes no request by itself while offline, and does not spend the day on it', async () => {
-    const { updates, calls, saved } = setup({ options: { online: () => false } })
+  it.each(['online', 'visible'] as const)('makes no request by itself while not %s, and does not spend the day on it', async (what) => {
+    const { updates, calls, saved } = setup({ options: { [what]: () => false } })
     await updates.tick()
     expect(calls).toEqual([])
     expect(saved).toEqual([])

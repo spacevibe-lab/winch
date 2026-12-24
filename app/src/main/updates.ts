@@ -47,6 +47,8 @@ export interface UpdatesOptions {
   prompts: UpdatePrompts
   store: UpdateStore
   online: () => boolean
+  /** Whether a window is on screen. A check nobody asked for waits for one, because it may end in a question. */
+  visible: () => boolean
   /** False where macOS would refuse to replace the app: on the disk image, or run from a quarantined copy. */
   replaceable: () => boolean
   now: () => number
@@ -125,7 +127,7 @@ export class Updates {
     const now = this.o.now()
     // A time in the future comes from a clock that was wrong; it must not hold the checks back.
     const due = lastCheck === null || lastCheck > now || now - lastCheck >= DAY
-    if (!this.automatic || this.current !== 'idle' || !due || !this.o.online()) return
+    if (!this.automatic || this.current !== 'idle' || !due || !this.o.online() || !this.o.visible()) return
     await this.alone(() => this.check(false))
   }
 
