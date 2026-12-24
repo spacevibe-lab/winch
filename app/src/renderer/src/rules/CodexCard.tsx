@@ -12,7 +12,7 @@ export function CodexCard({ codex, path, short }: { codex: CodexPermissions; pat
         <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-tile">
           <AgentMark id="codex" name="Codex" />
         </span>
-        <h2 className="font-medium">Codex</h2>
+        <h2 className="text-lg font-medium">Codex</h2>
         <span className="min-w-0 truncate text-xs text-muted-foreground">{short(path)} · read-only summary</span>
         <Lock className="ml-auto size-3 shrink-0 text-muted-foreground" strokeWidth={1.75} role="img" aria-label="Read-only" />
       </div>

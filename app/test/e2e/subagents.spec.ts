@@ -54,7 +54,7 @@ test.afterEach(async () => {
 test('lists, filters and sorts the subagents of both agents', async () => {
   await open()
   await expect(page.locator('main h1')).toHaveText('Subagents')
-  await expect(page.getByRole('button', { name: 'Missing in Codex: 5, 4 can be added' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Missing in Codex: 4, can be added' })).toBeVisible()
   await expect(page.getByText(/^Usage from logs since .+ sessions scanned$/)).toBeVisible()
   await row('code-explorer').getByRole('img', { name: 'Read-only' }).hover()
   await expect(page.getByText('Belongs to a plugin: no Add or Remove')).toBeVisible()

@@ -283,7 +283,8 @@ const matches = (row: ItemRow, filter: Filter, now: Date): boolean => {
     case 'all':
       return true
     case 'missingIn':
-      return row.slots.some((s) => s.state === 'missing' && s.agent.id === filter.agent)
+      // The rows of the group with that name: what a plugin or a project owns cannot be added, and has its own group.
+      return !row.readOnly && row.slots.some((s) => s.state === 'missing' && s.agent.id === filter.agent)
     case 'from':
       return sourceOf(row) === filter.source
     default:
@@ -293,8 +294,9 @@ const matches = (row: ItemRow, filter: Filter, now: Date): boolean => {
 
 export function countFilters(rows: ItemRow[], now: Date) {
   const count = (filter: Filter) => rows.filter((r) => matches(r, filter, now)).length
-  // A project's item belongs to that project's agent alone, so it says nothing about how alike the agents are.
-  const comparable = rows.filter((r) => !r.project)
+  // A project's item belongs to that project's agent alone, so it says nothing about how alike the agents are; nor does a
+  // plugin's, which no other agent can be given.
+  const comparable = rows.filter((r) => !r.project && !r.readOnly)
   return {
     neverRan: count({ kind: 'neverRan' }),
     addedRecently: count({ kind: 'addedRecently' }),

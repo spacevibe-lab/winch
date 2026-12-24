@@ -16,7 +16,7 @@ test('measures the running page: nothing on a clean one, every planted fault on 
     const clean = await page.evaluate(measure)
     expect(clean.faults).toEqual([])
     expect(clean.texts.length).toBeGreaterThan(40)
-    expect(clean.texts.find((t) => t.text === 'SessionStart')).toMatchObject({ size: 13, weight: 500, mono: false, color: '#f5f5f5' })
+    expect(clean.texts.find((t) => t.text === 'SessionStart')).toMatchObject({ size: 16, weight: 500, mono: false, color: '#f5f5f5' })
 
     await page.addStyleTag({
       content: `main h1 { font-size: 21px !important; font-weight: 700 !important }

@@ -192,6 +192,7 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
               removeBlocked={removeBlocked}
               noun={words.one}
               since={since}
+              now={now}
               busy={loadout.busy}
               short={short}
               onClose={() => setSelected(null)}

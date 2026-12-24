@@ -1,12 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, FileX, Trash2, TriangleAlert } from 'lucide-react'
 import { cn } from 'cn'
-import { AgentCell, COLUMN, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
+import { AgentCell, COLUMN, compact, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
+import { holds } from '../equipment/item-rows'
 import { readOnlyText } from '../equipment/PanelFrame'
 import { SourceIcon } from '../equipment/SourceIcon'
-import { canRemoveHook, CONFIG_READ_ONLY, countedCell, eventText, hookSource, lastRun, weekErrors, type HookRow, type HookSlot } from './hook-rows'
+import { canRemoveHook, CONFIG_READ_ONLY, countedCell, eventText, hookSource, lastRun, weekErrors, weekRuns, type HookRow, type HookSlot } from './hook-rows'
 
 export const errorText = (n: number) => `${n} ${n === 1 ? 'error' : 'errors'}`
+
+// Only the first agent, Claude Code, logs its runs, so the others stand after its figure as a logo alone, and only where
+// that logo says or does something: an agent that has the hook, may have it, or can be given it.
+const shownSlots = (row: HookRow) => row.slots.filter((s, i) => i === 0 || holds(s) || s.state === 'unknown' || s.copyTo)
 
 // Where a hook comes from; nothing for one in an agent's own global file, as for a skill.
 function originText(row: HookRow): string | null {
@@ -15,9 +20,9 @@ function originText(row: HookRow): string | null {
   return row.project ? `${row.project.split('/').at(-1)} · ${row.file.split('/').at(-1)}` : null
 }
 
-// One column more than Skills has, so they widen later: beside the open panel the names keep their room.
-const AGENT = 'w-16 shrink-0 @[880px]/list:w-36'
-const PROBLEMS = 'w-16 shrink-0 @[880px]/list:w-24'
+// The columns widen late: beside the open panel the names keep their room.
+const RUNS = 'w-28 shrink-0 @[880px]/list:w-40'
+const PROBLEMS = 'w-20 shrink-0 @[880px]/list:w-32'
 const ACTIONS = 'hidden w-14 shrink-0 @[880px]/list:flex'
 
 function ProblemsCell({ row }: { row: HookRow }) {
@@ -25,8 +30,8 @@ function ProblemsCell({ row }: { row: HookRow }) {
   const gone = row.missingScripts.length > 0
   return (
     <span className={cn(PROBLEMS, 'flex flex-wrap items-center gap-x-3')}>
-      {errors > 0 && <Short icon={<TriangleAlert className="text-warn" />} hint={`${errorText(errors)} in 7 days`}>{String(errors)}</Short>}
-      {gone && <Short icon={<FileX className="text-warn" />} hint={row.missingScripts.length === 1 ? 'Its script is missing' : 'Its scripts are missing'}>Gone</Short>}
+      {errors > 0 && <Short icon={<TriangleAlert className="text-warn" />} hint={`${errorText(errors)} in ${weekRuns(row)} runs, last 7 days`}>{`${compact.format(errors)} / ${compact.format(weekRuns(row))}`}</Short>}
+      {gone && <Short icon={<FileX className="text-warn" />} hint={row.missingScripts.length === 1 ? 'Its script is missing' : 'Its scripts are missing'}>Missing</Short>}
       {errors === 0 && !gone && (countedCell(row) ? <Short hint="No errors in 7 days" muted>0</Short> : <Short hint="Errors are unmeasurable" muted>n/a</Short>)}
     </span>
   )
@@ -47,7 +52,6 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
   // Where the keyboard is: the selected row, else the one selected last, else the first.
   const [lastSelected, setLastSelected] = useState(selected)
   const cursor = at >= 0 ? at : Math.max(rows.findIndex((r) => r.key === lastSelected), 0)
-  const agents = rows[0]?.slots.map((slot) => slot.agent) ?? []
 
   useEffect(() => {
     if (selected) setLastSelected(selected)
@@ -66,13 +70,10 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
     <div className="@container/list">
       <div className="flex h-9 items-center gap-4 border-b px-3 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1">Hook</span>
-        {agents.map((a) => (
-          <span key={a.id} className={cn(AGENT, 'truncate')}>
-            <span className="@[880px]/list:hidden">{a.name.split(' ')[0]}</span>
-            <span className="hidden @[880px]/list:inline">{a.name} runs</span>
-          </span>
-        ))}
-        <span className={PROBLEMS}>Problems</span>
+        <span className={RUNS}>Runs</span>
+        <span className={PROBLEMS}>
+          Problems<span className="hidden @[880px]/list:inline">, 7 days</span>
+        </span>
         <span className={COLUMN.used}>Last run</span>
         <span className={ACTIONS} />
       </div>
@@ -82,13 +83,13 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
         aria-label="Hooks"
         tabIndex={0}
         aria-activedescendant={`row-${cursor}`}
-        className="group/listbox flex flex-col gap-4 rounded-xl pt-3 outline-none"
+        className="group/listbox flex flex-col gap-6 rounded-xl pt-4 outline-none"
         onKeyDown={onKeyDown}
       >
         {[...Map.groupBy(rows, (r) => r.event)].map(([event, own]) => (
           <div key={event} role="group" aria-labelledby={`event-${event}`}>
-            <div id={`event-${event}`} className="flex items-baseline gap-2 px-3 pb-1">
-              <span className="font-medium">{event}</span>
+            <div id={`event-${event}`} className="flex items-baseline gap-2 px-3 pb-1.5">
+              <span className={GROUP_TITLE}>{event}</span>
               <span className="truncate text-xs text-muted-foreground">{eventText(event)}</span>
             </div>
             {own.map((row) => {
@@ -121,9 +122,11 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
                       <span className="truncate">{[from, command !== row.name && command].filter(Boolean).join(' · ') || 'Global'}</span>
                     </span>
                   </span>
-                  {row.slots.map((slot) => (
-                    <AgentCell key={slot.agent.id} slot={slot} column={AGENT} count={slot.cell.state === 'counted' ? slot.cell.runs : null} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
-                  ))}
+                  <span className={cn(RUNS, 'flex items-center gap-2')}>
+                    {shownSlots(row).map((slot, i) => (
+                      <AgentCell key={slot.agent.id} slot={slot} column={i === 0 ? 'w-18 shrink-0' : 'shrink-0'} bare={i > 0} count={slot.cell.state === 'counted' ? slot.cell.runs : null} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
+                    ))}
+                  </span>
                   <ProblemsCell row={row} />
                   <LastUsedCell used={lastRun(row, now)} verb="ran" now={now} />
                   <span className={cn(ACTIONS, ROW_ACTIONS)}>

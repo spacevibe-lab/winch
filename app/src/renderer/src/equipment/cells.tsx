@@ -15,13 +15,15 @@ export const ROW =
 export const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block' }
 // One column per agent: its logo and right beside it its number, read as one (LB4).
 export const AGENT = 'w-16 shrink-0 @[760px]/list:w-36'
+// The name of a group of rows: one size above the names under it, so that it never reads as one of them.
+export const GROUP_TITLE = 'text-lg font-medium'
 // What a row offers under the pointer; each list gives the width.
 export const ACTIONS = 'hidden shrink-0 @[760px]/list:flex'
 export const ROW_ACTIONS = 'invisible items-center justify-end gap-1 text-muted-foreground group-hover/row:visible'
 
 const STATE_WORDS: Partial<Record<SlotState, string>> = { has: 'Has it', via: "Reads another agent's folder", missing: 'Missing', unknown: 'Not known' }
 
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+export const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 
 // An icon with a figure or one word right beside it, and the full words in a hint.
 export function Short({ icon, hint, muted = false, children }: { icon?: ReactNode; hint: string; muted?: boolean; children: string }) {
@@ -44,10 +46,12 @@ export function Short({ icon, hint, muted = false, children }: { icon?: ReactNod
 }
 
 // `count` is what the agent's cell counts, sessions or runs; null when it counts nothing. `column` is its width.
-export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ slot, count, column = AGENT, item, busy, onToggle }: {
+// `bare` leaves out the word for a figure that agent never has.
+export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ slot, count, column = AGENT, bare = false, item, busy, onToggle }: {
   slot: S
   count: number | null
   column?: string
+  bare?: boolean
   item: string
   busy: boolean
   onToggle: (slot: S) => void
@@ -69,7 +73,7 @@ export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ 
     <span className={cn(column, 'flex items-center gap-2')}>
       <AgentToggle slot={slot} item={item} busy={busy} state={STATE_WORDS[slot.state]} invites onToggle={onToggle} />
       {holds(slot) && count !== null && <span className={cn('tabular-nums', count === 0 && 'text-muted-foreground')}>{compact.format(count)}</span>}
-      {holds(slot) && count === null && (
+      {holds(slot) && count === null && !bare && (
         <Short hint={cell.state === 'scanning' ? 'Scanning the session logs' : `Unmeasurable${cell.state === 'unmeasurable' ? `: ${cell.reason}` : ''}`} muted>
           {cell.state === 'scanning' ? '…' : 'n/a'}
         </Short>

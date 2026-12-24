@@ -3,17 +3,18 @@ import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { AgentToggle } from './AgentTile'
 import { PanelFrame, readOnlyText } from './PanelFrame'
-import { holds, type ItemRow, type Slot } from './item-rows'
+import { holds, lastUsed, type ItemRow, type Slot } from './item-rows'
 
 function Folder({ path }: { path: string }) {
   return <span className="font-mono text-xs">{path}</span>
 }
 
-function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
+function SlotLine({ slot, item, copyFrom, max, compares, busy, short, onToggle }: {
   slot: Slot
   item: string
   copyFrom: string | null
   max: number
+  compares: boolean // more than one agent has a figure, so a bar says something
   busy: boolean
   short: (p: string) => string
   onToggle: (slot: Slot) => void
@@ -44,9 +45,11 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
       )}
       {holds(slot) && cell.state === 'counted' && (
         <span className="flex items-center gap-2">
-          <span className="h-1 w-14 overflow-hidden rounded-full bg-meter-track" aria-hidden>
-            <span className="block h-full rounded-full bg-meter" style={{ width: `${max ? (cell.sessions / max) * 100 : 0}%` }} />
-          </span>
+          {compares && (
+            <span className="h-1 w-14 overflow-hidden rounded-full bg-meter-track" aria-hidden>
+              <span className="block h-full rounded-full bg-meter" style={{ width: `${max ? (cell.sessions / max) * 100 : 0}%` }} />
+            </span>
+          )}
           <span className="min-w-6 text-right tabular-nums">{cell.sessions}</span>
         </span>
       )}
@@ -56,18 +59,20 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
   )
 }
 
-export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onClose, onToggle, onRemove }: {
+export function DetailPanel({ row, removeBlocked, noun, since, now, busy, short, onClose, onToggle, onRemove }: {
   row: ItemRow
   removeBlocked: string | null // why Remove is not offered; null when it is
   noun: string
   since: string | null
+  now: Date
   busy: boolean
   short: (path: string) => string
   onClose: () => void
   onToggle: (slot: Slot) => void
   onRemove: () => void
 }) {
-  const max = Math.max(0, ...row.slots.map((s) => (s.cell.state === 'counted' ? s.cell.sessions : 0)))
+  const figures = row.slots.flatMap((s) => (holds(s) && s.cell.state === 'counted' ? [s.cell.sessions] : []))
+  const used = lastUsed(row, now)
   const origin = row.readOnly === 'plugin' ? `From the ${row.owner} plugin` : row.project ? `Project ${noun} · ${short(row.project)}` : `Global ${noun}`
   return (
     <PanelFrame
@@ -78,8 +83,8 @@ export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onCl
       onClose={onClose}
     >
       <div className="flex flex-col gap-1">
-        <p className="break-words">{row.description || 'No description'}</p>
-        <p className="text-xs break-words text-muted-foreground">{origin}</p>
+        <p className="break-words text-muted-foreground">{row.description || 'No description'}</p>
+        <p className="text-xs break-words text-muted-foreground">{origin}{used.day && ` · Last used ${used.label.toLowerCase()}`}</p>
       </div>
       <section className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
@@ -88,7 +93,7 @@ export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onCl
         </div>
         <ul className="flex flex-col">
           {row.slots.map((slot) => (
-            <SlotLine key={slot.agent.id} slot={slot} item={row.name} copyFrom={row.copyFrom} max={max} busy={busy} short={short} onToggle={onToggle} />
+            <SlotLine key={slot.agent.id} slot={slot} item={row.name} copyFrom={row.copyFrom} max={Math.max(0, ...figures)} compares={figures.length > 1} busy={busy} short={short} onToggle={onToggle} />
           ))}
         </ul>
       </section>

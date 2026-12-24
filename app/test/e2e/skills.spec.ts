@@ -45,7 +45,7 @@ test('lists, filters and sorts the skills of both agents', async () => {
   await expect(page.locator('main h1')).toHaveText('Skills')
   await expect(page.getByRole('group', { name: 'Summary' }).getByRole('button')).toHaveCount(4) // none for Claude Code, which lacks nothing
   await expect(metric('All skills: 11, 9 global')).toHaveAttribute('aria-pressed', 'true')
-  await expect(metric('Missing in Codex: 6, 5 can be added')).toBeVisible()
+  await expect(metric('Missing in Codex: 5, can be added')).toBeVisible()
   await expect(page.getByText(/^Usage from logs since .+ sessions scanned$/)).toBeVisible()
   await expect(page.getByText('Logs scanned just now')).toBeVisible()
   await expect(row('review-change')).toContainText('Never ran')
@@ -62,7 +62,7 @@ test('lists, filters and sorts the skills of both agents', async () => {
   await page.getByRole('button', { name: 'Clear Filters' }).click()
 
   await metric('Missing in Codex').click()
-  await expect(page.getByRole('option')).toHaveCount(6)
+  await expect(page.getByRole('option')).toHaveCount(5) // the plugin's skill is in the group of what cannot be changed
   await expect(row('tdd')).toBeVisible()
   await expect(row('explain')).toHaveCount(0)
   await shot('missing')

@@ -2,12 +2,14 @@ import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { ChevronRight, MessageCircleQuestionMark, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
-import { ACTIONS, ROW, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
+import { ACTIONS, GROUP_TITLE, ROW, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
 import { SourceIcon } from '../equipment/SourceIcon'
 import { STATE_LABEL, WHOLE_TOOL, type RuleFile, type RuleRow } from './rule-rows'
-import { VerdictIcon } from './VerdictIcon'
+import { VerdictTile } from './VerdictIcon'
 
-const VERDICT = 'w-20 shrink-0 @[760px]/list:w-28'
+const VERDICT = 'w-20 shrink-0'
+// What the rule is about; the panel says it where the list has no room.
+const COVERS = 'hidden w-44 shrink-0 truncate text-xs text-muted-foreground @[620px]/list:block'
 
 export function RuleList({ sections, selectedRow, selectedFile, busy, short, onSelectRow, onSelectFile, onAsk, onRemove, onEnterPanel }: {
   sections: { file: RuleFile; rows: RuleRow[] }[]
@@ -47,16 +49,17 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
   return (
     <div ref={box} className="@container/list">
       <div className="flex h-9 items-center gap-4 border-b px-3 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1">Rule</span>
         <span className={VERDICT}>Verdict</span>
+        <span className="min-w-0 flex-1">Rule</span>
+        <span className={COVERS}>Covers</span>
         <span className={cn(ACTIONS, 'w-22')} />
       </div>
-      <div className="flex flex-col gap-4 pt-3">
+      <div className="flex flex-col gap-6 pt-4">
         {sections.map(({ file, rows: own }) => (
           <section key={file.key} aria-label={file.name}>
             <div data-current={file.key === selectedFile} className="flex h-9 items-center gap-2 rounded-xl px-3 ring-inset data-[current=true]:bg-card data-[current=true]:ring-1 data-[current=true]:ring-tile-line">
               <SourceIcon source={file.scope === 'global' ? 'global' : 'project'} className="size-3.5 text-muted-foreground" />
-              <h2 className="max-w-3/5 shrink-0 truncate font-medium" title={file.name}>{file.name}</h2>
+              <h2 className={cn(GROUP_TITLE, 'max-w-3/5 shrink-0 truncate')} title={file.name}>{file.name}</h2>
               <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={short(file.path)}>{short(file.shownPath)}</span>
               <span className="ml-auto flex shrink-0 items-center pl-2 text-xs text-muted-foreground">
                 {file.known ? (
@@ -88,24 +91,22 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
                       role="option"
                       aria-selected={row.key === selectedRow}
                       data-rule={row.rule}
-                      className={cn(ROW, cursor && 'group-focus-visible/listbox:ring-2 group-focus-visible/listbox:ring-ring')}
+                      className={cn(ROW, 'h-10', cursor && 'group-focus-visible/listbox:ring-2 group-focus-visible/listbox:ring-ring')}
                       // Opening the panel can move the list, so the second click of a double click may land on another row.
                       onClick={(e) => e.detail < 2 && onSelectRow(row)}
                     >
-                      <span className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate font-mono text-xs" title={row.rule}>{row.rule}</span>
-                        <span className="truncate text-xs text-muted-foreground">{row.covers[0]}</span>
-                      </span>
                       <span className={VERDICT}>
                         {row.open ? (
-                          <Short icon={<VerdictIcon verdict="open" />} hint={`${STATE_LABEL[row.verdict]}, ${WHOLE_TOOL}`}>{STATE_LABEL[row.verdict]}</Short>
+                          <Short icon={<VerdictTile verdict="open" />} hint={`${STATE_LABEL[row.verdict]}, ${WHOLE_TOOL}`}>{STATE_LABEL[row.verdict]}</Short>
                         ) : (
-                          <span className="flex items-center gap-1.5">
-                            <VerdictIcon verdict={row.verdict} className="text-muted-foreground" />
+                          <span className={cn('flex items-center gap-1.5', row.verdict === 'allow' && 'text-muted-foreground')}>
+                            <VerdictTile verdict={row.verdict} />
                             {STATE_LABEL[row.verdict]}
                           </span>
                         )}
                       </span>
+                      <span className="min-w-0 flex-1 truncate font-mono text-xs" title={row.rule}>{row.rule}</span>
+                      <span className={COVERS} title={row.covers[0]}>{row.covers[0]}</span>
                       <span className={cn(ACTIONS, 'w-22', ROW_ACTIONS)}>
                         {row.verdict === 'allow' && <RowAction label="Change to Ask" hint="Change to Ask" icon={<MessageCircleQuestionMark />} busy={busy} onClick={() => onAsk(row)} />}
                         <RowAction label={`Remove ${row.rule}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(row)} />

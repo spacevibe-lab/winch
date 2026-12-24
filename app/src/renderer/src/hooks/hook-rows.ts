@@ -213,6 +213,7 @@ type Counted = Extract<HookCell, { state: 'counted' }>
 export const countedCell = (row: HookRow): Counted | null => row.slots.filter(holds).map((s) => s.cell).find((c) => c.state === 'counted') ?? null
 // A hook too new to say "0 runs" of, as its row in the list says "Added recently".
 export const isNew = (cell: HookCell) => cell.state === 'counted' && cell.runs === 0 && Boolean(cell.note)
+export const weekRuns = (row: HookRow) => countedCell(row)?.last7Days.reduce((sum, d) => sum + d.runs, 0) ?? 0
 export const weekErrors = (row: HookRow) => countedCell(row)?.errorsLast7Days ?? 0
 
 export function lastRun(row: HookRow, now: Date): LastUsed {

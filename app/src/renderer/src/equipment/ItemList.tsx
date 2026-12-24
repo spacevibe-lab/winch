@@ -1,7 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
-import { ACTIONS, AGENT, AgentCell, COLUMN, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from './cells'
+import { ACTIONS, AGENT, AgentCell, COLUMN, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from './cells'
 import { canRemove, lastUsed, sourceOf, type Group, type ItemRow, type Slot, type Sort } from './item-rows'
 import { SourceIcon } from './SourceIcon'
 import type { KindWords } from './kind-words'
@@ -80,12 +80,15 @@ export function ItemList({ words, groups, selected, sort, now, busy, onSort, onS
         aria-label={`${words.column}s`}
         tabIndex={0}
         aria-activedescendant={at >= 0 ? `row-${at}` : undefined}
-        className="group/listbox flex flex-col gap-4 rounded-xl pt-3 outline-none focus-visible:not-has-aria-selected:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="group/listbox flex flex-col gap-6 rounded-xl pt-4 outline-none focus-visible:not-has-aria-selected:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         onKeyDown={onKeyDown}
       >
         {groups.map((group) => (
           <div key={group.title} role="group" aria-label={group.title}>
-            <div className="px-3 pb-1 font-medium" aria-hidden>{group.title}</div>
+            <div className="flex items-baseline gap-2 px-3 pb-1.5" aria-hidden>
+              <span className={GROUP_TITLE}>{group.title}</span>
+              <span className="text-muted-foreground tabular-nums">{group.rows.length}</span>
+            </div>
             {group.rows.map((row) => {
               const i = rows.indexOf(row)
               const from = row.readOnly === 'plugin' ? words.plugin(row.owner) : row.project?.split('/').at(-1)

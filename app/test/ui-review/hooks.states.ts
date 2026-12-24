@@ -15,7 +15,7 @@ const edit = (file: string, change: (json: any) => void) => {
   writeFileSync(file, JSON.stringify(json, null, 2))
 }
 const select = (name: string) => async (page: Page) => {
-  await row(page, name).click()
+  await row(page, name).click({ position: { x: 40, y: 20 } }) // its middle can be a logo, which is a switch
   await expect(page.getByRole('complementary', { name })).toBeVisible()
 }
 const missing = async (page: Page) => page.getByRole('button', { name: /^Script missing/ }).click()
