@@ -1,55 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Lock, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { Chip } from '@/components/ui/chip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import type { ItemKind } from '@shared/wire'
 import type { Loadout } from '../loadout'
-import { AgentTile } from './AgentTile'
 import { DetailPanel } from './DetailPanel'
 import { ItemList } from './ItemList'
 import { dayText, NoMatch, Note, Notices, problemsOf } from './page-parts'
 import { RemoveDialog } from './RemoveDialog'
-import { allCopies, buildItemRows, countFilters, filterRows, holds, planRemoval, shortPath, sortRows, type Copies, type Filter, type ItemRow, type Slot, type SlotState, type Sort } from './item-rows'
-import { KIND_WORDS, type KindWords } from './kind-words'
+import { allCopies, buildItemRows, countFilters, filterRows, holds, planRemoval, shortPath, sortRows, type Copies, type Filter, type ItemRow, type Slot, type Sort } from './item-rows'
+import { KIND_WORDS } from './kind-words'
 
 const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
-
-function Legend({ rows, words }: { rows: ItemRow[]; words: KindWords }) {
-  const slots = rows.flatMap((r) => r.slots)
-  // A logo that can be clicked, when there is one: a read-only one has no frame.
-  const sample = (state: SlotState) => slots.find((s) => s.state === state && s.toggle.does !== 'none') ?? slots.find((s) => s.state === state)
-  const labels: [SlotState, string][] = [
-    ['has', 'has it'],
-    ['via', "reads another agent's folder"],
-    ['missing', 'missing'],
-    ['unknown', 'not known, files could not be read'],
-  ]
-  return (
-    <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-      {labels.map(([state, text]) => {
-        const slot = sample(state)
-        return (
-          slot && (
-            <span key={state} className="flex items-center gap-1.5">
-              <span aria-hidden>
-                <AgentTile slot={slot} className="size-4 rounded-sm [&_svg]:size-2.5" />
-              </span>
-              {text}
-            </span>
-          )
-        )
-      })}
-      {rows.some((r) => r.readOnly) && (
-        <span className="flex items-center gap-1.5">
-          <Lock className="size-3" strokeWidth={1.75} aria-hidden />
-          {words.readOnly}
-        </span>
-      )}
-    </div>
-  )
-}
 
 // The page of one kind of equipment: its list, filters, detail panel and writes. App gives each kind its own `key`, so a
 // filter or a selection never carries over from one page to the other.
@@ -113,94 +77,95 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
 
   return (
     <>
-      <PageHeader page={words.page}>
-        <InputGroup className="max-w-50 min-w-24">
-          <InputGroupAddon>
-            <Search strokeWidth={1.75} />
-          </InputGroupAddon>
-          <InputGroupInput aria-label={`Filter ${words.many}`} placeholder={`Filter ${words.many}`} value={query} onChange={(e) => setQuery(e.target.value)} />
-        </InputGroup>
-      </PageHeader>
+      <PageHeader page={words.page} />
       <div className="@container relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto px-6 pt-6 pb-8">
-          {!loadout.rows ? (
-            loadout.loadError ? (
-              <Note title={`${words.column}s could not be read`} text={loadout.loadError} action={{ label: 'Try Again', run: () => void loadout.reload() }} />
-            ) : (
-              <Note title={`Reading ${words.many}…`} />
-            )
-          ) : (
-            <div className="flex flex-col gap-5">
-              {all.length === 0 ? (
-                problems.length > 0 ? <Note title={`No ${words.many} found`} /> : <Note title={`No ${words.many} yet`} text={words.empty} />
+          <div className="mx-auto w-full max-w-260">
+            {!loadout.rows ? (
+              loadout.loadError ? (
+                <Note title={`${words.column}s could not be read`} text={loadout.loadError} action={{ label: 'Try Again', run: () => void loadout.reload() }} />
               ) : (
-                <div className="flex flex-col gap-1 tabular-nums">
-                  <h1 className="text-xl font-medium">
-                    {agents.length === 1
-                      ? `${some(all.filter((r) => r.slots.some(holds)).length)} in ${agents[0].name}`
-                      : unknown
-                        ? `${some(all.length)} found` // no claim about every agent while one could not be read
-                        : `${counts.inEvery} of ${inEveryOf} ${counts.inEvery === 1 ? 'is' : 'are'} in ${everyAgent}`}
-                  </h1>
-                  <p className="text-muted-foreground">{subtitle}</p>
-                </div>
-              )}
-              <Notices loadout={loadout} problems={problems} home={home} />
-              {all.length > 0 && (
-                <>
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filters">
-                    <Chip {...chip('all')}>All</Chip>
-                    {agents.length > 1 && <Chip {...chip('notInEvery')} count={counts.notInEvery}>Not in every agent</Chip>}
-                    <Chip {...chip('neverRan')} dot count={counts.neverRan}>Never ran</Chip>
-                    <Chip {...chip('ran')} count={counts.ran}>Ran</Chip>
-                    <Chip {...chip('addedRecently')} count={counts.addedRecently}>Added recently</Chip>
-                    {agents.length > 1 && missingAgent && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <Chip pressed={filter.kind === 'missingIn'}>
-                              Missing in {missingAgent.name} <span className="tabular-nums">{counts.missingIn[missingAgent.id]}</span>
-                              <ChevronDown strokeWidth={1.75} />
-                            </Chip>
-                          }
-                        />
-                        <DropdownMenuContent className="w-auto min-w-44">
-                          {agents.map((a) => (
-                            <DropdownMenuItem key={a.id} onClick={() => setFilter({ kind: 'missingIn', agent: a.id })}>
-                              {a.name}
-                              <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{counts.missingIn[a.id]}</span>
-                            </DropdownMenuItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
+                <Note title={`Reading ${words.many}…`} />
+              )
+            ) : (
+              <div className="flex flex-col gap-5">
+                {all.length === 0 ? (
+                  problems.length > 0 ? <Note title={`No ${words.many} found`} /> : <Note title={`No ${words.many} yet`} text={words.empty} />
+                ) : (
+                  <div className="flex flex-col gap-1 tabular-nums">
+                    <h1 className="text-xl font-medium">
+                      {agents.length === 1
+                        ? `${some(all.filter((r) => r.slots.some(holds)).length)} in ${agents[0].name}`
+                        : unknown
+                          ? `${some(all.length)} found` // no claim about every agent while one could not be read
+                          : `${counts.inEvery} of ${inEveryOf} ${counts.inEvery === 1 ? 'is' : 'are'} in ${everyAgent}`}
+                    </h1>
+                    <p className="text-muted-foreground">{subtitle}</p>
                   </div>
-                  <Legend rows={all} words={words} />
-                  {rows.length > 0 ? (
-                    <ItemList
-                      words={words}
-                      rows={rows}
-                      selected={selected}
-                      sort={sort}
-                      now={now}
-                      busy={loadout.busy}
-                      onSort={setSort}
-                      onSelect={setSelected}
-                      onToggle={toggle}
-                    />
-                  ) : (
-                    <NoMatch
-                      noun={words.one}
-                      onClear={() => {
-                        setFilter({ kind: 'all' })
-                        setQuery('')
-                      }}
-                    />
-                  )}
-                </>
-              )}
-            </div>
-          )}
+                )}
+                <Notices loadout={loadout} problems={problems} home={home} />
+                {all.length > 0 && (
+                  <>
+                    <div className="flex flex-col gap-3">
+                      <InputGroup size="lg">
+                        <InputGroupAddon>
+                          <Search strokeWidth={1.75} />
+                        </InputGroupAddon>
+                        <InputGroupInput aria-label={`Filter ${words.many}`} placeholder={`Filter ${words.many}`} value={query} onChange={(e) => setQuery(e.target.value)} />
+                      </InputGroup>
+                      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filters">
+                        <Chip {...chip('all')}>All</Chip>
+                        {agents.length > 1 && <Chip {...chip('notInEvery')} count={counts.notInEvery}>Not in every agent</Chip>}
+                        <Chip {...chip('neverRan')} dot count={counts.neverRan}>Never ran</Chip>
+                        <Chip {...chip('ran')} count={counts.ran}>Ran</Chip>
+                        <Chip {...chip('addedRecently')} count={counts.addedRecently}>Added recently</Chip>
+                        {agents.length > 1 && missingAgent && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger
+                              render={
+                                <Chip pressed={filter.kind === 'missingIn'} menu count={counts.missingIn[missingAgent.id]}>
+                                  Missing in {missingAgent.name}
+                                </Chip>
+                              }
+                            />
+                            <DropdownMenuContent className="w-auto min-w-44">
+                              {agents.map((a) => (
+                                <DropdownMenuItem key={a.id} onClick={() => setFilter({ kind: 'missingIn', agent: a.id })}>
+                                  {a.name}
+                                  <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{counts.missingIn[a.id]}</span>
+                                </DropdownMenuItem>
+                              ))}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
+                    </div>
+                    {rows.length > 0 ? (
+                      <ItemList
+                        words={words}
+                        rows={rows}
+                        selected={selected}
+                        sort={sort}
+                        now={now}
+                        busy={loadout.busy}
+                        onSort={setSort}
+                        onSelect={setSelected}
+                        onToggle={toggle}
+                      />
+                    ) : (
+                      <NoMatch
+                        noun={words.one}
+                        onClear={() => {
+                          setFilter({ kind: 'all' })
+                          setQuery('')
+                        }}
+                      />
+                    )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         {row && (
           <>

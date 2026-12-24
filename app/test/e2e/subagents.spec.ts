@@ -54,9 +54,11 @@ test('lists, filters and sorts the subagents of both agents', async () => {
   await open()
   await expect(page.locator('main h1')).toHaveText('1 of 8 subagents is in both Claude Code and Codex')
   await expect(page.getByText(/^Usage from logs since .+ sessions scanned$/)).toBeVisible()
-  await expect(page.getByText('read-only (plugin or project)')).toBeVisible()
+  await row('code-explorer').getByRole('img', { name: 'Read-only' }).hover()
+  await expect(page.getByText('Belongs to a plugin: no Copy or Remove')).toBeVisible()
   await expect(row('architect')).toContainText('Never ran')
-  await expect(row('code-explorer')).toContainText('neon plugin · Maps a codebase before a change')
+  await expect(row('code-explorer')).toContainText('Maps a codebase before a change')
+  await expect(row('code-explorer').getByTitle('neon plugin')).toBeVisible()
   await expect(row('tdd')).toHaveCount(0) // a skill
   await shot('list')
 

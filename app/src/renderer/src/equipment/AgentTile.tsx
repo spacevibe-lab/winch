@@ -61,11 +61,13 @@ function hint({ toggle, alsoReads = [], copyDrops, hint: more }: TileSlot): stri
 
 // The logo as a switch, the one control every equipment page uses: a click gives the item to the agent or takes it away.
 // It turns into "+" or "−" under the pointer. `tabbable` is false in a list, where the detail panel is the keyboard path.
-export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = false, onToggle }: {
+// `state` says first what the logo means, on a page with no legend.
+export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = false, state, onToggle }: {
   slot: S
   item: string
   busy: boolean
   tabbable?: boolean
+  state?: string | null
   onToggle: (slot: S) => void
 }) {
   const { agent, toggle } = slot
@@ -109,9 +111,12 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
       {/* On one line, so that it stays off the row above. */}
       <TooltipContent className="max-w-xl">
         <span>
-          {copies ? 'Copy to' : 'Remove from'} {agent.name}
-          {toggle.does === 'ask' && '…'}
-          {more && <span className="text-muted-foreground"> · {more}</span>}
+          {state && <span className="text-muted-foreground">{state} · </span>}
+          <span>
+            {copies ? 'Copy to' : 'Remove from'} {agent.name}
+            {toggle.does === 'ask' && '…'}
+            {more && <span className="text-muted-foreground"> · {more}</span>}
+          </span>
         </span>
       </TooltipContent>
     </Tooltip>

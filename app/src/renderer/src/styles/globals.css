@@ -18,7 +18,7 @@
 
 :root {
   --radius: 8px;
-  --background: #000000; /* window and sidebar */
+  --background: #000000; /* the page */
   --foreground: #f5f5f5; /* titles, labels, data */
   --card: #111111; /* lists, outline buttons, popovers */
   --card-foreground: #f5f5f5;
@@ -37,11 +37,11 @@
   --input: rgb(255 255 255 / 11%); /* edges of fields and outline buttons */
   --ring: #346bf1;
 
-  --sidebar: #000000;
+  --sidebar: #111111; /* one step above the page (LB1) */
   --sidebar-foreground: #a1a1a1;
   --sidebar-primary: #346bf1;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #1a1b1b; /* selected page */
+  --sidebar-accent: #242424; /* selected page */
   --sidebar-accent-foreground: #f5f5f5;
   --sidebar-border: rgb(255 255 255 / 8%);
   --sidebar-ring: #346bf1;
@@ -50,6 +50,10 @@
   --raised: #1a1b1b; /* outline button hovered */
   --press: #1e1e1e; /* outline button pressed */
   --hover-line: rgb(255 255 255 / 20%); /* outline button border on hover or press */
+  --float: rgb(38 38 38 / 92%); /* a menu over the page: lighter than any card, with a blur and no edge (LB2) */
+  --hint: #f5f5f5; /* a pointer hint is light, so it never reads as part of the row under it (LB2) */
+  --hint-foreground: #111111;
+  --hint-muted: #5c5c5c;
   --scrim: rgb(0 0 0 / 60%); /* over the page, under a dialog or an overlaid panel */
   --tile: rgb(255 255 255 / 10%); /* an agent that has the item */
   --tile-hover: rgb(255 255 255 / 16%);
@@ -99,6 +103,9 @@
   --color-raised: var(--raised);
   --color-press: var(--press);
   --color-hover-line: var(--hover-line);
+  --color-float: var(--float);
+  --color-hint: var(--hint);
+  --color-hint-foreground: var(--hint-foreground);
   --color-scrim: var(--scrim);
   --color-tile: var(--tile);
   --color-tile-hover: var(--tile-hover);

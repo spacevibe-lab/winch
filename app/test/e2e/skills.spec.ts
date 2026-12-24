@@ -66,6 +66,37 @@ test('lists, filters and sorts the skills of both agents', async () => {
   await expect(page.getByRole('option').last()).toContainText(/Never ran|Added recently/)
 })
 
+test('says where each skill comes from and what its logos mean without a legend', async () => {
+  await open()
+  const where = row('explain').getByTitle('Global')
+  await expect(where).toBeVisible()
+  await expect(row('bench-checklist').getByTitle('spacevibe-bench')).toBeVisible()
+  await row('explain').getByRole('button', { name: 'Remove explain from Codex' }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Has it · Remove from Codex')
+  await shot('logo-has')
+  await row('tdd').getByRole('button', { name: 'Copy tdd to Codex' }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Missing · Copy to Codex')
+  await shot('logo-missing')
+  await row('neon-postgres').getByRole('img', { name: 'Read-only' }).hover()
+  await expect(page.getByText('Belongs to a plugin: no Copy or Remove')).toBeVisible()
+  await row('impeccable').click()
+  await shot('selected')
+
+  // Too narrow for the column: the row's second line says it.
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 960, height: 600 })
+  await expect(where).toBeHidden()
+  await expect(row('explain').getByText('Global', { exact: false }).first()).toBeVisible()
+  await shot('narrow')
+  await row('impeccable').click()
+  await shot('narrow-selected')
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  const [list, main] = [await page.getByRole('listbox').boundingBox(), await page.locator('main').boundingBox()]
+  expect(list!.width).toBe(1040)
+  expect(Math.abs(list!.x - main!.x - (main!.x + main!.width - list!.x - list!.width))).toBeLessThanOrEqual(1)
+})
+
 test('copies from a tile, and Undo takes the copy away', async () => {
   await open()
   await row('tdd').getByRole('button', { name: 'Copy tdd to Codex' }).hover()
