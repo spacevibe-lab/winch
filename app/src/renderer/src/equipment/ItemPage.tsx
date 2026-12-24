@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarPlus, Clock, Search } from 'lucide-react'
 import { AgentMark } from '@/components/agent-mark'
 import { PageHeader } from '@/components/page-header'
@@ -12,7 +12,7 @@ import { ItemList } from './ItemList'
 import { MetricTabs, type Metric } from './MetricTabs'
 import { dayText, NoMatch, Note, Notices, problemsOf } from './page-parts'
 import { RemoveDialog } from './RemoveDialog'
-import { allCopies, buildItemRows, countFilters, filterRows, groupRows, holds, planRemoval, shortPath, sortRows, type Copies, type Filter, type ItemRow, type Slot, type Sort } from './item-rows'
+import { allCopies, buildItemRows, countFilters, filterRows, groupRows, holdGroups, holds, measuredCount, planRemoval, shortPath, sortRows, type Copies, type Filter, type Group, type ItemRow, type Slot, type Sort } from './item-rows'
 import { KIND_WORDS } from './kind-words'
 import { SOURCES, SourceIcon } from './SourceIcon'
 
@@ -33,20 +33,39 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
     () => (loadout.rows ? buildItemRows(loadout.rows, loadout.registry, kind, scanFailed) : []),
     [loadout.rows, loadout.registry, kind, scanFailed],
   )
-  // The order must not change under the pointer: a click would land on another row than the one aimed at.
-  const list = useRef<HTMLDivElement>(null)
-  const ready = loadout.rows?.usage === 'ready'
-  const [settled, setSettled] = useState(ready)
-  useLayoutEffect(() => {
-    if (ready && !list.current?.matches(':hover')) setSettled(true)
-  }, [ready])
   const counts = useMemo(() => countFilters(all, now), [all, now])
   const agents = all[0]?.slots.map((s) => s.agent) ?? []
   // Until the person picks an order: the first agent's most used first, once the logs are scanned.
   const first = agents[0]?.id
-  const byUse = first && settled
-  const order = useMemo((): Sort => sort ?? (byUse ? { by: 'sessions', agent: first, dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, first, byUse])
-  const groups = useMemo(() => groupRows(sortRows(filterRows(all, filter, query, now), order, now)), [all, filter, query, order, now])
+  const byUse = first && loadout.rows?.usage === 'ready'
+  const newOrder = useMemo((): Sort => sort ?? (byUse ? { by: 'sessions', agent: first, dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, first, byUse])
+  const newGroups = useMemo(() => groupRows(sortRows(filterRows(all, filter, query, now), newOrder, now)), [all, filter, query, newOrder, now])
+  // While the pointer is on the list, only what the person picks (a filter, a word, an order) may move its rows.
+  const [pointed, setPointed] = useState(false)
+  // The browser's own events: React's leave needs a `pointerout`, which never comes when the icon under the pointer was
+  // replaced by the click.
+  const trackPointer = useCallback((list: HTMLDivElement) => {
+    const over = () => setPointed(true)
+    const out = () => setPointed(false)
+    list.addEventListener('pointermove', over)
+    list.addEventListener('pointerleave', out)
+    return () => {
+      list.removeEventListener('pointermove', over)
+      list.removeEventListener('pointerleave', out)
+      out()
+    }
+  }, [])
+  const view = JSON.stringify([filter, query, sort])
+  const shown = useRef<{ view: string; order: Sort; groups: Group[] } | null>(null)
+  const { order, groups } = useMemo(() => {
+    const last = shown.current
+    if (!pointed || last?.view !== view) return { order: newOrder, groups: newGroups }
+    return { order: last.order, groups: holdGroups(last.groups, newGroups, all) }
+  }, [pointed, view, newOrder, newGroups, all])
+  useEffect(() => {
+    shown.current = { view, order, groups }
+  }, [view, order, groups])
+  const sizes = useMemo(() => new Map(newGroups.map((g) => [g.id, g.rows.length])), [newGroups])
   const rows = useMemo(() => groups.flatMap((g) => g.rows), [groups])
   const copies = useMemo(() => (loadout.rows ? allCopies(loadout.rows) : NO_COPIES), [loadout.rows])
   const row = rows.find((r) => r.key === selected) ?? null
@@ -69,6 +88,10 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
     ? loadout.scanError ? 'Usage is not known: the session logs could not be scanned' : 'Scanning session logs…'
     : since ? `Usage from logs since ${since} · ${sessions} ${sessions === 1 ? 'session' : 'sessions'} scanned` : 'No session logs found'
 
+  const cells = all.flatMap((r) => r.slots.filter(holds).map((s) => s.cell))
+  const unread = Object.values(loadout.rows?.unreadable ?? {}).some((kinds) => kinds.includes(kind))
+  const measured = (count: number) => (all.length === 0 ? count : measuredCount(count, cells, unread))
+
   // The figures over the list, each the number of rows it lists. An agent that lacks nothing has none.
   const lacking = counts.agents.filter((c) => c.missing > 0 || c.unknown > 0 || (filter.kind === 'missingIn' && filter.agent === c.agent.id))
   const metrics: Metric[] = [
@@ -81,8 +104,8 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
       value: unknown > 0 ? null : missing,
       hint: unknown > 0 ? 'some files unreadable' : copyable === missing ? 'can be added' : `${copyable} can be added`,
     })),
-    { key: 'neverRan', label: 'Never ran', value: counts.neverRan, icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
-    { key: 'addedRecently', label: 'Added recently', short: 'Added', value: counts.addedRecently, icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
+    { key: 'neverRan', label: 'Never ran', value: measured(counts.neverRan), icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
+    { key: 'addedRecently', label: 'Added recently', short: 'New', value: measured(counts.addedRecently), icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
   ]
   const metric = filter.kind === 'missingIn' ? `missing:${filter.agent}` : filter.kind
   const pick = (key: string) => {
@@ -155,10 +178,11 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
                       </DropdownMenu>
                     </div>
                     {rows.length > 0 ? (
-                      <div ref={list} onPointerLeave={() => ready && setSettled(true)}>
+                      <div ref={trackPointer}>
                         <ItemList
                           words={words}
                           groups={groups}
+                          sizes={sizes}
                           selected={selected}
                           sort={order}
                           now={now}

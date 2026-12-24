@@ -75,6 +75,7 @@ export interface AgentCount {
 }
 
 export interface Group {
+  id: 'missing' | 'unknown' | 'every' | 'readOnly'
   title: string
   rows: ItemRow[]
 }
@@ -85,8 +86,11 @@ export interface LastUsed {
   label: string
 }
 
-// The core's rule for a name it can write (`validName`, core/internal/mutate/items.go).
-const WRITABLE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+// The core's rule for a name it can write (`validName`, core/internal/mutate/items.go): why it would refuse this one.
+function nameBlocked(name: string): string | null {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return 'its name may hold only lowercase letters, numbers and dashes, and not start with a dash'
+  return name.length > 64 ? 'its name is longer than 64 characters' : null
+}
 
 // A copied subagent is written anew in the format of the agent that gets it, with its name, description and instructions
 // only (SA1; `agentText`, core/internal/mutate/text.go). `drops` names fields the other agent's format has besides those.
@@ -188,9 +192,8 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       if (first.scope === 'project') return { ...base, state: 'notRead' }
       const target = folders.find((f) => f.ownedBy === agent.id && f.copyTarget)
       if (readOnly || !target) return { ...base, state: 'missing' }
-      if (!WRITABLE_NAME.test(copyName)) {
-        return { ...base, state: 'missing', copyBlocked: 'cannot be added: its name may hold only lowercase letters, numbers and dashes' }
-      }
+      const refused = nameBlocked(copyName)
+      if (refused) return { ...base, state: 'missing', copyBlocked: `cannot be added: ${refused}` }
       const format = kind === 'agent' ? SUBAGENT_FILE[agent.id] : undefined
       // Codex ignores a subagent file with a blank description, and the core would write one (codex-rs/agent-roles).
       if (format && !first.description.trim()) return { ...base, state: 'missing', copyBlocked: 'cannot be added: it has no description' }
@@ -350,7 +353,30 @@ export function groupRows(rows: ItemRow[]): Group[] {
     every: only ? `In ${only}` : 'In every agent',
     readOnly: 'From a project or plugin',
   }
-  return (['missing', 'unknown', 'every', 'readOnly'] as const).flatMap((g) => (by.has(g) ? [{ title: titles[g], rows: by.get(g)! }] : []))
+  return (['missing', 'unknown', 'every', 'readOnly'] as const).flatMap((g) => (by.has(g) ? [{ id: g, title: titles[g], rows: by.get(g)! }] : []))
+}
+
+// The groups as they stand on the page while the pointer is on them: every row keeps its place, whatever a scan or a write
+// changed, because a click would land on another row than the one aimed at. `all` has the rows as they are now; one that is
+// gone leaves, and a new one joins the end of its group.
+export function holdGroups(shown: Group[], now: Group[], all: ItemRow[]): Group[] {
+  const byKey = new Map(all.map((r) => [r.key, r]))
+  const placed = new Set(shown.flatMap((g) => g.rows.map((r) => r.key)))
+  const groups = shown.map((g) => ({ id: g.id, title: now.find((n) => n.id === g.id)?.title ?? g.title, rows: g.rows.flatMap((r) => byKey.get(r.key) ?? []) }))
+  for (const { id, title, rows } of now) {
+    const fresh = rows.filter((r) => !placed.has(r.key))
+    const at = groups.find((g) => g.id === id)
+    if (at) at.rows.push(...fresh)
+    else if (fresh.length > 0) groups.push({ id, title, rows: fresh })
+  }
+  return groups.filter((g) => g.rows.length > 0)
+}
+
+// A figure of the logs. Null, not 0, when nothing behind it was measured: the scan is running or failed, or an agent's
+// files could not be read.
+export function measuredCount(count: number, cells: { state: string }[], unread = false): number | null {
+  if (cells.some((c) => c.state === 'scanning')) return null
+  return count === 0 && (unread || !cells.some((c) => c.state === 'counted')) ? null : count
 }
 
 export interface RemovalPlan {

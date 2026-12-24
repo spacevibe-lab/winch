@@ -240,6 +240,36 @@ test('does not move the rows under the pointer when the scan ends', async () => 
   expect(await names()).not.toEqual(before)
 })
 
+test('does not move the rows under the pointer when the person adds a skill', async () => {
+  await open()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  const names = () => page.getByRole('option').evaluateAll((all) => all.map((o) => o.getAttribute('data-name')))
+  const before = await names()
+  const missing = page.getByRole('group', { name: 'Missing in Codex' })
+  const name = (await missing.getByRole('option').first().getAttribute('data-name'))!
+  await row(name).getByRole('button', { name: `Add ${name} to Codex` }).click()
+  await expect(row(name).getByRole('button', { name: `Remove ${name} from Codex` })).toBeVisible()
+  await expect(missing).toContainText('Missing in Codex4')
+  expect(await names()).toEqual(before)
+  await page.mouse.move(5, 5)
+  await expect.poll(names).not.toEqual(before)
+})
+
+test('does not move the rows under the pointer when a later scan ends', async () => {
+  await open()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  const names = () => page.getByRole('option').evaluateAll((all) => all.map((o) => o.getAttribute('data-name')))
+  await row('tdd').hover(NAME)
+  const before = await names()
+  const added = join(home.dir, '.claude', 'skills', 'aaa-new')
+  mkdirSync(added)
+  writeFileSync(join(added, 'SKILL.md'), '---\nname: aaa-new\ndescription: New.\n---\n')
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(row('aaa-new')).toBeVisible()
+  expect((await names()).filter((n) => n !== 'aaa-new')).toEqual(before)
+  await expect(page.getByRole('group', { name: 'Missing in Codex' }).getByRole('option').last()).toHaveAttribute('data-name', 'aaa-new')
+})
+
 test('a double click on a logo acts once', async () => {
   await open()
   await row('explain').getByRole('button', { name: 'Remove explain from Codex' }).dblclick()

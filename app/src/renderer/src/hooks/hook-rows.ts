@@ -1,6 +1,6 @@
 // Turns the hooks of `loadout.rows` into the rows of the Hooks page (HK1). Pure.
 import type { HookCell, HookDay, InventoryHook, ItemCell, LoadoutRows, RegistryAgent } from '../../../shared/wire'
-import { holds, lastSeen, type LastUsed, type SlotState, type Source, type Toggle } from '../equipment/item-rows'
+import { holds, lastSeen, measuredCount, type LastUsed, type SlotState, type Source, type Toggle } from '../equipment/item-rows'
 
 export interface HookSlot {
   agent: RegistryAgent
@@ -248,12 +248,12 @@ export function countHooks(rows: HookRow[], now: Date) {
   }
 }
 
-// The figure over the list. Null, not 0, when hooks that could be behind it were not all read: only Claude Code's runs
-// are counted, so another agent's hooks change none of the others.
-export function knownCount(kind: Exclude<HookFilter['kind'], 'all' | 'event'>, count: number, unreadable: LoadoutRows['unreadable'] = {}): number | null {
+// The figure over the list. Null, not 0, when hooks that could be behind it were not all read, or when it stands on the
+// logs and nothing was measured. Only Claude Code's runs are counted, so another agent's hooks change no figure of runs.
+export function knownCount(kind: Exclude<HookFilter['kind'], 'all' | 'event'>, count: number, rows: HookRow[], unreadable: LoadoutRows['unreadable'] = {}): number | null {
   const unread = Object.keys(unreadable).filter((id) => unreadable[id].includes('hook'))
-  const hides = kind === 'scriptMissing' ? unread.length > 0 : unread.includes('claude')
-  return count === 0 && hides ? null : count
+  if (kind === 'scriptMissing') return count === 0 && unread.length > 0 ? null : count
+  return measuredCount(count, rows.flatMap((r) => r.slots.filter(holds).map((s) => s.cell)), unread.includes('claude'))
 }
 
 export const hookSource = (row: HookRow): Source => (row.readOnly === 'plugin' ? 'plugin' : row.project ? 'project' : 'global')
