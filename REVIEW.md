@@ -72,5 +72,6 @@ a code review reads for:
 
 Applies when the title starts with `fix`.
 
-- important: the change hides the symptom and leaves the cause, or leaves the same bug for the other agent or in a sibling path.
+- important: the change hides the symptom and leaves the cause, or leaves the same wrong result for the other agent or in a
+  sibling path. A sibling that is only less clear is a nit.
 - important: the added test passes on the code before the fix.
