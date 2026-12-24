@@ -1,7 +1,7 @@
 // The Storage page of the built app on a synthetic home (LB7): what it lists, that nothing moves until it is ticked, that
 // the move and its Undo reach the disk, and that what is in use stays. The Trash is the test's own folder.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { editProcesses, editStatus } from '../activity-home'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
@@ -98,9 +98,9 @@ test('leaves the logs of a session that started after the scan, and says so', as
   await tick('App and plugin catalogs of Codex').click()
   editStatus(home, 41001, { status: 'shell' })
   await moveButton().click()
-  await expect(toast(/^Moved 1 file to the Trash: Codex caches/)).toContainText('2 files stayed. Claude Code has 1 running session, so its logs stay until it ends.')
+  await expect(toast(/^Moved 1 file to the Trash: Codex caches/)).toContainText('2 logs of Claude Code stayed. Claude Code has 1 running session, so its logs stay until it ends.')
   expect(existsSync(join(home.dir, OLD_CLAUDE_LOG))).toBe(true)
-  await expect(page.getByRole('region', { name: 'Session logs' }).getByRole('img', { name: /^In use/ })).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Session logs' }).getByRole('img', { name: /^Locked/ })).toHaveCount(1)
 })
 
 test('says why when nothing may move, and keeps the ticks', async () => {
@@ -111,5 +111,29 @@ test('says why when nothing may move, and keeps the ticks', async () => {
   await moveButton().click()
   await expect(page.locator('[data-sonner-toast][data-type="error"]')).toBeVisible()
   expect(trashed(home)).toEqual([])
+  await expect(tick('Session logs of Codex')).toBeEnabled() // the write and the scan after it have ended
   await expect(tick('Session logs of Codex')).toBeChecked()
+})
+
+test('moves only the ticks that show', async () => {
+  freeStorage(home)
+  await open()
+  await tick('Debug logs of Claude Code').click()
+  await metric(/^Session logs/).click()
+  await expect(moveButton()).toBeDisabled()
+  await tick('Session logs of Codex').click()
+  await moveButton().click()
+  await expect(toast(/^Moved 1 file to the Trash: Codex logs/)).toBeVisible()
+  expect(existsSync(join(home.dir, '.claude', 'debug', 'old.txt'))).toBe(true)
+})
+
+test('names a folder it could not read instead of showing it as empty', async () => {
+  freeStorage(home)
+  const closed = [join(home.dir, '.codex', 'sessions'), join(home.dir, '.claude', 'debug')]
+  for (const dir of closed) chmodSync(dir, 0)
+  await open()
+  await expect(page.getByRole('region', { name: 'Session logs' })).toContainText('This folder could not be read')
+  await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.claude/debug could not be read')
+  await expect(metric(/^Can be moved/)).toHaveAccessibleName(/not all could be read/)
+  for (const dir of closed) chmodSync(dir, 0o755) // so that the home can be removed
 })

@@ -226,6 +226,10 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - With `cleanable == 0 && hooks > 0` the hero reads `0 B`. → Storage lists logs and caches only, so no figure on it counts hooks.
 - [x] **BL-CLEAN-7** One log age is text, not a control · `P3` `ui` · from BL13
   - With a single age bucket the page still drew a segmented control with one option. → Every age has its own column on Storage, and an age with no logs shows a dash.
+- [ ] **BL-CLEAN-8** An interrupted move is said on Storage · `P2` `bug` · from the review of the Storage page
+  - A core that dies while it moves files leaves them in `<data>/clean/<slot>` until the next write puts them back; until then the page shows fewer files and no reason. → `clean.scan` names that folder when no move runs, with a way to put the files back.
+- [ ] **BL-CLEAN-9** A moved cache is counted in files · `P3` `copy` · from the review of the Storage page
+  - The journal label counts the entries directly in a cache folder, so a cache listed with 400 files can read "Moved 1 file". → Count the files inside, as the scan does.
 
 ## Limits
 

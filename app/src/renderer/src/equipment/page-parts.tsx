@@ -22,16 +22,18 @@ export function Note({ title, text, action }: { title: string; text?: string; ac
 
 export const problemsOf = ({ rows, usage }: Loadout): string[] => [...(rows ? [...rows.problems, ...rows.extraProblems] : []), ...(usage?.problems ?? [])]
 
-// Every file the core could not use. The core's sentences hold absolute paths, so each path in one is shortened on its own.
+// The core's sentences hold absolute paths, so each path in one is shortened on its own.
+export const sentence = (text: string, home: string | null) => coreText(text).replace(/\/[^\s,;:"']+/g, (path) => shortPath(path, home))
+
+// Every file the core could not use.
 export function Problems({ problems, home }: { problems: string[]; home: string | null }) {
-  const shortText = (text: string) => coreText(text).replace(/\/[^\s,;:"']+/g, (path) => shortPath(path, home))
   return (
     problems.length > 0 && (
       <ul className="flex max-h-32 flex-col gap-1 overflow-y-auto rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground" aria-label="Could not be read">
         {problems.map((p) => (
           <li key={p} className="flex gap-2 break-words">
             <span className="mt-1.25 size-1.5 shrink-0 rounded-full bg-warn" aria-hidden />
-            {shortText(p)}
+            {sentence(p, home)}
           </li>
         ))}
       </ul>

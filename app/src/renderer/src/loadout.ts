@@ -20,13 +20,15 @@ export interface LoadoutState {
   scanError: string | null
 }
 
+type ReadResult = (result: unknown) => { about?: string; partial?: string | null }
+
 export interface Loadout extends LoadoutState {
   busy: boolean // a write or an Undo is running
   reload(): Promise<void>
   rescan(): Promise<void>
   // `about` names what is written, for the toast, where the core's sentence does not.
-  // `warn` reads the core's answer: a sentence when only a part was written.
-  write(method: CoreMethod, params: Record<string, unknown>, about?: string, warn?: (result: unknown) => string | null): Promise<boolean>
+  // `read` says from the core's answer what the toast adds: `about`, and `partial` when only a part was written.
+  write(method: CoreMethod, params: Record<string, unknown>, about?: string, read?: ReadResult): Promise<boolean>
 }
 
 const EMPTY: LoadoutState = { registry: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null }
@@ -180,14 +182,15 @@ export function useLoadout(): Loadout {
   )
 
   const write = useCallback(
-    async (method: CoreMethod, params: Record<string, unknown>, about?: string, warn?: (result: unknown) => string | null) => {
+    async (method: CoreMethod, params: Record<string, unknown>, about?: string, readResult?: ReadResult) => {
       if (writing.current) return false
       return exclusive(async () => {
         const result = await window.winch.call<{ entry: JournalEntryRef | null }>(method, params)
         const { entry } = result
         if (!entry) throw { message: 'Nothing to change: the file already holds that.' }
         const label = coreText(entry.label)
-        offerUndo({ ...entry, label }, label, about, undefined, warn?.(result))
+        const said = readResult?.(result)
+        offerUndo({ ...entry, label }, label, said?.about ?? about, undefined, said?.partial)
       })
     },
     [exclusive, offerUndo],

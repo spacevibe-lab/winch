@@ -138,10 +138,19 @@ export function progressText({ phase, done, total }: CleanProgress): string {
   return `${phase === 'reading' ? 'Saving usage' : 'Moving'} ${total > 0 ? Math.floor((100 * done) / total) : 0}%`
 }
 
-// What stayed behind and why; null when everything picked has moved.
-export function stayedText({ groups }: CleanMoveResult): string | null {
-  const held = groups.filter((g) => g.stayed > 0)
-  if (held.length === 0) return null
-  const files = held.reduce((n, g) => n + g.stayed, 0)
-  return [`${fileText(files)} stayed.`, ...new Set(held.flatMap((g) => g.reason ?? []))].join(' ')
+// What of the picks is still in place and why, a sentence per pick; null when everything has moved. The core leaves a log
+// out without a reason when its session has opened since the scan, so what moved is compared with what was listed.
+export function stayedText({ groups }: CleanMoveResult, picks: Picks, logs: LogRow[], caches: CacheRow[], agentName: (id: string) => string): string | null {
+  const said = groups.flatMap(({ id, moved, stayed, reason }) => {
+    const cache = caches.find((r) => r.id === id)
+    if (cache) {
+      if (stayed === 0 && moved.files > 0) return []
+      return [`${cache.name} of ${agentName(cache.cli)} stayed${moved.files > 0 ? ' in part' : ''}. ${reason ?? 'It changed after the last scan.'}`]
+    }
+    const row = logs.find((r) => `logs:${r.cli}` === id)
+    if (!row) return []
+    const left = Math.max(stayed, (row.sizes[picks.logs[row.cli]]?.files ?? 0) - moved.files)
+    return left > 0 ? [`${left.toLocaleString('en-US')} ${left === 1 ? 'log' : 'logs'} of ${agentName(row.cli)} stayed. ${reason ?? 'It changed or was opened after the last scan.'}`] : []
+  })
+  return said.length > 0 ? said.join(' ') : null
 }

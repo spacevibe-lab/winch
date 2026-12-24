@@ -41,7 +41,7 @@ function Lead({ label, ticked, lock, disabled, cli, agent, title, children, onTi
       {lock ? (
         <Tooltip>
           <TooltipTrigger render={<span className="shrink-0" />}>
-            <Lock className="size-4 text-muted-foreground" strokeWidth={1.75} role="img" aria-label={`In use: ${lock}`} />
+            <Lock className="size-4 text-muted-foreground" strokeWidth={1.75} role="img" aria-label={`Locked: ${lock}`} />
           </TooltipTrigger>
           <TooltipContent>{lock}</TooltipContent>
         </Tooltip>
@@ -94,6 +94,7 @@ export function LogList({ rows, picks, agentName, home, busy, onPick }: {
               </Lead>
               {AGES.map((age) => {
                 const { bytes } = row.sizes[age] ?? {}
+                if (row.state === 'unreadable') return <span key={age} className="text-muted-foreground" title="Not known">?</span>
                 if (bytes === undefined) {
                   return (
                     <span key={age} className="text-muted-foreground">
@@ -144,12 +145,14 @@ export function CacheList({ rows, picks, agentName, home, busy, onPick, onOpenAc
   onPick: (id: string) => void
   onOpenActivity: () => void
 }) {
-  const used = rows.filter((r) => r.lock)
+  // A process check that failed says nothing about use, so those rows never stand under In use.
+  const unknown = rows.filter((r) => r.lock?.reason === 'processUnknown')
+  const used = rows.filter((r) => r.lock && r.lock.reason !== 'processUnknown')
   const groups = [
     { key: 'free', label: 'Can be moved', rows: rows.filter((r) => !r.lock) },
     { key: 'used', label: 'In use', rows: used },
+    { key: 'unknown', label: 'Not known', rows: unknown },
   ].filter((g) => g.rows.length > 0)
-  const reasons = [...new Set(used.map((r) => r.lock!.message))]
   return (
     <section className="@container/list" aria-label="Caches">
       <Head titles={['Caches', '', 'Files', 'Size']} />
@@ -158,7 +161,7 @@ export function CacheList({ rows, picks, agentName, home, busy, onPick, onOpenAc
           <div className="flex items-end justify-between gap-4 px-3 pt-5 pb-2">
             <div className="flex min-w-0 flex-col gap-1">
               <h2 className={GROUP_TITLE}>{group.label}</h2>
-              {group.key === 'used' && reasons.map((reason) => <p key={reason} className="text-xs text-muted-foreground">{reason}</p>)}
+              {[...new Set(group.rows.flatMap((r) => r.lock?.message ?? []))].map((reason) => <p key={reason} className="text-xs text-muted-foreground">{reason}</p>)}
             </div>
             {group.key === 'used' && used.some((r) => r.lock!.sessions.length > 0) && (
               <Button variant="outline" onClick={onOpenActivity}>

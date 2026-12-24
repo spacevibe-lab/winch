@@ -96,10 +96,16 @@ describe('the move', () => {
     expect(progressText({ id: 1, phase: 'moving', done: 58, total: 99, bytes: 0 })).toBe('Moving 58%')
     expect(progressText({ id: 1, phase: 'reading', done: 0, total: 0, bytes: 0 })).toBe('Saving usage 0%')
   })
-  it('says what stayed, each reason once', () => {
-    const group = (stayed: number, reason: string | null) => ({ id: 'x', moved: { files: 1, bytes: 1 }, stayed, reason })
-    const result = (groups: CleanMoveResult['groups']): CleanMoveResult => ({ entry: null, moved: { files: 1, bytes: 1 }, groups, cancelled: false, trash: null })
-    expect(stayedText(result([group(0, null)]))).toBeNull()
-    expect(stayedText(result([group(1, 'In use.'), group(1, 'In use.')]))).toBe('2 files stayed. In use.')
+  it('says which pick stayed and why', () => {
+    const picks = { logs: { claude: 90 as const }, caches: ['codex:cache'] }
+    const say = (...groups: CleanMoveResult['groups']) =>
+      stayedText({ entry: null, moved: { files: 1, bytes: 1 }, groups, cancelled: false, trash: null }, picks, logs, caches, (id) => (id === 'codex' ? 'Codex' : 'Claude Code'))
+    const group = (id: string, files: number, stayed: number, reason: string | null) => ({ id, moved: { files, bytes: files }, stayed, reason })
+    // A cache counts the entries of its folder, not its files, so one entry moved is all of it.
+    expect(say(group('logs:claude', 2, 0, null), group('codex:cache', 1, 0, null))).toBeNull()
+    expect(say(group('logs:claude', 0, 2, 'It runs.'), group('codex:cache', 0, 1, 'In use.'))).toBe('2 logs of Claude Code stayed. It runs. App and plugin catalogs of Codex stayed. In use.')
+    // A log whose session has opened since the scan is left out with no word from the core.
+    expect(say(group('logs:claude', 1, 0, null))).toBe('1 log of Claude Code stayed. It changed or was opened after the last scan.')
+    expect(say(group('codex:cache', 0, 0, null))).toBe('App and plugin catalogs of Codex stayed. It changed after the last scan.')
   })
 })

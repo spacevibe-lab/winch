@@ -1,6 +1,6 @@
 // The Storage page (LB7) in every state a person can meet. Its approved mock is a picture, so no state names a mock file.
 import { expect, type Page } from '@playwright/test'
-import { chmodSync, rmSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { editProcesses, noSessions } from '../activity-home'
 import type { FixtureHome } from '../fixture'
@@ -41,7 +41,7 @@ export const storageStates: PageStates = {
     { name: 'locked-small', about: 'the locked page in the smallest window', size: [960, 600], home: addStorage },
     { name: 'picked-wide', about: 'a wide window', size: [1728, 1000], home: freeStorage, go: pickSome },
     { name: 'row-hover', about: 'the pointer on a cache row', pointer: true, home: freeStorage, go: (page) => page.getByText('Debug logs').hover() },
-    { name: 'lock-hover', about: 'the pointer on a lock', pointer: true, home: addStorage, go: (page) => page.getByRole('img', { name: /^In use/ }).first().hover() },
+    { name: 'lock-hover', about: 'the pointer on a lock', pointer: true, home: addStorage, go: (page) => page.getByRole('img', { name: /^Locked/ }).first().hover() },
     { name: 'focus-age', about: 'keyboard focus on an age', home: freeStorage, go: async (page) => {
       await page.getByRole('checkbox', { name: 'Session logs of Claude Code' }).focus()
       await page.keyboard.press('Tab')
@@ -49,7 +49,9 @@ export const storageStates: PageStates = {
     { name: 'moved-toast', about: 'just after a move', home: freeStorage, go: move },
     { name: 'unreadable', about: 'the logs folder of Codex cannot be read', home: (home) => {
       freeStorage(home)
-      chmodSync(join(home.dir, '.codex', 'sessions'), 0)
+      // A file in the folder's place fails to list for every user, and the home can still be removed.
+      rmSync(join(home.dir, '.codex', 'sessions'), { recursive: true })
+      writeFileSync(join(home.dir, '.codex', 'sessions'), '')
     } },
     { name: 'empty', about: 'nothing old and no cache', home: noSessions },
     { name: 'no-logs', about: 'caches only', home: (home) => {
