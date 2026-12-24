@@ -24,3 +24,6 @@ mac:
     - dir
 dmg:
   artifactName: Winch-${version}.dmg
+  writeUpdateInfo: false
+# Never electron-builder's own publishing or its update files: scripts/update-feed.mjs writes the feed.
+publish: null

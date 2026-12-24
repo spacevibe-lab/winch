@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { app, BrowserWindow, ipcMain, shell, session } from 'electron'
 import { CoreConnection } from './core/connection'
+import { startUpdates } from './updater'
 import { isCoreMethod, CORE_NOTIFICATIONS, type CoreFailure } from '../shared/methods'
 
 // The core sits in the app's resources when packaged (EL-R7). SPACEVIBE_CORE_BINARY is honored only in an unpackaged
@@ -113,6 +114,7 @@ app.whenReady().then(() => {
   // The app asks for no permission (camera, notifications, …).
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 
+  startUpdates()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

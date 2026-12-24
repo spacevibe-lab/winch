@@ -19,7 +19,7 @@ Today the app shows Skills: which agent has each one, when it last ran, and Copy
 
 ## What it does not do
 
-- It opens no network listener and today makes no network request. Once built, its only requests will be checking for and downloading updates, and downloading a GitHub link you paste to install equipment ([S-R5](AGENTS.md)). No account, no telemetry.
+- It opens no network listener. A release build asks GitHub once a day whether there is a newer version, which you can turn off in the Winch menu, and downloads one only when you click. The only other request planned is downloading a GitHub link you paste to install equipment ([S-R5](AGENTS.md)). No account, no telemetry.
 - It never executes a hook or a recorded command ([S-R4](AGENTS.md)).
 - Today it writes only to the skills, subagents, hooks, permission rules and status line entry of Claude Code's and Codex's configuration and to its own data folder ([where each write lands](docs/internals/mutations.md#where-each-write-lands)); MCP servers are planned ([PRODUCT.md](PRODUCT.md)). It never writes the model, `CLAUDE.md` or `AGENTS.md`, and never reads secret values into the UI or a log ([S-R3](AGENTS.md)).
 
@@ -34,7 +34,7 @@ Requirements: macOS 13 or later, Go 1.26, Node.js with npm, and the Xcode Comman
 | [`scripts/dev-fixture.sh`](scripts/dev-fixture.sh) | The same app on a synthetic home, safe for trying a write |
 | [`scripts/build-app.sh`](scripts/build-app.sh) | Packaged app into `build/electron/mac-arm64/Winch.app` |
 
-Every other command and the toolchain rules are in [AGENTS.md](AGENTS.md); why there is no release yet is in the [release runbook](docs/operations/release.md).
+Every other command and the toolchain rules are in [AGENTS.md](AGENTS.md); how a release is made is in the [release runbook](docs/operations/release.md).
 
 ## Repository
 

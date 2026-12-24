@@ -27,8 +27,8 @@ Include what you can of:
 - The app executing a hook or a recorded command (S-R4), or signalling a process other than the
   session the user chose to stop (S-R6).
 - A secret value from a settings file shown in the interface or written to a log (S-R3).
-- Any network request, or any listening socket (S-R5). Once updates are built, the update check
-  and download are the only allowed requests.
+- Any listening socket, or any network request other than the update check and the update download
+  that a release build makes (S-R5).
 - Renderer code reaching Node, starting a process, or calling a core method outside the bridge's
   fixed list (S-R4).
 

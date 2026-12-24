@@ -13,6 +13,7 @@ Reference pages for the engine (the Go core) and the shell's link to it: where e
 | Activity: sessions running now, their titles, failed commands and open tool calls, and Stop | [activity.md](activity.md) | `core/internal/activity`, `core/internal/proc`, `core/internal/textjs`, `core/internal/redact` |
 | Rules: the permission entries of Claude Code's settings, the capability grid, and the read-only summary of Codex permissions | [rules.md](rules.md) | `core/internal/rules` |
 | Clean: session logs by age, the cache allowlist and its evidence, the move to the macOS Trash, its Undo, and the usage archive that keeps a moved log's counts | [clean.md](clean.md) | `core/internal/clean`, `core/internal/mutate` (system-trash), `core/internal/usage` (archive) |
+| Updates: the daily check, the feed, the download and the restart into a new version | [updates.md](updates.md) | `app/src/main/updater.ts`, `app/src/main/updates.ts`, `scripts/update-feed.mjs` |
 | Shell data flow: main process, preload bridge and renderer, how a call and a notification travel | [shell-data-flow.md](shell-data-flow.md) | `app/src` |
 
 A new subsystem gets its page and its row in this table in the same change.
