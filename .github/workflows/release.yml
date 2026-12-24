@@ -1,0 +1,137 @@
+# Builds a signed and notarized Winch from `main`, and only when a person starts it in the Actions tab. The files stay on
+# the run's page for 7 days, where anyone signed in to GitHub can fetch them. With "draft" ticked they also go on a draft
+# release, which only people with write access see; the owner publishes it by hand. Steps and secrets:
+# docs/operations/release.md.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to build; must equal "version" in app/package.json
+        required: true
+        type: string
+      draft:
+        description: Also create a draft GitHub release (not public until you publish it)
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26 # Apple silicon, the only architecture Winch ships
+    timeout-minutes: 90
+    environment: release # holds the secrets below; its settings can limit it to `main` and ask for an approval
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the request
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "${GITHUB_REF}" == refs/heads/main ]] || { echo "::error::Run this on main, not on ${GITHUB_REF}."; exit 1; }
+          [[ "$(node -p 'require("./app/package.json").version')" == "${VERSION}" ]] \
+            || { echo "::error::app/package.json has another version than the one asked for."; exit 1; }
+          tags="$(gh api "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v${VERSION}" --jq '.[].ref')"
+          if grep -qxF "refs/tags/v${VERSION}" <<<"${tags}"; then
+            echo "::error::v${VERSION} exists already. Raise the version in app/package.json."; exit 1
+          fi
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install packages
+        working-directory: app
+        run: npm ci
+
+      # A keychain of this run only, so nothing else on the runner holds the certificate.
+      - name: Import the Developer ID certificate
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          [[ -n "${CERTIFICATE}" && -n "${CERTIFICATE_PASSWORD}" ]] \
+            || { echo "::error::Set MACOS_CERTIFICATE_P12 and MACOS_CERTIFICATE_PASSWORD first (docs/operations/release.md)."; exit 1; }
+          keychain="${RUNNER_TEMP}/release.keychain-db"
+          password="$(openssl rand -base64 32)"
+          printf '%s' "${CERTIFICATE}" | base64 --decode >"${RUNNER_TEMP}/certificate.p12"
+          security create-keychain -p "${password}" "${keychain}"
+          security set-keychain-settings -lut 7200 "${keychain}"
+          security unlock-keychain -p "${password}" "${keychain}"
+          security import "${RUNNER_TEMP}/certificate.p12" -k "${keychain}" -P "${CERTIFICATE_PASSWORD}" -T /usr/bin/codesign
+          rm "${RUNNER_TEMP}/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "${password}" "${keychain}" >/dev/null
+          security list-keychains -d user -s "${keychain}" login.keychain-db
+          security find-identity -v -p codesigning "${keychain}" | grep -q '"Developer ID Application: ' \
+            || { echo "::error::The certificate file holds no valid Developer ID Application identity (docs/operations/release.md)."; exit 1; }
+
+      - name: Build, sign and notarize
+        env:
+          NOTARY_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          [[ -n "${NOTARY_KEY}" && -n "${APPLE_API_KEY_ID}" && -n "${APPLE_API_ISSUER}" ]] \
+            || { echo "::error::Set APPLE_API_KEY_P8, APPLE_API_KEY_ID and APPLE_API_ISSUER first (docs/operations/release.md)."; exit 1; }
+          export APPLE_API_KEY="${RUNNER_TEMP}/notary.p8"
+          (umask 077 && printf '%s\n' "${NOTARY_KEY}" >"${APPLE_API_KEY}")
+          unset NOTARY_KEY
+          scripts/build-app.sh --release
+
+      - name: Remove the keys
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/certificate.p12" "${RUNNER_TEMP}/notary.p8"
+          security delete-keychain "${RUNNER_TEMP}/release.keychain-db" || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: winch-${{ inputs.version }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          path: |
+            build/electron/*.dmg
+            build/electron/*.zip
+            build/electron/winch-mac-arm64.json
+
+  # Its own job, so the token that can write releases is never on the machine that runs the build and its packages.
+  draft:
+    needs: build
+    if: inputs.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: winch-${{ inputs.version }}
+          path: files
+
+      - name: Create the draft release
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+            echo "::error::A release or draft v${VERSION} exists already. Delete that draft, then re-run this job."; exit 1
+          fi
+          gh release create "v${VERSION}" files/* --draft --target "${GITHUB_SHA}" --title "Winch ${VERSION}" --generate-notes
+          echo "Draft created. Nobody can download it until you publish it: ${GITHUB_SERVER_URL}/${GH_REPO}/releases" >>"${GITHUB_STEP_SUMMARY}"

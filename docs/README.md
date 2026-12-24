@@ -18,7 +18,7 @@ One current document per topic. When two documents disagree, the one named here 
 | Product requirements, acceptance criteria AC1 to AC10, SV traceability | [product spec](specs/2026-11-02-spacevibe.md) |
 | The Go core, one page per subsystem, and the shell-to-core protocol | [internals index](internals/README.md) |
 | How much review a pull request needs and how to run it; what a review flags | [review guide](operations/review.md); [REVIEW.md](../REVIEW.md) |
-| Releasing (no release path yet) | [release runbook](operations/release.md) |
+| Releasing (nothing has shipped yet) | [release runbook](operations/release.md) |
 | The public site | [site/README.md](../site/README.md); requirements and deploy gates in the [landing spec](specs/2026-11-05-spacevibe-landing.md) |
 | Backlog of proposals, one section per domain ("backlog landing" means its Landing section) | [BACKLOG.md](BACKLOG.md) |
 
