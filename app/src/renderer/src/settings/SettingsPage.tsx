@@ -4,6 +4,16 @@ import { cn } from 'cn'
 import { toast } from 'sonner'
 import type { AppIdentity } from '@shared/methods'
 import { PageHeader } from '@/components/page-header'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Short } from '../equipment/cells'
 import { shortPath } from '../equipment/item-rows'
@@ -71,7 +81,7 @@ function Change({ row, now, busy, onUndo }: { row: ChangeRow; now: Date; busy: b
       ) : (
         // The age and Undo share one place: the button shows under the pointer and on keyboard focus.
         <span className="grid shrink-0 items-center justify-items-end *:[grid-area:1/1]">
-          <span className="group-hover/change:invisible group-has-[button:focus-visible]/change:invisible">
+          <span className={cn(!busy && 'group-hover/change:invisible group-has-[button:focus-visible]/change:invisible')}>
             <Short icon={<Clock />} hint={when} muted>
               {row.age}
             </Short>
@@ -79,7 +89,7 @@ function Change({ row, now, busy, onUndo }: { row: ChangeRow; now: Date; busy: b
           <Button
             variant="outline"
             size="xs"
-            className="opacity-0 group-hover/change:opacity-100 focus-visible:opacity-100"
+            className="opacity-0 group-hover/change:not-disabled:opacity-100 focus-visible:opacity-100 disabled:opacity-0"
             aria-label={`Undo: ${row.text}`}
             disabled={busy}
             onClick={(e) => e.detail < 2 && onUndo()}
@@ -93,16 +103,49 @@ function Change({ row, now, busy, onUndo }: { row: ChangeRow; now: Date; busy: b
   )
 }
 
+// The core puts no question to the Undo of something added: it takes the item away as it is now, edits and all, also when
+// no other agent has it any more. In a toast that is seconds old; here the change can be weeks old, so it asks.
+function UndoDialog({ row, onClose, onUndo }: { row: ChangeRow; onClose: () => void; onUndo: () => void }) {
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && onClose()}>
+      <AlertDialogContent>
+        <AlertDialogHeader className="min-w-0">
+          <AlertDialogTitle>Undo this change?</AlertDialogTitle>
+          <AlertDialogDescription className="wrap-anywhere">
+            {row.text}, {row.age} ago. Undo takes away what was added as it is now, with every edit made since, even if no other agent has it.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel size="lg">Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            size="lg"
+            onClick={(e) => {
+              if (e.detail > 1) return
+              onClose()
+              onUndo()
+            }}
+          >
+            Undo
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 // The Settings page (LB7): what Winch changed, with an Undo for each change, and the few facts about its own set-up. It
 // shows no control for what is not built yet: updates, the session widget, opening at login and the countdown lead.
 export function SettingsPage({ loadout, identity, now }: { loadout: Loadout; identity: AppIdentity | null; now: Date }) {
   const { changes, reading, refresh } = useSettings(loadout.busy)
   const [all, setAll] = useState(false)
+  const [asking, setAsking] = useState<ChangeRow | null>(null)
   const rows = changeRows(changes.value ?? [], now)
   const shown = all ? rows : rows.slice(0, FIRST)
   // The core tells the folder's name; it stands in the home unless SPACEVIBE_HOME moves it, which only development does.
   const dataDir = identity && `${identity.home}/${identity.identity.dataDir}`
   const at = reading.value?.at ?? null
+  // A capture that has read nothing yet can still be removed.
+  const capturing = rows.find((r) => /^(Enabled|Disabled) Claude limit capture$/.test(r.text) && !r.undone)?.kind === 'added'
 
   return (
     <>
@@ -120,7 +163,7 @@ export function SettingsPage({ loadout, identity, now }: { loadout: Loadout; ide
                   title="Claude Code status line"
                   text={reading.error ? <span className="text-destructive-text">{reading.error}</span> : reading.value === null ? 'Reading…' : at === null ? 'No reading yet' : `Last reading ${readingAge(at, now)} ago`}
                 >
-                  {at !== null && dataDir && <CopyButton label="Copy Remove Command" text={removeCommand(dataDir)} copied="Copied. Run it in a terminal to stop the readings" />}
+                  {(at !== null || capturing) && dataDir && <CopyButton label="Copy Remove Command" text={removeCommand(dataDir)} copied="Copied. Run it in a terminal to stop the readings" />}
                 </Setting>
               </Section>
               <Section title="On this Mac">
@@ -154,7 +197,7 @@ export function SettingsPage({ loadout, identity, now }: { loadout: Loadout; ide
               ) : (
                 <ul className="p-1.5">
                   {shown.map((row) => (
-                    <Change key={row.entry.id} row={row} now={now} busy={loadout.busy} onUndo={() => void loadout.undo(row.entry)} />
+                    <Change key={row.entry.id} row={row} now={now} busy={loadout.busy} onUndo={() => (row.kind === 'added' ? setAsking(row) : void loadout.undo(row.entry))} />
                   ))}
                 </ul>
               )}
@@ -163,6 +206,7 @@ export function SettingsPage({ loadout, identity, now }: { loadout: Loadout; ide
           </div>
         </div>
       </div>
+      {asking && <UndoDialog row={asking} onClose={() => setAsking(null)} onUndo={() => void loadout.undo(asking.entry)} />}
     </>
   )
 }

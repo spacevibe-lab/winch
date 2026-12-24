@@ -63,6 +63,7 @@ export function useLoadout(): Loadout {
   const writing = useRef(false)
   const last = useRef<Promise<unknown>>(Promise.resolve())
   const undone = useRef(new Set<string>())
+  const offers = useRef(new Map<string, string | number>()) // the Undo toast of each entry
   const scan = useRef<Promise<void> | null>(null)
   const scannedAt = useRef(0)
   const latestRead = useRef(0)
@@ -161,6 +162,10 @@ export function useLoadout(): Loadout {
             return
           }
         }
+        // An Undo from Settings leaves the toast's with nothing to do. Without an id, dismiss would close every toast.
+        const offer = offers.current.get(entry.id)
+        if (offer !== undefined) toast.dismiss(offer)
+        offers.current.delete(entry.id)
         toast(`Undone: ${entry.label}`, { description: about })
       })
       if (refused !== null) undone.current.delete(entry.id) // it can still be undone once the cause is gone
@@ -172,7 +177,7 @@ export function useLoadout(): Loadout {
   const offerUndo = useCallback(
     (entry: JournalEntryRef, text: string, about?: string, refusal?: string, partial?: string | null) => {
       const say = partial ? toast.warning : toast
-      say(text, {
+      const offer = say(text, {
         description: [about, partial, refusal].filter(Boolean).join(' · ') || undefined,
         duration: UNDO_MS,
         action: {
@@ -186,6 +191,7 @@ export function useLoadout(): Loadout {
           },
         },
       })
+      offers.current.set(entry.id, offer)
     },
     [reverse],
   )

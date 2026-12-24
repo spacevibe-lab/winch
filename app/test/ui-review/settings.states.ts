@@ -29,12 +29,19 @@ export const settingsStates: PageStates = {
       await page.getByRole('button', { name: /^Show All/ }).focus()
       await page.keyboard.press('Tab')
     } },
+    { name: 'undo-dialog', about: 'the question before something added is undone', home: full, go: async (page) => {
+      const added = page.getByRole('listitem').filter({ hasText: 'Added skill' }).first()
+      await added.hover()
+      await added.getByRole('button', { name: /^Undo/ }).click()
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+    } },
     { name: 'refused-toast', about: 'just after an Undo was refused', home: (home) => {
       addReading(home)
       writeFileSync(join(home.dir, '.claude', 'settings.json'), '{}')
     }, go: async (page) => {
       await page.getByRole('listitem').first().hover()
       await page.getByRole('button', { name: /^Undo/ }).first().click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Undo', exact: true }).click()
       await expect(page.locator('[data-sonner-toast]')).toBeVisible()
     } },
     { name: 'empty', about: 'nothing changed yet and no reading' },
