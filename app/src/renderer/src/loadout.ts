@@ -29,6 +29,7 @@ export interface Loadout extends LoadoutState {
   // `about` names what is written, for the toast, where the core's sentence does not.
   // `read` says from the core's answer what the toast adds: `about`, and `partial` when only a part was written.
   write(method: CoreMethod, params: Record<string, unknown>, about?: string, read?: ReadResult): Promise<boolean>
+  undo(entry: JournalEntryRef): Promise<void>
 }
 
 const EMPTY: LoadoutState = { registry: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null }
@@ -144,6 +145,30 @@ export function useLoadout(): Loadout {
     [read, rescan],
   )
 
+  // The reason when the core refused, else null; it has already said that the change is undone.
+  const reverse = useCallback(
+    async (entry: JournalEntryRef, about?: string): Promise<string | null> => {
+      // A second click on a toast or a row that is closing must not undo twice.
+      if (undone.current.has(entry.id)) return null
+      undone.current.add(entry.id)
+      let refused: string | null = null
+      await exclusive(async () => {
+        try {
+          await window.winch.call('journal.undo', { id: entry.id })
+        } catch (error) {
+          if (!(await isUndone(entry.id))) {
+            refused = messageOf(error)
+            return
+          }
+        }
+        toast(`Undone: ${entry.label}`, { description: about })
+      })
+      if (refused !== null) undone.current.delete(entry.id) // it can still be undone once the cause is gone
+      return refused
+    },
+    [exclusive],
+  )
+
   const offerUndo = useCallback(
     (entry: JournalEntryRef, text: string, about?: string, refusal?: string, partial?: string | null) => {
       const say = partial ? toast.warning : toast
@@ -153,32 +178,24 @@ export function useLoadout(): Loadout {
         action: {
           label: 'Undo',
           onClick: (event) => {
-            // A second click on a toast that is closing must not undo twice.
             if (undone.current.has(entry.id)) return event.preventDefault()
-            undone.current.add(entry.id)
-            let refused = ''
-            void exclusive(async () => {
-              try {
-                await window.winch.call('journal.undo', { id: entry.id })
-              } catch (error) {
-                if (!(await isUndone(entry.id))) {
-                  refused = messageOf(error)
-                  return
-                }
-              }
-              toast(`Undone: ${entry.label}`, { description: about })
-            }).then(() => {
-              if (!refused) return
-              // The entry can still be undone once the cause is gone, so the offer comes back, with the reason: a second
-              // toast would cover it.
-              undone.current.delete(entry.id)
-              offerUndo(entry, `Not undone: ${entry.label}`, about, refused)
+            // The offer comes back with the reason: a second toast would cover it.
+            void reverse(entry, about).then((refused) => {
+              if (refused !== null) offerUndo(entry, `Not undone: ${entry.label}`, about, refused)
             })
           },
         },
       })
     },
-    [exclusive],
+    [reverse],
+  )
+
+  const undo = useCallback(
+    async (entry: JournalEntryRef) => {
+      const refused = await reverse(entry)
+      if (refused !== null) toast.error(`Not undone: ${entry.label}`, { description: refused })
+    },
+    [reverse],
   )
 
   const write = useCallback(
@@ -196,5 +213,5 @@ export function useLoadout(): Loadout {
     [exclusive, offerUndo],
   )
 
-  return { ...state, busy, reload, rescan, write }
+  return { ...state, busy, reload, rescan, write, undo }
 }
