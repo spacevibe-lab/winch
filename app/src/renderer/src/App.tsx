@@ -5,6 +5,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
 import { ActivityPage } from './activity/ActivityPage'
+import { AgentsPage } from './agents/AgentsPage'
 import { ItemPage } from './equipment/ItemPage'
 import { HooksPage } from './hooks/HooksPage'
 import { useLoadout } from './loadout'
@@ -67,6 +68,8 @@ export function App() {
             <ActivityPage agents={loadout.registry} hooks={loadout.rows?.hooks} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'storage' ? (
             <StoragePage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} onOpenActivity={() => setPage('activity')} />
+          ) : page === 'agents' ? (
+            <AgentsPage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} onOpen={setPage} />
           ) : page === 'settings' ? (
             <SettingsPage loadout={loadout} identity={core.kind === 'ready' ? core.identity : null} now={now} />
           ) : (

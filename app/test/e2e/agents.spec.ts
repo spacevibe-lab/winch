@@ -1,0 +1,59 @@
+// The Agents page of the built app on a synthetic home (LB7): its figures are those of the pages they open.
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { launchApp } from '../launch'
+
+let home: FixtureHome
+let app: ElectronApplication
+let page: Page
+
+const figure = (name: RegExp) => page.getByRole('button', { name })
+const goTo = (label: string) => page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText(label, { exact: true }) }).click()
+
+async function open() {
+  app = await launchApp(home.env)
+  page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 1024 })
+  await goTo('Agents')
+  await expect(page.locator('main h1')).toHaveText('Agents')
+}
+
+test.beforeEach(() => {
+  home = makeFixtureHome()
+})
+test.afterEach(async () => {
+  await app.close()
+  home.remove()
+})
+
+test('counts what each agent has, and a figure opens the page that lists it', async () => {
+  await open()
+  await expect(page.getByText('Winch reads 2 agents on this Mac')).toBeVisible()
+  await expect(figure(/^Claude Code: \d+ sessions? in its logs$/)).toBeVisible()
+  await expect(figure(/^Codex: \d+ sessions? in its logs$/)).toBeVisible()
+  await figure(/^Claude Code: \d+ hooks$/).click()
+  await expect(page.locator('main h1')).toHaveText('Hooks')
+  await goTo('Agents')
+  await figure(/^Codex: \d+ skills?$/).click()
+  await expect(page.locator('main h1')).toContainText(/skill/i)
+})
+
+test('says when an agent is not on this Mac', async () => {
+  rmSync(join(home.dir, '.codex'), { recursive: true })
+  await open()
+  await expect(page.getByText('Winch reads 1 agent on this Mac')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Not on this Mac' })).toContainText('Codex')
+  await expect(figure(/^Codex:/)).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Not read yet' }).getByRole('listitem')).toHaveCount(8)
+  // With one agent on the Mac, every row of a page is that agent's.
+  for (const [what, title] of [['hooks', 'Hooks'], ['skills', /skill/i], ['subagents', /subagent/i]] as const) {
+    await goTo('Agents')
+    const button = figure(new RegExp(`^Claude Code: \\d+ ${what}$`))
+    const count = Number((await button.getAttribute('aria-label'))!.match(/\d+/)![0])
+    await button.click()
+    await expect(page.locator('main h1')).toHaveText(title)
+    await expect(page.getByRole('option')).toHaveCount(count)
+  }
+})
