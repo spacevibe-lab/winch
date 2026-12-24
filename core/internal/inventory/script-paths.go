@@ -13,8 +13,8 @@ var scriptExtensions = []string{".sh", ".bash", ".zsh", ".js", ".mjs", ".cjs", "
 // ScriptPaths are the absolute paths of the scripts a hook command runs, in order of first appearance and never nil: a
 // path that is the command itself, or the script an interpreter is given. A path that is only an argument, an output file
 // or a redirect target is not one: it can be missing while the hook works. others says that the command also runs
-// something whose place is not known here (a script behind "~", a variable or a relative path, or text this reader does
-// not follow), so the paths alone do not tell whether the hook works. The command is never executed (S-R4).
+// something else (another program, a script behind "~", a variable or a relative path, or text this reader does not
+// follow), so the hook may do its work with every one of the paths missing. In doubt it is true. The command is never executed (S-R4).
 func ScriptPaths(command string) (paths []string, others bool) {
 	s := scriptFinder{paths: []string{}}
 	s.read(command, 0)
@@ -108,6 +108,9 @@ func (s *scriptFinder) read(command string, depth int) {
 				}
 			}
 		case c == '$' || c == '`':
+			if i+1 < len(r) && r[i+1] == '\'' { // $'…' has escapes of its own
+				s.others = true
+			}
 			i = expansion(i)
 		case c == '<' || c == '>':
 			// "2>" and "&>": the digits before it name a stream, they are no word.
@@ -179,6 +182,10 @@ var before = map[string]int{
 	"npx": 0, "bunx": 0, "timeout": 1, "gtimeout": 1,
 }
 
+// quiet are the words of a command that only tests, prints or prepares: a hook whose scripts are all gone does no work with
+// these alone.
+var quiet = []string{"cd", "[", "test", "true", "false", ":", "exit", "return", "echo", "printf", "set", "export", "cat", "mkdir", "sleep", "for", "fi", "done", "}"}
+
 // interpreters run the script file they are given. code are the options after which there is none (`-c <text>`), as short
 // letters and long names; values are the options whose value is a word of its own.
 type interpreter struct {
@@ -192,7 +199,7 @@ var (
 	source = interpreter{}
 	node   = interpreter{
 		code:   []string{"e", "p", "--eval", "--print"},
-		values: []string{"-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C", "--conditions", "--config", "-c", "--tsconfig", "--preload"},
+		values: []string{"-r", "--require", "--import", "--loader", "--experimental-loader", "--env-file", "-C", "--conditions", "--config", "-c", "--tsconfig", "--preload", "-P", "--project"},
 	}
 	python = interpreter{code: []string{"c", "m"}, values: []string{"-W", "-X"}}
 	ruby   = interpreter{code: []string{"e"}, values: []string{"-I", "-r", "-C"}}
@@ -222,6 +229,10 @@ func (s *scriptFinder) command(words []word, depth int) {
 			i++
 		case skip:
 			for i++; i < len(words) && strings.HasPrefix(words[i].text, "-"); i++ {
+				// Its value could be the next word.
+				if words[i].text != "-y" && words[i].text != "--yes" {
+					s.others = true
+				}
 			}
 			i += operands
 		case name == "eval":
@@ -234,9 +245,10 @@ func (s *scriptFinder) command(words []word, depth int) {
 		case name == "uv" && i+1 < len(words) && words[i+1].text == "run":
 			i += 2
 		default:
-			s.add(words[i])
 			if in, ok := interpreterOf(name); ok {
 				s.operand(in, words[i+1:], depth)
+			} else if !slices.Contains(quiet, words[i].text) {
+				s.add(words[i])
 			}
 			return
 		}
@@ -251,27 +263,37 @@ func (s *scriptFinder) operand(in interpreter, words []word, depth int) {
 		case w == "--":
 			if i+1 < len(words) {
 				s.add(words[i+1])
+				return
 			}
-			return
 		case slices.Contains(in.values, w):
 			i++
 		case len(w) > 1 && (w[0] == '-' || w[0] == '+'):
-			if !in.runsText(w) {
-				if in.shell && w[1] != '-' && strings.HasSuffix(w, "o") { // -euo pipefail
-					i++
+			switch {
+			case in.runsText(w):
+				if in.shell && i+1 < len(words) {
+					s.read(words[i+1].text, depth+1)
+				} else {
+					s.others = true
 				}
-				continue
+				return
+			case strings.HasPrefix(w, "--"):
+				// The value of an option not listed could be the next word.
+				if !strings.Contains(w, "=") && !strings.HasPrefix(w, "--no-") && !strings.HasPrefix(w, "--experimental-") {
+					s.others = true
+				}
+			case in.shell && strings.Contains(w, "s"): // the script comes from the input
+				s.others = true
+				return
+			case in.shell && strings.HasSuffix(w, "o"): // -euo pipefail
+				i++
 			}
-			if in.shell && i+1 < len(words) {
-				s.read(words[i+1].text, depth+1)
-			}
-			return
 		case w == "run": // bun run, deno run
 		default:
 			s.add(words[i])
 			return
 		}
 	}
+	s.others = true
 }
 
 // runsText: the option, or one of the short options written together (-lc), makes the interpreter run text and no file.
@@ -283,12 +305,9 @@ func (in interpreter) runsText(option string) bool {
 	return slices.ContainsFunc(in.code, func(c string) bool { return len(c) == 1 && strings.Contains(option[1:], c) })
 }
 
-// add counts w when it is a script by its extension.
+// add takes w as what runs: a script Winch can look for, or something else.
 func (s *scriptFinder) add(w word) {
-	if !slices.Contains(scriptExtensions, path.Ext(w.text)) {
-		return
-	}
-	if w.open || !path.IsAbs(w.text) {
+	if w.open || !path.IsAbs(w.text) || !slices.Contains(scriptExtensions, path.Ext(w.text)) {
 		s.others = true
 	} else if !slices.Contains(s.paths, w.text) {
 		s.paths = append(s.paths, w.text)

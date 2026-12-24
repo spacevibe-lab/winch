@@ -60,12 +60,12 @@ func TestScriptPaths(t *testing.T) {
 		// A path that is only an argument, a value or a target.
 		{"echo hi", none, false},
 		{"cat /etc/hosts /a.sh", none, false},
-		{"esbuild src/a.ts --outfile /tmp/x.js", none, false},
-		{"prettier --write /w/a.ts", none, false},
+		{"esbuild src/a.ts --outfile /tmp/x.js", none, true},
+		{"prettier --write /w/a.ts", none, true},
 		{"sh '/with space/x.py' \"/q/y.rb\"", []string{"/with space/x.py"}, false},
-		{"sh /not-a-script.txt '/also.cjs' /x.mjs;", none, false},
-		{"node -e 'x' /x.js", none, false},
-		{"python3 -m black /x.py", none, false},
+		{"sh /not-a-script.txt '/also.cjs' /x.mjs;", none, true},
+		{"node -e 'x' /x.js", none, true},
+		{"python3 -m black /x.py", none, true},
 		{"echo hi # sh /x.sh", none, false},
 		{"echo '; sh /x.sh'", none, false},
 		{"for f in /a.sh /b.sh; do cat $f; done", none, false},
@@ -79,6 +79,22 @@ func TestScriptPaths(t *testing.T) {
 		{"files=(/a.sh /b.sh); wc $files", []string{"/a.sh"}, true},
 		{"cat <<EOF\nsh /x.sh\nEOF", []string{"/x.sh"}, true},
 		{"sh $(dirname /a", none, true},
+
+		// Another part of it works without the script.
+		{". /g/nvm.sh 2>/dev/null; npx prettier --write src", []string{"/g/nvm.sh"}, true},
+		{"/g/x.sh || afplay /System/Glass.aiff", []string{"/g/x.sh"}, true},
+		{"~/bin/hook;/g/x.sh", []string{"/g/x.sh"}, true},
+		{"\"$HOOK\" || /g/x.sh", []string{"/g/x.sh"}, true},
+		{"sh /w/hook && sh /g/x.sh", []string{"/g/x.sh"}, true},
+		{"[ -f /g/x.sh ] && /g/x.sh || true", []string{"/g/x.sh"}, false},
+
+		// Text that only looks like a command.
+		{"case \"$F\" in\n /w/a.py) echo a;;\nesac", []string{"/w/a.py"}, true},
+		{"[[ $F == /w/a.ts || /w/b.ts == $F ]] && echo hi", []string{"/w/b.ts"}, true},
+		{"curl -s u | bash -s -- /g/x.sh", none, true},
+		{"node --title /g/x.js", []string{"/g/x.js"}, true},
+		{"npx --yes -p /g/x.ts foo", []string{"/g/x.ts"}, true},
+		{"echo $'it\\'s; /g/x.sh'", []string{"/g/x.sh"}, true},
 	} {
 		got, others := ScriptPaths(c.command)
 		if !reflect.DeepEqual(got, c.want) || others != c.others {

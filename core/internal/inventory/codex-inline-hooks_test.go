@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -94,7 +95,29 @@ func TestCodexInlineHooksNotUnderstood(t *testing.T) {
 	if len(snapshot.Hooks) != 0 || !snapshot.unreadable.has(Codex, KindHook) {
 		t.Errorf("hooks = %+v, unreadable = %v", snapshot.Hooks, snapshot.unreadable)
 	}
-	if len(snapshot.Problems) != 1 || !strings.Contains(snapshot.Problems[0], "could not be understood") || strings.Contains(snapshot.Problems[0], "secret") {
+	if len(snapshot.Problems) != 1 || !strings.Contains(snapshot.Problems[0], "could not be understood completely") || strings.Contains(snapshot.Problems[0], "secret") {
 		t.Errorf("problems = %q", snapshot.Problems)
+	}
+}
+
+func TestCodexInlineHooksOddFiles(t *testing.T) {
+	for name, c := range map[string]struct {
+		config   string
+		hooks    int
+		problems int
+	}{
+		"a byte order mark":  {"\ufeff[[hooks.Stop]]\nhooks = [{ command = \"echo a\" }]\n", 1, 0},
+		"an endless timeout": {"[[hooks.Stop]]\nhooks = [{ command = \"echo a\", timeout = 1e999 }]\n", 1, 0},
+		"a broken header":    {"[[hooks.Stop]\nhooks = [{ command = \"echo a\" }]\n", 0, 1},
+	} {
+		h := newTempHome(t)
+		h.write(".codex/config.toml", c.config)
+		inv := Read(h.roots())
+		if len(inv.Hooks) != c.hooks || len(inv.Problems) != c.problems {
+			t.Errorf("%s: hooks = %+v, problems = %q", name, inv.Hooks, inv.Problems)
+		}
+		if _, err := json.Marshal(inv); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

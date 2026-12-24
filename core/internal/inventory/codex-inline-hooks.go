@@ -1,8 +1,10 @@
 package inventory
 
 import (
+	"math"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"winch.spacevibe.dev/core/internal/fsx"
 	"winch.spacevibe.dev/core/internal/hashes"
@@ -29,9 +31,13 @@ func codexInlineHooks(root string, problems *[]string, otherTypes *int) (hooks [
 		*problems = append(*problems, file+" is too large to read, so the hooks in it cannot be shown.")
 		return nil, false
 	}
-	config, complete := hooksOfTOML(toml.Read(textjs.Repair(string(data))))
+	text := strings.TrimPrefix(textjs.Repair(string(data)), "\ufeff")
+	doc := toml.Read(text)
+	config, complete := hooksOfTOML(doc)
+	// A line the reader skipped can be the header of a hook.
+	complete = complete && (doc.SkippedLines == 0 || !strings.Contains(text, "hooks"))
 	if !complete {
-		*problems = append(*problems, "Some hooks in "+file+" could not be understood, so they are not shown.")
+		*problems = append(*problems, file+" could not be understood completely, so some hooks in it may not be shown.")
 	}
 	hooks = parseHooks(config, Codex, nil, file, nil, problems, otherTypes)
 	for i := range hooks {
@@ -136,6 +142,9 @@ func jsonOfTOML(v toml.Value) ojson.Value {
 	case toml.KindInteger:
 		return ojson.Number(strconv.FormatInt(v.Int, 10))
 	case toml.KindFloat:
+		if math.IsInf(v.Float, 0) || math.IsNaN(v.Float) { // JSON has no such number
+			return ojson.Null()
+		}
 		return ojson.Number(strconv.FormatFloat(v.Float, 'f', -1, 64))
 	case toml.KindArray:
 		items := make([]ojson.Value, len(v.Items))

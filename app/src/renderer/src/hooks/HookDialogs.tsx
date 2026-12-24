@@ -10,6 +10,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
+import { holds } from '../equipment/item-rows'
 import { UNDO_MS } from '../loadout'
 import { removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
 
@@ -17,18 +18,22 @@ const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
 const UNDO = `You can undo this for ${UNDO_MS / 1000} seconds.`
 
-// Winch copies hooks into Claude Code only (HK1), so a removal elsewhere has no other way back.
-function undoText(slots: HookSlot[], it: string): string {
-  const oneWay = [...new Set(slots.filter((s) => s.agent.id !== 'claude').map((s) => s.agent.name))]
+// What a removal takes for good once Undo is gone: `gone` when no agent has the hook any more, else the agents Winch cannot
+// copy it back to (HK1: it copies hooks into Claude Code only).
+function undoText(it: string, gone: boolean, oneWay: string[] = []): string {
+  if (gone) return `${UNDO} After that, Winch cannot bring ${it} back.`
   return oneWay.length === 0 ? UNDO : `${UNDO} After that, Winch cannot bring ${it} back to ${list.format(oneWay)}, because it does not copy hooks there.`
 }
 
-// Which agents stop running it, and which one still does, because the hook stands in a file Winch only reads too.
-function lossText(slots: HookSlot[], stops: string, it: string, short: (path: string) => string): string {
+// The hook also stands in a file Winch only reads, so its agent goes on running it.
+const keepsText = (slot: HookSlot, it: string, short: (path: string) => string) => `${slot.agent.name} keeps ${it} in ${short(slot.keeps!)}, which Winch does not change.`
+// An agent whose hook files were not all read may have it there too.
+const stopsText = (slots: HookSlot[], stops: string, it: string) => {
   const named = (own: HookSlot[]) => list.format(new Set(own.map((s) => s.agent.name)))
-  const [stays, goes] = [slots.filter((s) => s.keeps), slots.filter((s) => !s.keeps)]
-  return [goes.length > 0 && `${named(goes)} ${stops}.`, stays.length > 0 && `${named(stays)} still has ${it} in ${short(stays[0].keeps!)}, which Winch only reads.`].filter(Boolean).join(' ')
+  const [known, partly] = [slots.filter((s) => !s.keeps && !s.partlyRead), slots.filter((s) => !s.keeps && s.partlyRead)]
+  return sentences(known.length > 0 && `${named(known)} ${stops}.`, partly.length > 0 && `${named(partly)} may still have ${it}, because some of its hook files could not be read.`)
 }
+const sentences = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ')
 
 // One light frame around the hooks of each file, so that they read as things that go and not as commands that will run.
 function RemovalList({ going, short }: { going: Removal[]; short: (path: string) => string }) {
@@ -103,10 +108,21 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   // The list can refresh under the open dialog, so a tick counts only while its agent still has the hook.
   const going = choices.filter((s) => ticked.includes(s.agent.id))
   const ids = going.map((s) => s.agent.id)
+  const kept = row.slots.find((s) => s.keeps)
+  const gone = row.slots.filter(holds).every((s) => !s.keeps && ids.includes(s.agent.id))
+  const text =
+    going.length === 0
+      ? `Choose where to remove it from. ${UNDO}`
+      : sentences(
+          stopsText(going, `will no longer run it on ${whenText(row)}`, 'it'),
+          kept && keepsText(kept, 'it', short),
+          'No script is deleted.',
+          undoText('it', gone, going.filter((s) => s.agent.id !== 'claude' && !s.keeps).map((s) => s.agent.name)),
+        )
   return (
     <Confirm
       title={`Remove ${row.name}?`}
-      text={going.length === 0 ? `Choose where to remove it from. ${UNDO}` : `${lossText(going, `will no longer run it on ${whenText(row)}`, 'it', short)} No script is deleted. ${undoText(going, 'it')}`}
+      text={text}
       going={going.map((slot) => ({ row, slot }))}
       short={short}
       ready={going.length > 0}
@@ -136,12 +152,19 @@ export function RemoveDeadDialog({ rows, busy, short, onClose, onRemove }: {
   onRemove: () => void
 }) {
   const going = rows.flatMap((row) => row.slots.filter((s) => s.removable).map((slot) => ({ row, slot })))
-  const slots = going.map(({ slot }) => slot)
+  const kept = rows.flatMap((row) => row.slots.find((s) => s.keeps) ?? [])
   const it = rows.length === 1 ? 'it' : 'them'
+  const some = (n: number) => (n === rows.length ? it : `${n} of them`)
+  const lost = some(rows.filter((r) => r.slots.some((s) => s.removable && !s.keeps)).length)
   return (
     <Confirm
       title={`Remove ${rows.length} ${rows.length === 1 ? 'hook' : 'hooks'}?`}
-      text={`${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing. ${lossText(slots, `will no longer try to run ${it}`, it, short)} ${undoText(slots, it)}`}
+      text={sentences(
+        `${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing.`,
+        stopsText(going.map(({ slot }) => slot), `will no longer try to run ${lost}`, lost),
+        kept.length > 0 && keepsText(kept[0], some(kept.length), short),
+        undoText(some(rows.length - kept.length), kept.length < rows.length),
+      )}
       going={going}
       short={short}
       ready

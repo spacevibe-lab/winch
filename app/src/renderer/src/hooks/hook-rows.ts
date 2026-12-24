@@ -9,6 +9,7 @@ export interface HookSlot {
   file: string | null // where the agent has it
   removable: boolean // it stands in a file Winch changes
   keeps: string | null // Codex's config.toml when the hook stands there: Winch only reads that file, so a removal leaves it
+  partlyRead: boolean // another of its hook files could not be read, so it may have the hook there too
   copies: number // how often it stands there
   sameFile: string[] // other agents whose hook file is this very file, through a link: they lose the hook too
   cell: HookCell
@@ -117,7 +118,7 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
       const own = members.filter((m) => m.cli === agent.id)
       const reported = first.cliCells[agent.id] ?? { state: 'missing' }
       const cell: HookCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
-      const base = { agent, cell, file: null, removable: false, keeps: null, copies: own.length, sameFile: [], copyTo: null, copyDrops: null }
+      const base = { agent, cell, file: null, removable: false, keeps: null, partlyRead: false, copies: own.length, sameFile: [], copyTo: null, copyDrops: null }
       if (own.length > 0) {
         const removable = own.filter((m) => m.removable)
         const at = removable[0] ?? own[0]
@@ -128,6 +129,7 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
           file: at.file,
           removable: removable.length > 0,
           keeps: own.find((m) => isOwn(m) && !m.removable)?.file ?? null,
+          partlyRead: loadout.unreadable?.[agent.id]?.includes('hook') ?? false,
           copies: own.filter((m) => m.file === at.file).length,
           sameFile: [...new Set(sameFile)],
         }
@@ -160,7 +162,7 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
   return rows.toSorted((a, b) => place(a.event) - place(b.event) || (place(a.event) === order.length ? a.event.localeCompare(b.event, 'en') : 0))
 }
 
-export const CONFIG_READ_ONLY = 'Read-only: Winch does not change config.toml'
+export const CONFIG_READ_ONLY = "Read-only: Winch does not change Codex's config.toml"
 
 function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'>[], readOnly: HookRow['readOnly']): Toggle {
   if (readOnly === 'plugin' || readOnly === 'project') return { does: 'none', why: `Read-only: it belongs to a ${readOnly}` }
@@ -170,7 +172,8 @@ function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'
   // AT3 and AT6: the last agent that has it, and a click that takes more than one, ask first.
   if (slot.sameFile.length > 0) return { does: 'ask', agents: [slot.agent.id, ...slot.sameFile], why: 'another agent reads the same file' }
   if (slot.copies > 1) return { does: 'ask', agents: [slot.agent.id], why: `${slot.copies} copies go` }
-  if (slot.keeps) return { does: 'remove', why: 'its copy in config.toml stays, Winch only reads that file' }
+  if (slot.partlyRead && !slot.keeps) return { does: 'ask', agents: [slot.agent.id], why: 'some of its hook files could not be read' }
+  if (slot.keeps) return { does: 'remove', why: 'it stays in config.toml, which Winch does not change' }
   if (slots.filter(holds).length === 1) {
     return { does: 'ask', agents: [slot.agent.id], why: slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it' }
   }

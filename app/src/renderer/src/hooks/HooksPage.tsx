@@ -43,7 +43,7 @@ function Legend({ rows }: { rows: HookRow[] }) {
       {rows.some((r) => r.readOnly) && (
         <span className="flex items-center gap-1.5">
           <Lock className="size-3" strokeWidth={1.75} aria-hidden />
-          read-only (plugin{rows.some((r) => r.readOnly === 'config') ? ', project or config.toml' : ' or project'})
+          read-only (plugin{rows.some((r) => r.readOnly === 'config') ? ", project or Codex's config.toml" : ' or project'})
         </span>
       )}
     </div>

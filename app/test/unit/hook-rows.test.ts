@@ -105,6 +105,12 @@ describe('rows', () => {
     expect(rowsOf(hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x', inline))[0].slots.map((s) => s.toggle.does)).toEqual(['remove', 'none'])
   })
 
+  it('asks first when another hook file of the agent could not be read', () => {
+    const both = loadout([hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x')])
+    const [row] = buildHookRows({ ...both, unreadable: { codex: ['hook'] } }, AGENTS)
+    expect(row.slots.map((s) => [s.partlyRead, s.toggle.does])).toEqual([[false, 'remove'], [true, 'ask']])
+  })
+
   it('says it does not know when the other hook file could not be read', () => {
     const [row] = rowsOf(hook('claude', 'Stop', 'x', { cliCells: { claude: ran(1, null), codex: { state: 'unknown' } } }))
     expect(row.slots[1].state).toBe('unknown')

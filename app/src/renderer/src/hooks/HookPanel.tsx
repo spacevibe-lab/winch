@@ -68,7 +68,7 @@ function SlotLine({ slot, item, busy, short, onToggle }: { slot: HookSlot; item:
         <span className="font-medium">{agent.name}</span>
         <span className="text-xs break-words text-muted-foreground">
           {slot.file && path(slot.file)}
-          {slot.removable && slot.keeps && <span className="block">Also in {path(slot.keeps)}, which Winch only reads</span>}
+          {slot.removable && slot.keeps && <span className="block">Also in config.toml, which Winch does not change</span>}
           {slot.copies > 1 && <span className="block">Written {slot.copies} times in this file</span>}
           {slot.state === 'missing' && (slot.copyTo ? <>Missing · a copy goes to {path(slot.copyTo)}</> : slot.toggle.does === 'none' && agent.id !== 'claude' ? `Missing · Winch does not copy hooks into ${agent.name}` : 'Missing')}
           {slot.copyTo && <span className="mt-0.5 block">Keeps the matcher, command and timeout. Other fields{slot.copyDrops && `, such as ${slot.copyDrops},`} are dropped.</span>}
