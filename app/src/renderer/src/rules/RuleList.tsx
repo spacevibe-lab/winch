@@ -4,9 +4,9 @@ import { cn } from 'cn'
 import { AgentMark } from '@/components/agent-mark'
 import { Button } from '@/components/ui/button'
 import { COLUMN, ROW } from '../equipment/ItemList'
-import { isOpen, rulesText, STATE_LABEL, WHOLE_TOOL, type RuleFile, type RuleRow } from './rule-rows'
+import { rulesText, STATE_LABEL, WHOLE_TOOL, type RuleFile, type RuleRow } from './rule-rows'
 
-export function RuleList({ sections, selectedRow, selectedFile, busy, short, onSelectRow, onSelectFile, onAsk }: {
+export function RuleList({ sections, selectedRow, selectedFile, busy, short, onSelectRow, onSelectFile, onAsk, onEnterPanel }: {
   sections: { file: RuleFile; rows: RuleRow[] }[]
   selectedRow: string | null
   selectedFile: string | null
@@ -15,6 +15,7 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
   onSelectRow: (row: RuleRow | null) => void
   onSelectFile: (file: RuleFile) => void
   onAsk: (row: RuleRow) => void
+  onEnterPanel: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const rows = sections.flatMap((s) => s.rows)
@@ -32,6 +33,8 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
     const to = { ArrowDown: at < 0 ? i : i + 1, ArrowUp: at < 0 ? i : i - 1, Enter: i, ' ': i, Home: 0, End: rows.length - 1 }[e.key]
     if (to === undefined) return
     e.preventDefault()
+    // Enter on the open rule goes on into its panel: with many files that is far away by Tab.
+    if (at >= 0 && (e.key === 'Enter' || e.key === ' ')) return onEnterPanel()
     const row = rows[Math.min(Math.max(to, 0), rows.length - 1)]
     onSelectRow(row)
     if (!own.includes(row)) box.current?.querySelector<HTMLElement>(`[role="listbox"][data-file="${CSS.escape(row.file.key)}"]`)?.focus()
@@ -61,7 +64,7 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
             <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-xs text-muted-foreground">
               {file.known ? (
                 <>
-                  <span className="tabular-nums" title={rulesText(file.rows.length)}>{file.rows.length}</span>
+                  <span className="tabular-nums" title={rulesText(file.rows.length)}>{own.length < file.rows.length ? `${own.length} of ${file.rows.length}` : own.length}</span>
                   <Button variant="ghost" size="xs" className="px-1.5 font-normal aria-expanded:bg-transparent aria-expanded:text-muted-foreground" aria-label={`Capabilities of ${file.name}`} aria-expanded={file.key === selectedFile} onClick={() => onSelectFile(file)}>
                     Capabilities
                     <ChevronRight strokeWidth={1.75} />
@@ -99,7 +102,7 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
                       <span className="truncate font-mono text-xs" title={row.rule}>{row.rule}</span>
                       <span className="truncate text-xs text-muted-foreground">
                         {row.covers[0]}
-                        {isOpen(row) && <> · <span className="text-warn-text">{WHOLE_TOOL}</span></>}
+                        {row.open && <> · <span className="text-warn-text">{WHOLE_TOOL}</span></>}
                       </span>
                     </span>
                     {row.verdict === 'allow' && (

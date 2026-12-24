@@ -24,7 +24,8 @@ describe('coreText', () => {
 
   it('ends a rule label with the file name the Rules page uses, not a whole path', () => {
     expect(coreText('Added ask rule Bash(x) (project /h/my work/api)')).toBe('Added ask rule Bash(x) (api · shared)')
-    expect(coreText('Changed Read(/a/b) from allow to ask (local /h/api)')).toBe('Changed Read(/a/b) from allow to ask (api · local)')
-    expect(coreText('Removed deny rule Edit(/project/x) (global)')).toBe('Removed deny rule Edit(/project/x) (global)')
+    expect(coreText('Changed Read(/a/b) from allow to ask (local /h/api)')).toBe('Changed Read(/a/b) from Allow to Ask (api · local)')
+    expect(coreText('Removed deny rule Edit(/project/x) (global)')).toBe('Removed deny rule Edit(/project/x) (Global)')
+    expect(coreText('Changed Bash(a from allow to ask) from ask to deny (global)')).toBe('Changed Bash(a from allow to ask) from Ask to Deny (Global)')
   })
 })

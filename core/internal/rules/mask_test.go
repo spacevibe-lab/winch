@@ -63,6 +63,13 @@ func TestMaskRule(t *testing.T) {
 		{`  Bash( git  status ) `, `  Bash( git  status ) `},
 		{`Bash(  )`, `Bash(  )`},
 		{`mcp__demo__lookup`, `mcp__demo__lookup`},
+		// A wildcard hides nothing, but only where it is the whole value.
+		{`Bash(vercel --token *)`, `Bash(vercel --token *)`},
+		{`Bash(TOKEN=* npm publish:*)`, `Bash(TOKEN=* npm publish:*)`},
+		{`Bash(curl -H "Authorization: Bearer *" https://x.dev)`, `Bash(curl -H "Authorization: Bearer *" https://x.dev)`},
+		{`Bash(curl -H "Authorization: * abc123zzz" https://x.dev)`, `Bash(curl -H "Authorization: •••" https://x.dev)`},
+		{`Bash(vercel --token *abc123)`, `Bash(vercel --token •••)`},
+		{`Bash(vercel --token * --password abc123)`, `Bash(vercel --token * --password •••)`},
 		{`not a rule!`, `not a rule!`},
 	} {
 		if got := maskRule(c[0]); got != c[1] {
@@ -222,14 +229,29 @@ func TestMaskedAmbiguous(t *testing.T) {
 	}
 }
 
-// A rule that literally holds the mark is matched exactly, before any masked match.
-func TestMaskedExactFirst(t *testing.T) {
-	sb, s := maskService(t, tokenRule, tokenMask)
-	if _, err := s.Remove(context.Background(), RuleParams{Scope: KindGlobal, Verdict: Allow, Rule: tokenMask}); err != nil {
+// A rule that literally holds the mark can be removed, but not beside a secret that is shown as the same text, and not
+// be added.
+func TestMaskedLiteralMark(t *testing.T) {
+	ctx := context.Background()
+	remove := RuleParams{Scope: KindGlobal, Verdict: Allow, Rule: tokenMask}
+	sb, s := maskService(t, tokenMask, "Read")
+	if _, err := s.Remove(ctx, remove); err != nil {
 		t.Fatal(err)
 	}
-	if allow, _ := permissionList(t, sb.path(".claude/settings.json"), Allow); len(allow) != 1 || allow[0] != tokenRule {
+	if allow, _ := permissionList(t, sb.path(".claude/settings.json"), Allow); len(allow) != 1 || allow[0] != "Read" {
 		t.Errorf("file %q", allow)
+	}
+	_, err := s.Add(ctx, remove)
+	if err == nil || err.Error() != hiddenRuleMessage {
+		t.Errorf("add: %v", err)
+	}
+	if checked, _ := s.Check(ctx, CheckParams{Rule: tokenMask}); checked.Valid || *checked.Message != hiddenRuleMessage {
+		t.Errorf("check %+v", checked)
+	}
+	_, s = maskService(t, tokenRule, tokenMask)
+	_, err = s.Remove(ctx, remove)
+	if m := wantErr(t, err, 409); m != hiddenValueMessage {
+		t.Errorf("message %q", m)
 	}
 }
 
@@ -261,7 +283,7 @@ func TestPreviewAlsoChanges(t *testing.T) {
 
 func TestServiceCheckWide(t *testing.T) {
 	s := NewService(newSandbox(t).r)
-	for rule, want := range map[string]bool{"Bash": true, " Read(*) ": true, "Bash(ls)": false, "mcp__demo": false, "not a rule": false, "": false, "Bash\nRead": false} {
+	for rule, want := range map[string]bool{"Bash": true, " Read(*) ": true, "Bash(ls)": false, "mcp__demo": false, "mcp__demo__*": false, "not a rule": false, "": false, "Bash\nRead": false} {
 		got, err := s.Check(context.Background(), CheckParams{Rule: rule})
 		if err != nil || got.Wide != want {
 			t.Errorf("%q: wide %v %v, want %v", rule, got.Wide, err, want)

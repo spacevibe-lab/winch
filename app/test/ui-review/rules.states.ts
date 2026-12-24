@@ -77,11 +77,23 @@ export const rulesStates: PageStates = {
     },
     { name: 'add-dialog', about: 'Add Rule, nothing typed yet', go: addRule('') },
     {
+      name: 'file-not-offered',
+      about: 'Push and deploy, where setting it would drop a stricter rule',
+      home: (home) => editPermissions(projectSettings(home, 'spacevibe-api'), (p) => Object.assign(p, { allow: ['Bash'], ask: [], deny: ['Bash(git push:*)', 'Bash(npm publish:*)'] })),
+      go: openCell('spacevibe-api · shared', 'Push and deploy'),
+    },
+    {
+      name: 'add-file-gone-dialog',
+      about: 'Add Rule while the global file cannot be read: no file is chosen',
+      home: (home) => writeFileSync(globalSettings(home), '{ broken'),
+      go: addRule('Bash(rm:*)', 'Allow'),
+    },
+    {
       name: 'add-wide-dialog',
       about: 'Add Rule with a rule that allows a whole tool',
       go: async (page) => {
         await addRule('WebFetch', 'Allow')(page)
-        await expect(page.getByRole('status').filter({ hasText: 'Whole tool' })).toBeVisible()
+        await expect(page.getByRole('status').filter({ hasText: 'Whole tool, no prompt.' })).toBeVisible()
       },
     },
     {

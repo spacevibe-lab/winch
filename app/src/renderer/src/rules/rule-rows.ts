@@ -1,6 +1,6 @@
 // What the Rules page shows (RL1), worked out from one `rules.snapshot` per settings file. Each file stands on its own:
 // nothing here says what Claude Code will do once it has read them all.
-import type { CapabilityCell, CapabilityPreview, CapabilityState, CodexPermissions, Rule, RuleScope, RulesSnapshot, Verdict } from '@shared/wire'
+import type { CapabilityCell, CapabilityPreview, CapabilityState, CodexPermissions, Rule, RuleScope, RulesSnapshot, Verdict, VerdictRule } from '@shared/wire'
 
 export const VERDICTS: { value: Verdict; label: string }[] = [
   { value: 'allow', label: 'Allow' },
@@ -16,6 +16,8 @@ export interface RuleRow {
   rule: string
   verdict: Verdict
   wide: boolean
+  open: boolean // allows a whole tool, and nothing in the same file asks for or denies that whole tool
+  valid: boolean // in the form Tool or Tool(pattern)
   covers: string[] // every capability it counts for, the first one is its main one; else what kind of rule it is
   masked: boolean
 }
@@ -35,7 +37,12 @@ export interface RuleFile {
 }
 
 const base = (dir: string) => dir.split('/').at(-1) ?? dir
-const scopeName = (scope: RuleScope, dir: string | null) => (scope === 'global' ? 'Global' : `${base(dir!)} · ${scope === 'local' ? 'local' : 'shared'}`)
+// The end of a path that tells it from the others with the same last folder: "work/web" beside "home/web".
+function shortName(dir: string, twins: string[]): string {
+  const tail = (path: string, n: number) => path.split('/').slice(-n).join('/')
+  for (let n = 1; n < dir.split('/').length; n++) if (!twins.some((other) => other !== dir && tail(other, n) === tail(dir, n))) return tail(dir, n)
+  return dir
+}
 
 function kindOf(rule: Rule): string {
   if (!rule.tool) return 'Not in the form Tool or Tool(pattern)'
@@ -53,32 +60,32 @@ export function buildFiles(snapshots: RulesSnapshot[], globalPath: string): Rule
   const names = new Map<string, Set<string>>()
   for (const { dir } of files) if (dir) names.set(base(dir), (names.get(base(dir)) ?? new Set()).add(dir))
   return files.map((s) => {
+    const twins = s.dir ? [...names.get(base(s.dir))!] : []
     const key = `${s.scope}:${s.dir ?? ''}`
     const path = s.dir ? `${s.dir}/${s.fileLabel}` : globalPath
     const file: RuleFile = {
       key,
       scope: s.scope,
       dir: s.dir,
-      name: scopeName(s.scope, s.dir),
+      name: s.dir ? `${shortName(s.dir, twins)} · ${s.scope === 'local' ? 'local' : 'shared'}` : 'Global',
       path,
-      shownPath: s.dir && names.get(base(s.dir))!.size === 1 ? `${base(s.dir)}/${s.fileLabel}` : path,
+      shownPath: s.dir && twins.length === 1 ? `${base(s.dir)}/${s.fileLabel}` : path,
       exists: s.exists,
       known: !s.notReadable && s.problems.length === 0,
-      problems: s.problems.map((p) => (s.dir && p.startsWith('.claude/') ? `${base(s.dir)}/${p}` : p)),
+      problems: s.problems.map((p) => (s.dir && p.startsWith('.claude/') ? `${twins.length === 1 ? base(s.dir) : s.dir}/${p}` : p)),
       rows: [],
       grid: s.grid,
     }
     // A rule written twice under one verdict is one rule: a write takes both.
     const own = [...new Map(s.rules.map((r) => [r.id, r])).values()]
+    const held = new Set(own.filter((r) => r.wide && r.verdict !== 'allow').map((r) => r.tool))
     file.rows = own.map((r) => {
       const cells = s.grid.filter((c) => c.rules.some((other) => other.id === r.id)).map((c) => c.label)
-      return { key: `${key}:${r.id}`, file, rule: r.rule, verdict: r.verdict, wide: r.wide, covers: cells.length > 0 ? cells : [kindOf(r)], masked: r.rule.includes('•••') }
+      return { key: `${key}:${r.id}`, file, rule: r.rule, verdict: r.verdict, wide: r.wide, open: r.wide && r.verdict === 'allow' && !held.has(r.tool), valid: r.tool !== null, covers: cells.length > 0 ? cells : [kindOf(r)], masked: r.rule.includes('•••') }
     })
     return file
   })
 }
-
-export const isOpen = (row: RuleRow) => row.wide && row.verdict === 'allow'
 
 // The files the list has a section for. A project's file that does not exist yet is offered only when a rule is added.
 export const shownFiles = (files: RuleFile[]) => files.filter((f) => f.scope === 'global' || f.exists || !f.known)
@@ -88,7 +95,7 @@ export type RuleFilter = { kind: 'all' | 'open' | Verdict } | { kind: 'file'; ke
 export function filterFiles(files: RuleFile[], filter: RuleFilter, query: string): { file: RuleFile; rows: RuleRow[] }[] {
   const q = query.trim().toLowerCase()
   const keep = (row: RuleRow) => {
-    if (filter.kind === 'open' && !isOpen(row)) return false
+    if (filter.kind === 'open' && !row.open) return false
     if ((filter.kind === 'allow' || filter.kind === 'ask' || filter.kind === 'deny') && row.verdict !== filter.kind) return false
     return !q || [row.rule, row.file.name, ...row.covers].some((text) => text.toLowerCase().includes(q))
   }
@@ -101,7 +108,7 @@ export function filterFiles(files: RuleFile[], filter: RuleFilter, query: string
 
 export function countRules(files: RuleFile[]) {
   const rows = files.flatMap((f) => f.rows)
-  const open = rows.filter(isOpen)
+  const open = rows.filter((r) => r.open)
   const of = (verdict: Verdict) => rows.filter((r) => r.verdict === verdict).length
   return {
     all: rows.length,
@@ -118,8 +125,9 @@ export function countRules(files: RuleFile[]) {
 const some = (n: number, noun: string) => `${n} ${n === 1 ? noun : `${noun}s`}`
 
 export function headline(c: ReturnType<typeof countRules>): string {
-  if (c.open > 0) return `${some(c.open, 'rule')} in ${some(c.openFiles, 'file')} ${c.open === 1 ? 'allows' : 'allow'} a whole tool without asking`
-  return c.unknown ? 'No rule in the files Winch could read allows a whole tool without asking' : 'No rule allows a whole tool without asking'
+  if (c.open > 0) return `${some(c.open, 'rule')} in ${some(c.openFiles, 'file')} ${c.open === 1 ? 'allows' : 'allow'} a whole tool without asking${c.unknown ? ', in the files Winch could read' : ''}`
+  // Not "a whole tool": an MCP server's or another tool's rule is never counted as one.
+  return `No rule ${c.unknown ? 'in the files Winch could read ' : ''}allows a whole file, command or web tool without asking`
 }
 
 export const rulesText = (n: number) => some(n, 'rule')
@@ -141,6 +149,15 @@ export function changesNothing({ replaces, writes }: CapabilityPreview): boolean
   return set(replaces) === set(writes)
 }
 
+// The rules a cell write would drop with nothing in their place, such as a deny for npm publish when Push and deploy is
+// set: the core writes only its fixed rules for a cell, so a wide allow could decide for those then.
+export function dropped({ replaces, writes }: CapabilityPreview): VerdictRule[] {
+  const inner = (rule: string) => rule.replace(/:\*\)$/, ' *)').replace(/\)$/, '')
+  // "Bash(git push *)" also covers "Bash(git push)" and "Bash(git push origin *)".
+  const covers = (wide: string, rule: string) => wide === rule || (wide.endsWith('*') && (rule.startsWith(wide.slice(0, -1)) || `${rule} *` === wide))
+  return replaces.filter((r) => r.rule.includes('(') && !/\(\s*\*?\s*\)$/.test(r.rule) && !writes.some((w) => covers(inner(w.rule), inner(r.rule))))
+}
+
 // The verdict a cell's choice starts on: stricter than today's where there is one, never looser.
 export const nextVerdict = (state: CapabilityState): Verdict => (state === 'ask' || state === 'deny' ? 'deny' : 'ask')
 
@@ -149,6 +166,9 @@ export interface CodexFact {
   value: string
   open?: boolean // state colour: nothing is held back
 }
+
+// The network switch belongs to the workspace-write sandbox; Codex ignores it in the others.
+const network = (c: CodexPermissions) => (c.sandboxMode === 'workspace-write' ? (c.sandboxWorkspaceWrite?.networkAccess ? 'on' : 'off') : c.sandboxMode === 'read-only' ? 'off' : null)
 
 export function codexFacts(c: CodexPermissions): CodexFact[] {
   const known = (value: string | null | undefined) => (c.notReadable ? 'not known' : (value ?? 'not set'))
@@ -162,8 +182,7 @@ export function codexFacts(c: CodexPermissions): CodexFact[] {
     ...(c.model === 'profiles' ? [] : [{ label: 'Sandbox', value: known(c.sandboxMode), open: c.unrestricted }]),
     {
       label: 'Network',
-      value: known(c.model === 'profiles' ? onOff(profile?.networkFlags.find((f) => f.key === 'enabled')?.value) : c.unrestricted ? 'not limited' : onOff(c.sandboxWorkspaceWrite?.networkAccess)),
-      open: c.model !== 'profiles' && c.unrestricted,
+      value: known(c.model === 'profiles' ? onOff(profile?.networkFlags.find((f) => f.key === 'enabled')?.value) : c.unrestricted ? 'not limited' : network(c)),
     },
     { label: 'Trusted projects', value: c.notReadable ? 'not known' : String(c.projects.filter((p) => p.trustLevel === 'trusted').length) },
     { label: 'Command rules', value: folderNotReadable ? 'not known' : `${allow} allow · ${prompt} prompt · ${forbidden} forbidden${other > 0 ? ` · ${other} other` : ''}` },

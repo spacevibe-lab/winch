@@ -27,11 +27,43 @@ func maskRule(raw string) string {
 	}
 	open, end := strings.IndexByte(raw, '('), strings.LastIndexByte(raw, ')')
 	specifier, prefix := strings.CutSuffix(raw[open+1:end], ":*")
-	masked := redact.Command(specifier)
+	masked := maskSpecifier(specifier)
 	if prefix {
 		masked += ":*"
 	}
 	return raw[:open+1] + masked + raw[end:]
+}
+
+// wildcard stands for a "*" while redact runs, which leaves a value that starts with "$" alone. The NUL cannot be in a
+// rule read from a valid settings file by accident, and a specifier that has one is not treated specially.
+const wildcard = "$\x00"
+
+// maskSpecifier is redact.Command for a pattern: a "*" that is the whole value hides nothing and stays. Inside quotes it
+// has to end the quoted text, because a header's value there can have several words.
+func maskSpecifier(specifier string) string {
+	if strings.Contains(specifier, "\x00") || strings.Contains(specifier, `\"`) || strings.Contains(specifier, `\'`) {
+		return redact.Command(specifier)
+	}
+	var b strings.Builder
+	var quote byte
+	for i := 0; i < len(specifier); i++ {
+		c := specifier[i]
+		switch {
+		case quote != 0 && c == quote:
+			quote = 0
+		case quote == 0 && (c == '"' || c == '\''):
+			quote = c
+		}
+		if c == '*' && i > 0 && strings.IndexByte(" =:", specifier[i-1]) >= 0 {
+			last := i+1 == len(specifier)
+			if quote == 0 && (last || specifier[i+1] == ' ') || quote != 0 && !last && specifier[i+1] == quote {
+				b.WriteString(wildcard)
+				continue
+			}
+		}
+		b.WriteByte(c)
+	}
+	return strings.ReplaceAll(redact.Command(b.String()), wildcard, "*")
 }
 
 // masked is the rule item as the shell sees it. Wide stays as computed from the raw text.
@@ -65,20 +97,18 @@ func maskedPairs(pairs []VerdictRule) []VerdictRule {
 	return out
 }
 
-// resolveRule is the raw text of the rule a caller names under verdict in the document just read: rule itself when the
-// list holds it, else the one raw rule whose masked text it is. None is 409 "already changed"; several are 409.
+// resolveRule is the raw text of the rule a caller names under verdict in the document just read: the one raw rule that
+// is that text or is shown as it. None is 409 "already changed"; several are 409, also when one of them literally holds
+// the mark, because the shell shows them as one.
 func resolveRule(rule string, verdict Verdict, doc *ojson.Document, file string) (string, error) {
 	permissions, present, err := permissionsOf(doc.Root(), file)
 	if err != nil {
 		return "", err
 	}
 	list := rulesOf(permissions, present, verdict)
-	if slices.Contains(list, rule) {
-		return rule, nil
-	}
 	var found []string
 	for _, raw := range list {
-		if maskRule(raw) == rule && !slices.Contains(found, raw) {
+		if (raw == rule || maskRule(raw) == rule) && !slices.Contains(found, raw) {
 			found = append(found, raw)
 		}
 	}

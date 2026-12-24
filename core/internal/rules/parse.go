@@ -6,6 +6,7 @@ import (
 	"unicode"
 
 	"winch.spacevibe.dev/core/internal/coreerr"
+	"winch.spacevibe.dev/core/internal/redact"
 	"winch.spacevibe.dev/core/internal/textjs"
 )
 
@@ -16,17 +17,19 @@ const MaxRuleLength = 1000
 const (
 	enterRuleMessage   = "Enter a rule such as Bash(npm test *)."
 	invalidRuleMessage = "That is not a valid rule. Use Tool or Tool(pattern) on one line."
+	hiddenRuleMessage  = redact.Mark + " stands for a hidden value. Write the value itself."
 )
 
 // ParseRule reads Tool or Tool(specifier). It is false when the text is neither. The tool name is
-// [A-Za-z][A-Za-z0-9_.-]*, and the specifier is everything between the first "(" and the final ")" (RulesParse.swift).
+// [A-Za-z][A-Za-z0-9_.-]*, with "*" too after "mcp__" (mcp__server__* is every tool of a server), and the specifier is everything between the first "(" and the final ")" (RulesParse.swift).
 func ParseRule(rule string) (ParsedRule, bool) {
 	scalars := []rune(textjs.Trim(rule))
 	if len(scalars) == 0 || !isASCIILetter(scalars[0]) {
 		return ParsedRule{}, false
 	}
 	i := 1
-	for i < len(scalars) && (isASCIILetter(scalars[i]) || isASCIIDigit(scalars[i]) || strings.ContainsRune("_.-", scalars[i])) {
+	mcp := strings.HasPrefix(string(scalars), "mcp__")
+	for i < len(scalars) && (mcp && scalars[i] == '*' || isASCIILetter(scalars[i]) || isASCIIDigit(scalars[i]) || strings.ContainsRune("_.-", scalars[i])) {
 		i++
 	}
 	tool := string(scalars[:i])
@@ -55,6 +58,9 @@ func checkedRule(rule string) (string, error) {
 	if _, ok := ParseRule(text); !ok {
 		return "", coreerr.New(invalidRuleMessage)
 	}
+	if strings.Contains(text, redact.Mark) {
+		return "", coreerr.New(hiddenRuleMessage)
+	}
 	return text, nil
 }
 
@@ -72,6 +78,9 @@ func Check(rule string) string {
 	}
 	if _, ok := ParseRule(trimmed); !ok {
 		return invalidRuleMessage
+	}
+	if strings.Contains(trimmed, redact.Mark) {
+		return hiddenRuleMessage
 	}
 	return ""
 }

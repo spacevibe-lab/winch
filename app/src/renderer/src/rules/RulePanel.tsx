@@ -2,10 +2,14 @@ import type { ReactNode } from 'react'
 import { Segmented } from '@/components/ui/segmented'
 import type { Verdict } from '@shared/wire'
 import { PanelFrame } from '../equipment/PanelFrame'
-import { isOpen, VERDICTS, type RuleRow } from './rule-rows'
+import { VERDICTS, type RuleRow } from './rule-rows'
 
 export const ONE_FILE = 'This file only. Other files and managed settings can still change what Claude Code does.'
-const FITS_THE_TITLE = 40 // characters; a longer rule is cut there
+const FITS_THE_TITLE = 36 // characters; a longer rule is cut there
+
+// A long rule breaks at its spaces first, so an option such as --config is not split after its dashes.
+export const RuleText = ({ rule }: { rule: string }) =>
+  rule.split(/(\s+)/).map((part, i) => (i % 2 ? part : <span key={i} className="inline-block max-w-full">{part}</span>))
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -29,7 +33,7 @@ export function RulePanel({ row, busy, short, onClose, onVerdict, onRemove }: {
       <dl className="flex flex-col gap-3">
         {row.rule.length > FITS_THE_TITLE && (
           <Field label="Rule">
-            <dd className="font-mono text-xs wrap-anywhere whitespace-pre-wrap">{row.rule}</dd>
+            <dd className="font-mono text-xs wrap-anywhere whitespace-pre-wrap"><RuleText rule={row.rule} /></dd>
           </Field>
         )}
         <Field label="File">
@@ -43,7 +47,7 @@ export function RulePanel({ row, busy, short, onClose, onVerdict, onRemove }: {
       <section className="flex flex-col gap-2">
         <h3 className="text-2xs font-medium text-muted-foreground">Verdict</h3>
         <Segmented label="Verdict" options={VERDICTS} value={row.verdict} disabled={busy} onChange={onVerdict} />
-        {isOpen(row) && <p className="text-xs text-warn-text">Whole tool, no prompt.</p>}
+        {row.open && <p className="text-xs text-warn-text">Whole tool, no prompt.</p>}
         <p className="text-xs text-muted-foreground">{ONE_FILE}</p>
       </section>
     </PanelFrame>

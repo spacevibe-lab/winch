@@ -7,9 +7,10 @@ import type { Loadout } from '../loadout'
 
 const NOT_FOUND = 404
 
-const read = (scope: string, dir: string | null) => window.winch.call<RulesSnapshot>('rules.snapshot', { scope, dir })
+type Read = (scope: string, dir: string | null) => Promise<RulesSnapshot>
+const ask: Read = (scope, dir) => window.winch.call<RulesSnapshot>('rules.snapshot', { scope, dir })
 
-async function readAll(): Promise<RulesSnapshot[]> {
+export async function readAll(read: Read = ask): Promise<RulesSnapshot[]> {
   const global = await read('global', null)
   const own = await Promise.all(
     global.projectDirs.flatMap((dir) =>

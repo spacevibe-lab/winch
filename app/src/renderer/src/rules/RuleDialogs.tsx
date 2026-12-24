@@ -16,7 +16,14 @@ import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
 import { Segmented } from '@/components/ui/segmented'
 import type { RuleCheck, Verdict } from '@shared/wire'
 import { UNDO_MS } from '../loadout'
+import { RuleText } from './RulePanel'
 import { STATE_LABEL, VERDICTS, type RuleFile, type RuleRow } from './rule-rows'
+
+const LOST: Record<Verdict, string> = {
+  allow: 'This file will no longer allow what it matches.',
+  ask: 'This file will no longer make Claude Code ask for what it matches.',
+  deny: 'This file will no longer block what it matches.',
+}
 
 export function RemoveRuleDialog({ row, busy, short, onClose, onRemove }: {
   row: RuleRow
@@ -25,14 +32,16 @@ export function RemoveRuleDialog({ row, busy, short, onClose, onRemove }: {
   onClose: () => void
   onRemove: () => void
 }) {
-  const after = row.masked ? 'After that, Winch cannot bring it back, because it does not keep the hidden value.' : 'After that, you can write it again with Add Rule.'
+  const after = row.masked
+    ? 'After that, you need the hidden value to write it again. Winch keeps a copy of the old file, with that value, for up to 30 days.'
+    : row.valid ? 'After that, you can write it again with Add Rule.' : 'After that, you can write it again only in the file itself.'
   return (
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle className="max-w-full truncate" title={row.rule}>Remove this rule?</AlertDialogTitle>
           <AlertDialogDescription>
-            Claude Code will no longer find it in this file. Other files stay as they are. You can undo this for {UNDO_MS / 1000} seconds. {after}
+            {LOST[row.verdict]} Other files stay as they are. You can undo this for {UNDO_MS / 1000} seconds. {after}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {/* The light frame the Hooks dialogs have: what is in it goes. */}
@@ -40,7 +49,7 @@ export function RemoveRuleDialog({ row, busy, short, onClose, onRemove }: {
           <span id="rules-to-remove">Rules to remove (1)</span>
           <div className="scroll-fade-b max-h-[40vh] overflow-y-auto" role="group" aria-labelledby="rules-to-remove">
             <div className="flex flex-col gap-0.5 rounded-lg border px-3 py-2 wrap-anywhere">
-              <span className="font-mono whitespace-pre-wrap text-foreground">{row.rule}</span>
+              <span className="font-mono whitespace-pre-wrap text-foreground"><RuleText rule={row.rule} /></span>
               <span>{[STATE_LABEL[row.verdict], ...row.covers].join(' · ')}</span>
             </div>
           </div>
@@ -63,7 +72,7 @@ const EXAMPLES = ['Bash(npm run test:*)', 'Read(./.env)', 'WebFetch(domain:githu
 
 export function AddRuleDialog({ files, first, busy, short, onClose, onAdd }: {
   files: RuleFile[] // the ones a rule can go into
-  first: string // the file chosen at the start
+  first: string // the file chosen at the start; when a rule cannot go into it, none is
   busy: boolean
   short: (path: string) => string
   onClose: () => void
@@ -74,7 +83,7 @@ export function AddRuleDialog({ files, first, busy, short, onClose, onAdd }: {
   const [rule, setRule] = useState('')
   const [check, setCheck] = useState<{ of: string; result: RuleCheck } | null>(null)
   const id = useId()
-  const file = files.find((f) => f.key === key) ?? files[0]
+  const file = files.find((f) => f.key === key) // never another one than was chosen
   const text = rule.trim()
 
   useEffect(() => {
@@ -127,15 +136,13 @@ export function AddRuleDialog({ files, first, busy, short, onClose, onAdd }: {
                 onChange={(e) => setRule(e.target.value)}
               />
             </InputGroup>
-            <p id={`${id}-hint`} className="min-h-4 text-xs text-muted-foreground" role="status">
+            <p id={`${id}-hint`} className="text-xs text-muted-foreground" role="status">
               {problem ? (
                 <span className="text-destructive-text">{problem}</span>
-              ) : checked?.wide ? (
-                verdict === 'allow' ? <span className="text-warn-text">Whole tool, no prompt.</span> : 'Covers the whole tool.'
-              ) : null}
+              ) : checked?.wide ? 'Covers the whole tool.' : 'Written as Tool or Tool(pattern).'}
             </p>
+            <span className="mt-1.5 text-xs text-muted-foreground">Examples</span>
             <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Examples">
-              <span className="text-xs text-muted-foreground">Examples</span>
               {EXAMPLES.map((example) => (
                 <Button key={example} type="button" variant="outline" size="xs" className="font-mono font-normal text-muted-foreground" onClick={() => setRule(example)}>
                   {example}
@@ -146,14 +153,15 @@ export function AddRuleDialog({ files, first, busy, short, onClose, onAdd }: {
           <div className="flex flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">Verdict</span>
             <Segmented label="Verdict" options={VERDICTS} value={verdict} onChange={setVerdict} />
+            <p className="text-xs text-warn-text empty:hidden" role="status">{checked?.wide && verdict === 'allow' && 'Whole tool, no prompt.'}</p>
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-xs text-muted-foreground">File</span>
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button type="button" variant="outline" size="lg" className="w-full min-w-0 justify-start" aria-label={`File: ${file?.name}`}>
-                    <span className="shrink-0">{file?.name}</span>
+                  <Button type="button" variant="outline" size="lg" className="w-full min-w-0 justify-start" aria-label={`File: ${file?.name ?? 'none'}`}>
+                    <span className="shrink-0">{file?.name ?? 'Choose a file'}</span>
                     <span className="min-w-0 truncate font-mono text-xs font-normal text-muted-foreground">{file && short(file.shownPath)}</span>
                     <ChevronDown className="ml-auto size-3" strokeWidth={1.75} />
                   </Button>
@@ -168,6 +176,7 @@ export function AddRuleDialog({ files, first, busy, short, onClose, onAdd }: {
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
+            <p className="text-xs text-destructive-text empty:hidden" role="status">{!file && 'Winch cannot write to that file now. Choose another one.'}</p>
           </div>
         </div>
         <AlertDialogFooter>

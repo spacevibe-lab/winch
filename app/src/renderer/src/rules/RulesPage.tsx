@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, Plus, Search } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,13 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
   const [removing, setRemoving] = useState(false)
   const [adding, setAdding] = useState(false)
 
+  const dialog = useRef(0) // one number for each time Add Rule opens or closes
+  const content = useRef<HTMLDivElement>(null)
+  const showAdd = (open: boolean) => {
+    dialog.current++
+    setAdding(open)
+  }
+
   const roots = loadout.rows?.roots
   const claude = roots?.claude ?? `${home ?? '~'}/.claude`
   const files = useMemo(() => buildFiles(rules.snapshots ?? [], `${claude}/settings.json`), [rules.snapshots, claude])
@@ -52,16 +59,22 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
   }
   const remove = (r: RuleRow) => {
     setRemoving(false)
-    void write('rules.remove', r.file, { verdict: r.verdict, rule: r.rule })
+    // Else the panel would stay open on the same text under another verdict.
+    void write('rules.remove', r.file, { verdict: r.verdict, rule: r.rule }).then((done) => {
+      if (done) setSelected((s) => (s?.file === r.file.key && s.rule === r.rule && s.verdict === r.verdict ? null : s))
+    })
   }
-  const add = (target: RuleFile, verdict: Verdict, rule: string) =>
+  const add = (target: RuleFile, verdict: Verdict, rule: string) => {
+    const mine = dialog.current
     void write('rules.add', target, { verdict, rule }).then((done) => {
-      if (!done) return // the toast says why, and what was typed stays
-      setAdding(false)
+      // A refusal is in the toast, and what was typed stays. A dialog closed meanwhile has nothing left to follow.
+      if (!done || dialog.current !== mine) return
+      showAdd(false)
       setFilter({ kind: 'all' })
       setQuery('')
       setSelected({ file: target.key, rule, verdict })
     })
+  }
 
   const chip = (kind: Exclude<RuleFilter['kind'], 'file'>) => ({ pressed: filter.kind === kind, onClick: () => setFilter({ kind }) })
   const countChip = (kind: 'open' | Verdict) => {
@@ -70,7 +83,7 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
   }
   const inMenu = shownFiles(files)
   const picked = filter.kind === 'file' ? inMenu.find((f) => f.key === filter.key) : undefined
-  const problems = files.flatMap((f) => f.problems)
+  const problems = [...new Set(files.flatMap((f) => f.problems))]
   const codex = rules.snapshots?.[0]?.codex
   // A rule cannot go into a file Winch could not read: the core would refuse it.
   const targets = files.filter((f) => f.known)
@@ -84,12 +97,12 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
           </InputGroupAddon>
           <InputGroupInput aria-label="Filter rules" placeholder="Filter rules" value={query} onChange={(e) => setQuery(e.target.value)} />
         </InputGroup>
-        <Button variant="outline" disabled={targets.length === 0} onClick={() => setAdding(true)}>
+        <Button variant="outline" disabled={targets.length === 0} onClick={() => showAdd(true)}>
           <Plus className="size-3.5" strokeWidth={1.75} />
           Add Rule
         </Button>
       </PageHeader>
-      <div className="@container relative flex min-h-0 flex-1">
+      <div ref={content} className="@container relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto px-6 pt-6 pb-8">
           {!rules.snapshots ? (
             rules.error ? (
@@ -102,7 +115,7 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
               {counts.all === 0 ? (
                 <Note
                   title={counts.unknown ? 'No rules found' : 'No rules yet'}
-                  text="A rule tells Claude Code to allow, ask before or deny a tool, such as one command or one folder. Winch looked in the global settings file and in each project's shared and local one."
+                  text="A rule makes Claude Code allow, ask about or deny something, such as a command, a folder or a website. Write one with Add Rule, or set a file's Capabilities in the list. Winch looked in the global settings file and in each project's shared and local one."
                 />
               ) : (
                 <div className="flex flex-col gap-1 tabular-nums">
@@ -112,7 +125,8 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
                   </p>
                 </div>
               )}
-              <Notices loadout={{ ...loadout, loadError: rules.error, scanError: null, reload: rules.reload }} problems={problems} home={home} />
+              <Notices loadout={{ ...loadout, loadError: rules.error ?? loadout.loadError, scanError: null, reload: async () => void (await Promise.all([loadout.reload(), rules.reload()])) }} problems={problems} home={home} />
+              {problems.length > 0 && <p className="-mt-3 text-xs text-muted-foreground">Winch changes nothing in {problems.length === 1 ? 'that file' : 'those files'}. Fix {problems.length === 1 ? 'it' : 'them'} and come back to this window: Winch reads the files again.</p>}
               {counts.all > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filters">
                   <Chip {...chip('all')}>All</Chip>
@@ -150,6 +164,7 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
                   onSelectRow={(r) => setSelected(r && { file: r.file.key, rule: r.rule, verdict: r.verdict })}
                   onSelectFile={(f) => setSelected((s) => (s?.file === f.key && s.rule === null ? null : { file: f.key, rule: null }))}
                   onAsk={(r) => change(r, 'ask')}
+                  onEnterPanel={() => content.current?.querySelector<HTMLElement>('aside [aria-pressed="true"]')?.focus()}
                 />
               ) : (
                 <NoMatch
@@ -168,7 +183,7 @@ export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | 
         {row && <RulePanel row={row} busy={rules.busy} short={short} onClose={() => setSelected(null)} onVerdict={(to) => change(row, to)} onRemove={() => setRemoving(true)} />}
         {file && <FilePanel key={file.key} file={file} busy={rules.busy} short={short} onClose={() => setSelected(null)} onSet={(cell, verdict) => write('rules.setCapability', file, { capability: cell.capability, verdict })} />}
         {row && removing && <RemoveRuleDialog row={row} busy={rules.busy} short={short} onClose={() => setRemoving(false)} onRemove={() => remove(row)} />}
-        {adding && <AddRuleDialog files={targets} first={file?.key ?? row?.file.key ?? files[0].key} busy={rules.busy} short={short} onClose={() => setAdding(false)} onAdd={add} />}
+        {adding && <AddRuleDialog files={targets} first={file?.key ?? row?.file.key ?? 'global:'} busy={rules.busy} short={short} onClose={() => showAdd(false)} onAdd={add} />}
       </div>
     </>
   )
