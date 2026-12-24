@@ -62,7 +62,7 @@ function hint({ toggle, alsoReads = [], copyDrops, hint: more }: TileSlot): stri
 // The logo as a switch, the one control every equipment page uses: a click gives the item to the agent or takes it away.
 // It turns into "+" or "−" under the pointer. `tabbable` is false in a list, where the detail panel is the keyboard path.
 // `state` says first what the logo means, on a page with no legend. With `invites`, a missing item's
-// logo lights up with a small "+" on its corner while the pointer is on its row (a `group/row`), before it is on the logo.
+// logo carries a small "+" on its corner, and both light up while the pointer is on its row (a `group/row`).
 export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = false, state, invites = false, onToggle }: {
   slot: S
   item: string
@@ -115,7 +115,7 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
           className={cn('group-hover/toggle:hidden', invites && adds && 'group-hover/row:border-solid group-hover/row:border-hover-line group-hover/row:bg-raised group-hover/row:text-foreground')}
         />
         {invites && adds && (
-          <span className="absolute -right-1 -bottom-1 hidden size-3 place-items-center rounded-full bg-foreground text-background group-hover/row:grid group-hover/toggle:hidden" aria-hidden>
+          <span className="absolute -right-1 -bottom-1 grid size-3 place-items-center rounded-full bg-muted-foreground text-background group-hover/row:bg-foreground group-hover/toggle:hidden" aria-hidden>
             <Plus className="size-2.5" strokeWidth={2.5} />
           </span>
         )}

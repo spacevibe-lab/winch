@@ -107,7 +107,8 @@ test('offers Add and Remove on the row under the pointer', async () => {
   await open()
   const remove = row('diagnosing-bugs').getByRole('button', { name: 'Remove diagnosing-bugs…' })
   const plus = row('diagnosing-bugs').getByRole('button', { name: 'Add diagnosing-bugs to Codex' }).locator('.lucide-plus').first()
-  await expect(plus).toBeHidden()
+  await expect(plus).toBeVisible() // also before the pointer comes: what can be added must show
+  await expect(row('impeccable').locator('.lucide-plus').first()).toBeHidden()
   await expect(remove).toHaveCount(0)
   await row('diagnosing-bugs').hover({ position: { x: 100, y: 20 } })
   await expect(plus).toBeVisible()
