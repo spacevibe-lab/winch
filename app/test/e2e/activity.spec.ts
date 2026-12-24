@@ -1,0 +1,152 @@
+// The Activity page of the built app on a synthetic home (LB7): what it lists, that it follows the core's reports, and that
+// Stop asks first and reports what the core answered. The process list is the fixture's, so no real process is signalled.
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { editStatus, makeStoppable, noSessions } from '../activity-home'
+import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { launchApp } from '../launch'
+
+let home: FixtureHome
+let app: ElectronApplication
+let page: Page
+
+const RUNNING = 'Fix leaderboard rank tie'
+const row = (text: string) => page.getByRole('option').filter({ hasText: text })
+const group = (name: string) => page.getByRole('group', { name, exact: true })
+const metric = (name: string | RegExp) => page.getByRole('group', { name: 'Summary' }).getByRole('button', { name, exact: typeof name === 'string' })
+const panel = (name: string) => page.getByRole('complementary', { name, exact: true })
+const dialog = () => page.getByRole('alertdialog')
+const toast = (text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text })
+const goTo = (label: string) => page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText(label, { exact: true }) }).click()
+
+async function open() {
+  app = await launchApp(home.env)
+  page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 1024 })
+  await goTo('Activity')
+  await expect(page.locator('main h1')).toHaveText('Activity')
+}
+
+test.beforeEach(() => {
+  home = makeFixtureHome()
+})
+test.afterEach(async () => {
+  await app.close()
+  home.remove()
+})
+
+test('lists the open sessions by what they need, with filters and a panel', async () => {
+  await open()
+  await expect(page.getByText('About $9.86 so far in 5 of 6 sessions, at API rates')).toBeVisible()
+  await expect(metric('Open sessions: 6')).toHaveAttribute('aria-pressed', 'true')
+  await expect(metric(/^Waiting for you: 1/)).toBeVisible()
+  await expect(group('Waiting for you').getByRole('option')).toHaveCount(1)
+  await expect(group('Running').getByRole('option')).toHaveCount(2)
+  await expect(group('Idle').getByRole('option')).toHaveCount(1)
+  await expect(group('Unmeasurable').getByRole('option')).toHaveCount(2)
+  await expect(row(RUNNING)).toContainText('pnpm test')
+  await expect(row(RUNNING)).toContainText('$0.89')
+  await expect(row('New session')).toContainText('No project yet')
+
+  await metric(/^Idle/).click()
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('textbox', { name: 'Filter sessions' }).fill('zzz')
+  await expect(page.getByText('No session matches this filter.')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear Filters' }).click()
+  await page.getByRole('button', { name: 'Project', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^spacevibe-bench/ }).click()
+  await expect(page.getByRole('option')).toHaveCount(2)
+  await page.getByRole('button', { name: 'spacevibe-bench', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Any project' }).click()
+
+  await page.getByRole('listbox', { name: 'Sessions' }).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('complementary')).toContainText('Answer in the terminal. Winch only shows that it is waiting.')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+})
+
+test('follows a session as its state changes, with no click', async () => {
+  await open()
+  await expect(row(RUNNING)).toContainText('Running')
+  editStatus(home, 41001, { status: 'idle' })
+  await expect(group('Idle').getByRole('option')).toHaveCount(2, { timeout: 10_000 })
+  await expect(metric('Running: 1')).toBeVisible()
+  // The subscription ends with the page and starts again when it opens.
+  await goTo('Hooks')
+  await expect(page.locator('main h1')).toHaveText('Hooks')
+  editStatus(home, 41001, { status: 'shell' })
+  await goTo('Activity')
+  await expect(metric('Running: 2')).toBeVisible()
+})
+
+test('stops a session only after it asked', async () => {
+  makeStoppable(home)
+  await open()
+  await expect(row(RUNNING).getByRole('button')).toBeHidden()
+  await row(RUNNING).hover()
+  await row(RUNNING).getByRole('button', { name: `Stop ${RUNNING}…` }).click()
+  await expect(dialog()).toContainText('This ends the Claude Code process with pid 41001.')
+  await expect(dialog()).toContainText('You cannot undo this.')
+  await dialog().getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog()).toHaveCount(0)
+  await expect(metric('Open sessions: 6')).toBeVisible()
+
+  await row(RUNNING).click()
+  await panel(RUNNING).getByRole('button', { name: 'Stop…' }).click()
+  await dialog().getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(toast(`Stopped ${RUNNING}`)).toBeVisible()
+  await expect(toast(`Stopped ${RUNNING}`).getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  await expect(metric('Open sessions: 5')).toBeVisible()
+  await expect(row(RUNNING)).toHaveCount(0)
+  await expect(page.getByRole('complementary')).toHaveCount(0)
+})
+
+test('says why nothing was stopped when the process cannot be verified', async () => {
+  await open() // the fixture's status file holds no start time
+  await row(RUNNING).click()
+  await panel(RUNNING).getByRole('button', { name: 'Stop…' }).click()
+  await dialog().getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(toast('That session could not be verified, so nothing was stopped.')).toBeVisible()
+  await expect(metric('Open sessions: 6')).toBeVisible()
+})
+
+test('lists the failures, and copies a command', async () => {
+  await open()
+  await page.getByRole('button', { name: 'Failures 5' }).click()
+  await expect(metric('All failures: 5')).toBeVisible()
+  await expect(metric('Hooks: 2, Claude Code only')).toBeVisible()
+  await expect(group('Still failing').getByRole('option')).toHaveCount(4)
+  await expect(group('Passed since').getByRole('option')).toHaveText([/pnpm tsc --noEmit/])
+  // Named as on the Hooks page, once the hooks have been read.
+  await expect(row('block-env-edit.sh')).toBeVisible()
+  await expect(page.locator('main')).not.toContainText(home.dir)
+
+  await row('curl -s localhost:3000/health').click()
+  await expect(page.getByRole('complementary')).toContainText('Exit code 7')
+  await expect(page.getByRole('complementary')).toContainText('No later run passed in the logs')
+  // Never the clipboard of the person at this Mac.
+  await page.evaluate(() => {
+    const kept = window as unknown as { copied?: string }
+    navigator.clipboard.writeText = async (text) => void (kept.copied = text)
+  })
+  await page.getByRole('complementary').getByRole('button', { name: 'Copy Command' }).click()
+  await expect(toast('Command copied')).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { copied?: string }).copied)).toBe('curl -s localhost:3000/health')
+
+  await metric(/^Passed since/).click()
+  await expect(page.getByRole('option')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Sessions 6' }).click()
+  await expect(metric('Open sessions: 6')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('says so when nothing is open and nothing has failed', async () => {
+  noSessions(home)
+  rmSync(join(home.dir, '.claude', 'projects'), { recursive: true, force: true })
+  rmSync(join(home.dir, '.codex', 'sessions'), { recursive: true, force: true })
+  await open()
+  await expect(page.getByText('No session is open.', { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Failures 0' }).click()
+  await expect(page.getByText('No failed commands.', { exact: false })).toBeVisible()
+})

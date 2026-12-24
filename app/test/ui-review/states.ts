@@ -1,6 +1,7 @@
 // A state of a page as the review sees it. Each one starts its own app on its own synthetic home.
 import type { Locator, Page } from '@playwright/test'
 import type { FixtureHome } from '../fixture'
+import { activityStates } from './activity.states'
 import { hooksStates } from './hooks.states'
 import { rulesStates } from './rules.states'
 
@@ -22,4 +23,4 @@ export interface PageStates {
   moving: (page: Page) => Locator[] // changes with the date; covered in the approved pictures
 }
 
-export const PAGES: Record<string, PageStates> = { hooks: hooksStates, rules: rulesStates }
+export const PAGES: Record<string, PageStates> = { activity: activityStates, hooks: hooksStates, rules: rulesStates }

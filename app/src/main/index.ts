@@ -110,8 +110,9 @@ app.whenReady().then(() => {
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } })
   })
-  // The app asks for no permission (camera, notifications, …).
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
+  // The app asks for one permission, to put text on the clipboard when a Copy button is clicked; it never reads it. All
+  // others (camera, notifications, …) are refused.
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'clipboard-sanitized-write'))
 
   createWindow()
   app.on('activate', () => {
