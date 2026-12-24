@@ -299,7 +299,12 @@ test('keeps the dialog and the panel of a row that left the filter', async () =>
   await expect(page.getByRole('alertdialog')).toBeVisible()
   await page.mouse.move(8, 8)
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('button', { name: 'Sort by Last used' }).click()
+  await expect(panel('ponytail')).toBeVisible()
   await metric('Never ran').click()
+  await expect(panel('ponytail')).toHaveCount(0)
+  await metric('Missing in Codex').click()
+  await expect(row('tdd')).toBeVisible()
   await expect(panel('ponytail')).toHaveCount(0)
 })
 

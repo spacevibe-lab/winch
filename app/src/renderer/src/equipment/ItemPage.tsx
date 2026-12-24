@@ -72,10 +72,12 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
   // The panel stays on a row that a write took out of the filter; a filter picked later that hides the row closes it.
   const seenIn = useRef<string | null>(null)
   const listed = rows.some((r) => r.key === selected)
+  const filtered = JSON.stringify([filter, query])
   useEffect(() => {
-    if (listed) seenIn.current = view
-  }, [listed, view])
-  const row = (listed || seenIn.current === view ? all.find((r) => r.key === selected) : null) ?? null
+    if (listed) seenIn.current = filtered
+    else if (seenIn.current !== filtered) seenIn.current = null // back in the first filter, it must not open by itself
+  }, [listed, filtered])
+  const row = (listed || seenIn.current === filtered ? all.find((r) => r.key === selected) : null) ?? null
   const removals = row?.slots.filter(holds).map((s) => planRemoval(row, copies, [s.agent.id]).blocked) ?? []
   const removeBlocked = removals.includes(null) ? null : (removals[0] ?? 'no agent has it')
   // The item can go away under an open dialog; the dialog must not come back later, or for another item. A row that only
