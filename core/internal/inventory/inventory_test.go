@@ -41,7 +41,7 @@ func TestScriptPaths(t *testing.T) {
 		{"/usr/bin/env python3 /opt/t/run.py", []string{"/opt/t/run.py"}, false},
 		{"/lead.zsh trailing", []string{"/lead.zsh"}, false},
 		{"sh /a.sh && sh /a.sh; sh /b.bash", []string{"/a.sh", "/b.bash"}, false},
-		{"echo a;/semi.sh", []string{"/semi.sh"}, false},
+		{"true;/semi.sh", []string{"/semi.sh"}, false},
 		{"(cd /w && sh /a/b.sh) || true", []string{"/a/b.sh"}, false},
 		{"sh\u00a0/nbsp.sh", []string{"/nbsp.sh"}, false},
 		{"sh\v/vt.sh", []string{"/vt.sh"}, false},
