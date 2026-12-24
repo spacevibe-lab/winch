@@ -40,6 +40,20 @@ function sameName(home: FixtureHome) {
   })
 }
 
+function differs(home: FixtureHome) {
+  addMockMcp(home)
+  edit(mcpPaths(home).claude, (json) => (json.mcpServers.github = { type: 'stdio', command: 'github-mcp', args: ['--read-only'], env: { GITHUB_TOKEN: 'fixture-secret-differs' } }))
+}
+function rejected(home: FixtureHome) {
+  addMockMcp(home)
+  const file = join(home.dir, '.claude', 'settings.json')
+  edit(file, (json) => (json.disabledMcpjsonServers = ['filesystem']))
+}
+function skipped(home: FixtureHome) {
+  addMockMcp(home)
+  edit(mcpPaths(home).claude, (json) => (json.mcpServers.untyped = { url: 'https://mcp.untyped.example/mcp' }))
+}
+
 export const mcpStates: PageStates = {
   label: 'MCP servers',
   ready: async (page) => {
@@ -101,6 +115,20 @@ export const mcpStates: PageStates = {
         await page.getByRole('alertdialog').getByRole('checkbox', { name: 'Codex' }).click()
       },
     },
+    {
+      name: 'remove-both',
+      about: 'the dialog with both agents ticked',
+      home: addMockMcp,
+      go: async (page) => {
+        await select('github')(page)
+        await page.getByRole('button', { name: 'Remove…', exact: true }).click()
+        for (const name of ['Claude Code', 'Codex']) await page.getByRole('alertdialog').getByRole('checkbox', { name }).click()
+      },
+    },
+    { name: 'panel-local', about: 'a local program both or one agent has', home: addMockMcp, go: select('memory') },
+    { name: 'panel-differs', about: 'the two agents hold different definitions', home: differs, go: select('github') },
+    { name: 'panel-rejected', about: 'a shared server turned down', home: rejected, go: select('filesystem') },
+    { name: 'panel-skipped', about: 'a server Claude Code does not load: a URL without a type', home: skipped, go: select('untyped') },
     {
       name: 'removed-toast',
       about: 'just after a server was removed from Codex: the toast with Undo',

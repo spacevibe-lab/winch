@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"winch.spacevibe.dev/core/internal/ojson"
@@ -40,7 +41,15 @@ func Convert(from usage.CLI, name string, raw ojson.Value) Conversion {
 	if from == usage.Claude {
 		c = toCodex(name, raw)
 	} else {
+		if slices.Contains(skippedNames, name) {
+			return refused("Claude Code keeps this name for a server of its own")
+		}
 		c = toClaude(raw)
+		if on, ok := raw.Member("enabled"); ok && c.Refused == "" {
+			if yes, isBool := on.BoolValue(); isBool && !yes {
+				c.Drops = append(c.Drops, "its turned-off state (the copy is on)")
+			}
+		}
 	}
 	if c.Refused == "" && c.Drops == nil {
 		c.Drops = []string{}
@@ -185,14 +194,16 @@ func toCodex(name string, raw ojson.Value) Conversion {
 		return c
 
 	case sse:
-		return refused("Codex has no SSE servers")
+		return refused("Codex cannot connect to SSE servers")
 	case ws:
-		return refused("Codex has no WebSocket servers")
+		return refused("Codex cannot connect to WebSocket servers")
 	}
 	return refused(oddLayout)
 }
 
 const literalPlaceholderReason = "It holds the text ${, which Claude Code would read as a variable"
+
+const oddVariable = "It names an environment variable with text that is not a variable's name"
 
 func toClaude(raw ojson.Value) Conversion {
 	if id, ok := raw.StringMember("environment_id"); ok && id != "local" {
@@ -229,7 +240,14 @@ func toClaude(raw ojson.Value) Conversion {
 			return refused(literalPlaceholderReason)
 		}
 		for _, name := range names {
-			env = append(env, pair{name, "${" + name + "}"})
+			if variable(name) == "" {
+				return refused(oddVariable)
+			}
+		}
+		for _, name := range names { // Codex prefers a value of env to the variable of the same name
+			if !slices.ContainsFunc(env, func(p pair) bool { return p.key == name }) {
+				env = append(env, pair{name, "${" + name + "}"})
+			}
 		}
 		items := make([]ojson.Value, len(args))
 		for i, a := range args {
@@ -262,10 +280,21 @@ func toClaude(raw ojson.Value) Conversion {
 			return refused(literalPlaceholderReason)
 		}
 		for _, h := range fromEnv {
+			if variable(h.value) == "" {
+				return refused(oddVariable)
+			}
 			headers = append(headers, pair{h.key, "${" + h.value + "}"})
 		}
 		if name, ok := raw.StringMember("bearer_token_env_var"); ok {
+			if variable(name) == "" {
+				return refused(oddVariable)
+			}
 			headers = append(headers, pair{"Authorization", "Bearer ${" + name + "}"})
+		}
+		for i, h := range headers {
+			if slices.ContainsFunc(headers[:i], func(p pair) bool { return strings.EqualFold(p.key, h.key) }) {
+				return refused("It sets one header twice")
+			}
 		}
 		members := []ojson.Member{text("type", httpKind), text("url", address)}
 		if len(headers) > 0 {

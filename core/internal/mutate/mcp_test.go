@@ -237,6 +237,49 @@ func TestMCPUndoLeavesLaterEditsAlone(t *testing.T) {
 	}
 }
 
+// Two definitions of one name: taking out the last would bring the first one to life.
+func TestMCPRemoveRefusesADoubleName(t *testing.T) {
+	for _, text := range []string{
+		`{"mcpServers":{"x":{"command":"old"},"x":{"command":"new"}}}`,
+		`{"mcpServers":{"x":{"command":"new"},"x":{"command":"new"}}}`,
+	} {
+		h := newMCPHome(t)
+		h.write(claudeState, text)
+		_, err := h.s.MCPRemove(context.Background(), MCPRemoveParams{ID: h.id(mcp.User, "x"), Agents: []usage.CLI{usage.Claude}})
+		if err == nil || h.read(claudeState) != text {
+			t.Fatalf("err %v, file %s", err, h.read(claudeState))
+		}
+	}
+}
+
+func TestMCPCodexUndoOnOddFiles(t *testing.T) {
+	h := newMCPHome(t)
+	h.write(".codex/config.toml", "\ufeff[mcp_servers.q]\ncommand = \"q\"\n")
+	off, err := h.s.MCPSetEnabled(context.Background(), MCPEnabledParams{ID: h.id(mcp.User, "q"), Agent: usage.Codex, Enabled: on(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.write(".codex/config.toml", h.read(".codex/config.toml")+"# note\n")
+	if _, err := h.s.Undo(context.Background(), IDParams{ID: off.Entry.ID}); err != nil {
+		t.Fatalf("undo with a byte order mark: %v", err)
+	}
+	copied, err := h.s.MCPCopy(context.Background(), MCPCopyParams{ID: h.id(mcp.User, "linear"), To: usage.Codex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(h.path(".codex/config.toml")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = h.s.Undo(context.Background(), IDParams{ID: copied.Entry.ID})
+	if _, statErr := os.Stat(h.path(".codex/config.toml")); !os.IsNotExist(statErr) {
+		t.Fatalf("undo made an empty file (%v)", err)
+	}
+	h.write(".codex/config.toml", "[mcp_servers.q]\ncommand = \"q\"\nenabled = \"fixture-secret\"\n")
+	if _, err := h.s.MCPSetEnabled(context.Background(), MCPEnabledParams{ID: h.id(mcp.User, "q"), Agent: usage.Codex, Enabled: on(false)}); err == nil {
+		t.Fatal("switched a value that is not a boolean")
+	}
+}
+
 func TestMCPUndoRefusesAForgedJournal(t *testing.T) {
 	h := newMCPHome(t)
 	res := must(h.s.MCPSetEnabled(t.Context(), MCPEnabledParams{h.id(mcp.User, "linear"), usage.Claude, h.web, on(false)}))

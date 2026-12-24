@@ -3,6 +3,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -39,6 +40,7 @@ const (
 	Missing  State = "missing"
 	Unknown  State = "unknown"
 	NotRead  State = "notRead"
+	Skipped  State = "skipped" // Claude Code does not load it; Server.Skipped says why
 )
 
 // Entry is one agent's definition of a server, as its file holds it.
@@ -62,6 +64,7 @@ type Server struct {
 	OffIn []string
 	// ReplacedIn are the projects where a shared or local server takes the place of this user server.
 	ReplacedIn []string
+	Skipped    string
 }
 
 // ID names the server on the wire. It holds no secret and stays the same while the definition changes.
@@ -87,6 +90,8 @@ type Snapshot struct {
 	// ClaudeKnown and CodexKnown are false when the agent's own file could not be read whole.
 	ClaudeKnown bool
 	CodexKnown  bool
+	// trusted are the folders the person trusted in Claude Code; it covers what is under them.
+	trusted []string
 }
 
 // Find is the server with this id.
@@ -96,6 +101,13 @@ func (s Snapshot) Find(id string) (Server, bool) {
 		return Server{}, false
 	}
 	return s.Servers[i], true
+}
+
+// Trusted says that the person accepted Claude Code's trust dialog for the folder or one above it.
+func (s Snapshot) Trusted(dir string) bool {
+	return slices.ContainsFunc(s.trusted, func(t string) bool {
+		return t == dir || strings.HasPrefix(dir, strings.TrimSuffix(t, "/")+"/")
+	})
 }
 
 type claudeProject struct {
@@ -140,16 +152,13 @@ func Read(ctx context.Context, r roots.Roots, known []string) (Snapshot, error) 
 	}
 	for i := range rd.snap.Servers {
 		s := &rd.snap.Servers[i]
-		if s.Source != User || s.Claude == nil {
-			continue
-		}
-		for _, other := range rd.snap.Servers {
-			active := other.ClaudeState == On || other.Source == Local
-			if (other.Source == Shared || other.Source == Local) && other.Name == s.Name && active && !slices.Contains(s.ReplacedIn, other.Project) {
-				s.ReplacedIn = append(s.ReplacedIn, other.Project)
+		if s.Claude != nil && s.ClaudeState != Rejected && s.ClaudeState != Unknown {
+			if s.Skipped = skipped(s.Name, s.Claude.Raw); s.Skipped != "" {
+				s.ClaudeState = Skipped
 			}
 		}
 	}
+	rd.replaced()
 	order := []Source{User, FromPlugin, Shared, Local}
 	slices.SortStableFunc(rd.snap.Servers, func(a, b Server) int {
 		return cmp.Or(
@@ -158,6 +167,35 @@ func Read(ctx context.Context, r roots.Roots, known []string) (Snapshot, error) 
 		)
 	})
 	return rd.snap, nil
+}
+
+// replaced finds the servers another one takes the place of. Among a person's and a project's own servers the name
+// decides; a plugin's server goes when one of those has the same endpoint.
+func (rd *reader) replaced() {
+	for i := range rd.snap.Servers {
+		s := &rd.snap.Servers[i]
+		if s.Claude == nil || s.ClaudeState == Skipped || (s.Source != User && s.Source != FromPlugin) {
+			continue
+		}
+		for _, other := range rd.snap.Servers {
+			if other.Claude == nil || other.Source == FromPlugin || (other.ClaudeState != On && other.Source != Local) || other.ClaudeState == Skipped {
+				continue
+			}
+			same := other.Name == s.Name
+			if s.Source == FromPlugin {
+				same = other.ClaudeState == On && endpoint(other.Claude.Raw) == endpoint(s.Claude.Raw)
+			}
+			switch {
+			case !same:
+			case other.Source != User:
+				if !slices.Contains(s.ReplacedIn, other.Project) {
+					s.ReplacedIn = append(s.ReplacedIn, other.Project)
+				}
+			case s.Source == FromPlugin:
+				s.ClaudeState, s.Skipped = Skipped, "Claude Code uses your own server "+other.Name+" with the same address or command"
+			}
+		}
+	}
 }
 
 func (rd *reader) problem(file, reason, effect string) {
@@ -182,6 +220,10 @@ func (rd *reader) projects(ctx context.Context, state ojson.Value) []claudeProje
 		off, _ := entry.Member("disabledMcpServers")
 		out = append(out, claudeProject{dir: m.Key, entry: entry, off: stringsOf(off)})
 		rd.snap.Projects = append(rd.snap.Projects, m.Key)
+		yes, _ := entry.Member("hasTrustDialogAccepted")
+		if on, _ := yes.BoolValue(); on {
+			rd.snap.trusted = append(rd.snap.trusted, m.Key)
+		}
 	}
 	slices.Sort(rd.snap.Projects)
 	return out
@@ -346,15 +388,6 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 			all = append(all, claudeProject{dir: dir, entry: ojson.Object()})
 		}
 	}
-	trusted := func(dir string) bool {
-		for _, p := range projects {
-			yes, _ := p.entry.Member("hasTrustDialogAccepted")
-			if on, _ := yes.BoolValue(); on && (p.dir == dir || strings.HasPrefix(dir, strings.TrimSuffix(p.dir, "/")+"/")) {
-				return true
-			}
-		}
-		return false
-	}
 	user, _, userReason := inventory.ReadConfig(rd.r.Claude.HookFile)
 	for _, p := range all {
 		if err := ctx.Err(); err != nil {
@@ -383,8 +416,13 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 		}
 		project, _, projectReason := inventory.ReadConfig(textjs.JoinPath(p.dir, ".claude", "settings.json"))
 		local, _, localReason := inventory.ReadConfig(textjs.JoinPath(p.dir, ".claude", "settings.local.json"))
-		approvals := approvals{user: user, project: project, local: local, state: p.entry, trusted: trusted(p.dir)}
-		unsure := userReason != "" || projectReason != "" || localReason != ""
+		// In a repository Claude Code keeps this file at the root, for a worktree at the main checkout's root.
+		atRoot, rootReason := ojson.Object(), ""
+		if root := repositoryRoot(p.dir); root != "" && root != p.dir && textjs.JoinPath(root, ".claude") != rd.r.Claude.Root {
+			atRoot, _, rootReason = inventory.ReadConfig(textjs.JoinPath(root, ".claude", "settings.local.json"))
+		}
+		approvals := approvals{user: user, project: project, local: local, root: atRoot, state: p.entry, trusted: rd.snap.Trusted(p.dir)}
+		unsure := userReason != "" || projectReason != "" || localReason != "" || rootReason != ""
 		for _, m := range shared {
 			state := approvals.of(m.Key)
 			switch {
@@ -400,9 +438,33 @@ func (rd *reader) projectServers(ctx context.Context, projects []claudeProject, 
 	return nil
 }
 
+// repositoryRoot is the root of the git repository dir is in, for a linked worktree the main checkout's; "" outside one.
+func repositoryRoot(dir string) string {
+	for at := filepath.Clean(dir); ; at = filepath.Dir(at) {
+		git := filepath.Join(at, ".git")
+		info, err := os.Stat(git)
+		switch {
+		case err == nil && info.IsDir():
+			return at
+		case err == nil && info.Mode().IsRegular() && info.Size() < 1<<16:
+			data, _ := os.ReadFile(git)
+			target := strings.TrimSpace(strings.TrimPrefix(string(data), "gitdir:"))
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(at, target)
+			}
+			if main, _, ok := strings.Cut(filepath.Clean(target), "/.git/worktrees/"); ok {
+				return main
+			}
+			return at
+		case at == filepath.Dir(at):
+			return ""
+		}
+	}
+}
+
 // approvals are the files that approve or reject a project's shared servers.
 type approvals struct {
-	user, project, local ojson.Value
+	user, project, local, root ojson.Value
 	// state is the project's entry of ~/.claude.json, where older versions kept the answers.
 	state   ojson.Value
 	trusted bool
@@ -415,14 +477,14 @@ func (a approvals) of(name string) State {
 		list, _ := file.Member(key)
 		return slices.Contains(stringsOf(list), name)
 	}
-	for _, file := range []ojson.Value{a.user, a.project, a.local, a.state} {
+	for _, file := range []ojson.Value{a.user, a.project, a.local, a.root, a.state} {
 		if has(file, "disabledMcpjsonServers") {
 			return Rejected
 		}
 	}
 	honoured := []ojson.Value{a.user}
 	if a.trusted {
-		honoured = []ojson.Value{a.local, a.project, a.user} // nearest first
+		honoured = []ojson.Value{a.root, a.local, a.project, a.user} // nearest first
 	}
 	all, decided := false, false
 	for _, file := range honoured {

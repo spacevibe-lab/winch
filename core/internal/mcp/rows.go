@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ type Cell struct {
 	Last       *string     `json:"last,omitempty"`
 	Note       string      `json:"note,omitempty"`
 	Reason     string      `json:"reason,omitempty"`
+	Skipped    string      `json:"skipped,omitempty"`
 	OffIn      []string    `json:"offIn,omitempty"`
 	ReplacedIn []string    `json:"replacedIn,omitempty"`
 	Copy       *Copy       `json:"copy,omitempty"`
@@ -65,11 +67,13 @@ type Row struct {
 
 // Rows is the mcp.rows result.
 type Rows struct {
-	Usage    string      `json:"usage"`
-	Agents   []usage.CLI `json:"agents"`
-	Servers  []Row       `json:"servers"`
-	Projects []string    `json:"projects"`
-	Problems []string    `json:"problems"`
+	Usage string `json:"usage"`
+	// RulesRead is false when a rule file could not be read, so more tools can run without asking than the rows say.
+	RulesRead bool        `json:"rulesRead"`
+	Agents    []usage.CLI `json:"agents"`
+	Servers   []Row       `json:"servers"`
+	Projects  []string    `json:"projects"`
+	Problems  []string    `json:"problems"`
 }
 
 // Input is what Build adds to a snapshot.
@@ -77,12 +81,13 @@ type Input struct {
 	Usage     *usage.Result // nil until a scan has finished
 	FirstSeen map[string]float64
 	Rules     []Rule // Whole is set here
+	RulesRead bool
 	Now       time.Time
 }
 
 // Build is the masked projection of a snapshot.
 func Build(r roots.Roots, snap Snapshot, in Input) Rows {
-	out := Rows{Usage: "ready", Agents: snap.Agents, Servers: []Row{}, Projects: snap.Projects, Problems: snap.Problems}
+	out := Rows{Usage: "ready", RulesRead: in.RulesRead, Agents: snap.Agents, Servers: []Row{}, Projects: snap.Projects, Problems: snap.Problems}
 	if in.Usage == nil {
 		out.Usage = "scanning"
 	}
@@ -105,8 +110,12 @@ func Build(r roots.Roots, snap Snapshot, in Input) Rows {
 		}
 	}
 	for _, s := range snap.Servers {
-		claude := cell(in, s, usage.Claude, s.Claude, s.ClaudeState, known[usage.Claude])
-		codex := cell(in, s, usage.Codex, s.Codex, s.CodexState, known[usage.Codex])
+		rivals := slices.ContainsFunc(snap.Servers, func(o Server) bool {
+			return o.ID() != s.ID() && o.Claude != nil && o.toolName() == s.toolName() && (o.ClaudeState == On || o.ClaudeState == Off)
+		})
+		claude := cell(in, s, usage.Claude, s.Claude, s.ClaudeState, known[usage.Claude], rivals)
+		codex := cell(in, s, usage.Codex, s.Codex, s.CodexState, known[usage.Codex], false)
+		claude.Skipped = s.Skipped
 		claude.OffIn, claude.ReplacedIn = s.OffIn, s.ReplacedIn
 		claude.Removable = s.Claude != nil && (s.Source == User || s.Source == Local)
 		claude.Switchable = s.Claude != nil && s.Source != Shared
@@ -120,13 +129,30 @@ func Build(r roots.Roots, snap Snapshot, in Input) Rows {
 				codex.File, codex.Copy = inventory.CodexConfig(r), copyOf(usage.Claude, s.Name, s.Claude)
 			}
 		} else if codex.State == Missing {
-			codex.Copy = &Copy{Reason: "It belongs to a plugin"}
+			codex.Copy = &Copy{Reason: "Winch does not copy a plugin's servers"}
 		}
-		rules, free := rulesOf(s, in.Rules)
+		rules, free := rulesOf(s, in.Rules, snap.Trusted)
 		out.Servers = append(out.Servers, Row{
 			ID: s.ID(), Name: s.Name, Source: s.Source, Plugin: s.Plugin, Project: s.Project,
 			Cells: map[string]Cell{string(usage.Claude): claude, string(usage.Codex): codex}, Rules: rules, RunsWithoutAsking: free,
 		})
+	}
+	return out
+}
+
+// seenID names one agent's side of the server in the first-seen store, so that a fresh copy is new there.
+func (s Server) seenID(cli usage.CLI) string { return s.ID() + ":" + string(cli) }
+
+// SeenIDs are the ids the first-seen store keeps a time for.
+func (s Snapshot) SeenIDs() []string {
+	var out []string
+	for _, server := range s.Servers {
+		if server.Claude != nil {
+			out = append(out, server.seenID(usage.Claude))
+		}
+		if server.Codex != nil {
+			out = append(out, server.seenID(usage.Codex))
+		}
 	}
 	return out
 }
@@ -156,7 +182,7 @@ func copyOf(from usage.CLI, name string, entry *Entry) *Copy {
 // codexPlain is a name Codex keeps as it is in the names of its tools.
 var codexPlain = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 
-func cell(in Input, s Server, cli usage.CLI, entry *Entry, state State, known []string) Cell {
+func cell(in Input, s Server, cli usage.CLI, entry *Entry, state State, known []string, rivals bool) Cell {
 	c := Cell{State: state}
 	if entry == nil {
 		return c
@@ -176,6 +202,8 @@ func cell(in Input, s Server, cli usage.CLI, entry *Entry, state State, known []
 	switch {
 	case window.Files == 0:
 		c.Use, c.Reason = "unmeasurable", inventory.NoLogsScanned
+	case rivals && last != nil:
+		c.Use, c.Reason = "unmeasurable", "The logs do not tell it from another server of the same name"
 	case ambiguous:
 		c.Use, c.Reason = "unmeasurable", "The logs do not tell it from a server with a similar name"
 	case last == nil && !exact && cli == usage.Codex && !codexPlain.MatchString(s.Name):
@@ -184,7 +212,7 @@ func cell(in Input, s Server, cli usage.CLI, entry *Entry, state State, known []
 		c.Use, c.Last = "counted", last
 		if last == nil {
 			var added *float64
-			if ms, ok := in.FirstSeen[s.ID()]; ok {
+			if ms, ok := in.FirstSeen[s.seenID(cli)]; ok {
 				added = &ms
 			}
 			c.Note = inventory.PendingReason(added, &window, in.Now)
@@ -195,24 +223,74 @@ func cell(in Input, s Server, cli usage.CLI, entry *Entry, state State, known []
 
 var notToolChar = regexp.MustCompile(`[^A-Za-z0-9_-]`)
 
+// ruleTool is the tool pattern of a rule; part is true when the rule covers only some calls of the tool, as Tool(x).
+func ruleTool(rule string) (tool string, part bool) {
+	tool, inner, limited := strings.Cut(textjs.Trim(rule), "(")
+	return tool, limited && inner != "*)"
+}
+
+// meet says that one text can match both patterns; "*" stands for any characters.
+func meet(a, b string) bool {
+	switch {
+	case a == "" && b == "":
+		return true
+	case strings.HasPrefix(a, "*"):
+		return meet(a[1:], b) || (b != "" && meet(a, b[1:]))
+	case strings.HasPrefix(b, "*"):
+		return meet(b, a)
+	}
+	return a != "" && b != "" && a[0] == b[0] && meet(a[1:], b[1:])
+}
+
+// covers says that every text of inner matches outer.
+func covers(outer, inner string) bool {
+	if head, tail, ok := strings.Cut(outer, "*"); ok {
+		rest, found := strings.CutPrefix(inner, head)
+		for found {
+			if covers(tail, rest) {
+				return true
+			}
+			if rest == "" {
+				return false
+			}
+			rest = rest[1:]
+		}
+		return false
+	}
+	return outer == inner
+}
+
 // rulesOf are the rules that name the server, and the allow rules among them that run it without asking. Deny beats
-// ask beats allow whatever file they are in; a project's rule counts in that project only.
-func rulesOf(s Server, all []Rule) (rules []Rule, free []Free) {
+// ask beats allow whatever file they are in and however exact they are; a project's rule counts in that project only,
+// and an allow rule a repository brings only once the person trusted the folder.
+func rulesOf(s Server, all []Rule, trusted func(dir string) bool) (rules []Rule, free []Free) {
 	rules, free = []Rule{}, []Free{}
 	if s.Claude == nil {
 		return rules, free
 	}
 	prefix := "mcp__" + notToolChar.ReplaceAllString(s.toolName(), "_")
+	every := prefix + "__*"
+	pattern := func(r Rule) (string, bool) {
+		tool, part := ruleTool(r.Rule)
+		if tool == prefix {
+			tool = every
+		}
+		return tool, part
+	}
 	here := s.Project
 	for _, r := range all {
-		tool, _, _ := strings.Cut(textjs.Trim(r.Rule), "(")
-		r.Whole = tool == prefix || tool == prefix+"__*" || (r.Verdict != "allow" && (tool == "*" || tool == "mcp__*"))
-		if !r.Whole && !strings.HasPrefix(tool, prefix+"__") {
+		tool, part := pattern(r)
+		if len(tool) > maxRuleTool || strings.Count(tool, "*") > maxRuleStars {
+			continue
+		}
+		// An allow rule has to name the server; a deny or ask rule can reach it with a pattern.
+		if (r.Verdict == "allow" && !strings.HasPrefix(tool, prefix+"__")) || !meet(tool, every) {
 			continue
 		}
 		if here != "" && r.Dir != nil && textjs.Normalize(*r.Dir) != textjs.Normalize(here) {
 			continue
 		}
+		r.Whole = !part && covers(tool, every)
 		rules = append(rules, r)
 	}
 	if s.ClaudeState != On {
@@ -220,15 +298,18 @@ func rulesOf(s Server, all []Rule) (rules []Rule, free []Free) {
 	}
 	seen := map[string]bool{}
 	for _, r := range rules {
-		if r.Verdict != "allow" || (r.Dir != nil && containsDir(s.OffIn, *r.Dir)) || (r.Dir != nil && containsDir(s.ReplacedIn, *r.Dir)) {
+		if r.Verdict != "allow" || (r.Dir != nil && (containsDir(s.OffIn, *r.Dir) || containsDir(s.ReplacedIn, *r.Dir))) {
 			continue
 		}
-		beaten := false
-		for _, o := range rules {
-			reaches := o.Dir == nil || (r.Dir != nil && *o.Dir == *r.Dir)
-			covers := o.Whole || textjs.Trim(o.Rule) == textjs.Trim(r.Rule)
-			beaten = beaten || (o.Verdict != "allow" && reaches && covers)
+		if r.Scope == "project" && r.Dir != nil && !trusted(*r.Dir) {
+			continue
 		}
+		tool, _ := pattern(r)
+		beaten := slices.ContainsFunc(rules, func(o Rule) bool {
+			other, part := pattern(o)
+			reaches := o.Dir == nil || (r.Dir != nil && *o.Dir == *r.Dir)
+			return o.Verdict != "allow" && reaches && ((!part && covers(other, tool)) || textjs.Trim(o.Rule) == textjs.Trim(r.Rule))
+		})
 		dir := r.Dir
 		if dir == nil && here != "" {
 			dir = &here
@@ -244,6 +325,12 @@ func rulesOf(s Server, all []Rule) (rules []Rule, free []Free) {
 	}
 	return rules, free
 }
+
+// A rule past these is no tool name, and matching patterns with many "*" takes long.
+const (
+	maxRuleTool  = 512
+	maxRuleStars = 4
+)
 
 func containsDir(dirs []string, dir string) bool {
 	for _, d := range dirs {

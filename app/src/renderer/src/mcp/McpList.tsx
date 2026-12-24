@@ -3,8 +3,8 @@ import { ChevronRight, Lock } from 'lucide-react'
 import { cn } from 'cn'
 import { AgentToggle } from '../equipment/AgentTile'
 import { COLUMN, ROW, SortHeader } from '../equipment/ItemList'
-import { holds, type Sort } from '../equipment/item-rows'
-import { lastUsedWhy, rowLastUsed, rowLine, type McpRow, type McpSlot } from './mcp-rows'
+import type { Sort } from '../equipment/item-rows'
+import { lastUsedWhy, rowLastUsed, rowLine, usedCells, type McpRow, type McpSlot } from './mcp-rows'
 
 export const lockLabel = (readOnly: 'plugin' | 'shared') => `${readOnly === 'plugin' ? 'Plugin' : 'Shared project'} server: no Copy or Remove`
 
@@ -90,7 +90,7 @@ export function McpList({ rows, projects, selected, sort, now, busy, short, onSo
                   ))}
                 </span>
               </span>
-              <span className={cn(COLUMN.used, 'whitespace-nowrap text-muted-foreground')} title={lastUsedWhy(row.slots.filter(holds).map((s) => s.cell), last)}>
+              <span className={cn(COLUMN.used, 'whitespace-nowrap text-muted-foreground')} title={lastUsedWhy(usedCells(row), last)}>
                 {last.label}
               </span>
               <span className="flex shrink-0 items-center gap-1" style={strip}>

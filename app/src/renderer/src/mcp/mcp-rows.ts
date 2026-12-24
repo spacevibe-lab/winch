@@ -50,7 +50,9 @@ const shape = (d: McpDefinition) =>
   JSON.stringify([d.transport, d.command, d.url, d.hidden.map((h) => `${h.kind} ${h.name} ${h.from ?? ''}`).sort()])
 
 const SHARED = "a project's shared .mcp.json"
-export const readOnlyWhy = (readOnly: McpRow['readOnly']) => `Read-only: it belongs to ${readOnly === 'plugin' ? 'a plugin' : SHARED}`
+export const readOnlyWhy = (readOnly: McpRow['readOnly']) => `Copy and Remove are off: it belongs to ${readOnly === 'plugin' ? 'a plugin' : SHARED}`
+
+export const PROJECT_SERVERS = 'Winch does not read the servers a project sets for Codex'
 
 function slotState(cell: McpCell): Pick<McpSlot, 'state' | 'look' | 'title'> {
   switch (cell.state) {
@@ -62,12 +64,14 @@ function slotState(cell: McpCell): Pick<McpSlot, 'state' | 'look' | 'title'> {
       return { state: 'has', look: 'off', title: 'turned down' }
     case 'waiting':
       return { state: 'has', look: 'waiting', title: 'waiting for approval' }
+    case 'skipped':
+      return { state: 'has', look: 'off', title: 'not loaded by Claude Code' }
     case 'missing':
       return { state: 'missing', title: cell.copy && !cell.copy.ok ? `missing, cannot be copied: ${cell.copy.reason}` : 'missing' }
     case 'unknown':
       return { state: 'unknown', title: 'not known, its file could not be read' }
     case 'notRead':
-      return { state: 'notRead', title: 'Winch does not read its project servers' }
+      return { state: 'notRead', title: PROJECT_SERVERS }
   }
 }
 
@@ -75,18 +79,20 @@ export const hiddenCount = (n: number) => `${n} hidden ${n === 1 ? 'value' : 'va
 
 function toggleOf(slot: Omit<McpSlot, 'toggle'>, slots: Omit<McpSlot, 'toggle'>[], readOnly: McpRow['readOnly'], differs: boolean): Toggle {
   const { cell } = slot
-  if (slot.state === 'notRead') return { does: 'none', why: 'Winch does not read its project servers' }
+  if (slot.state === 'notRead') return { does: 'none', why: PROJECT_SERVERS }
   if (slot.state === 'unknown') return { does: 'none', why: 'Its file could not be read' }
   if (slot.state === 'missing') {
     if (cell.copy?.ok) return { does: 'copy' }
     return { does: 'none', why: cell.copy ? cell.copy.reason : readOnly ? 'Winch does not copy plugin or shared project servers' : 'Winch cannot copy it' }
   }
   if (!cell.removable) return { does: 'none', why: readOnly ? readOnlyWhy(readOnly) : 'Winch cannot remove it' }
+  // A click takes the server away also when it is off, so the words under the pointer say that it is.
+  const why = (text = '') => [slot.look && slot.title, text].filter(Boolean).join(' · ')
   // AT3: the last agent that has it asks first.
   if (slots.filter(holds).length === 1) {
-    return { does: 'ask', agents: [slot.agent.id], why: slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it' }
+    return { does: 'ask', agents: [slot.agent.id], why: why(slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it') }
   }
-  return differs ? { does: 'remove', why: 'its settings differ between agents, only Undo brings these back' } : { does: 'remove' }
+  return { does: 'remove', why: why(differs ? 'its settings differ between agents, only Undo brings these back' : '') || undefined }
 }
 
 // The core says `scanning` until a scan has finished, also after one failed, so the caller says which it is.
@@ -138,7 +144,10 @@ export function lastUsedOf(cells: McpCell[]): (now: Date) => LastUsed {
     return unmeasured && (last.state === 'neverRan' || last.state === 'addedRecently') ? { state: 'unmeasurable', day: null, label: 'Unmeasurable' } : last
   }
 }
-export const rowLastUsed = (row: McpRow, now: Date) => lastUsedOf(row.slots.filter(holds).map((s) => s.cell))(now)
+// An agent whose file could not be read may have the server too, so its use is not known.
+export const usedCells = (row: McpRow): McpCell[] =>
+  row.slots.flatMap((s) => (holds(s) ? s.cell : s.state === 'unknown' ? { ...s.cell, use: 'unmeasurable' as const, reason: `${s.agent.name}'s file could not be read` } : []))
+export const rowLastUsed = (row: McpRow, now: Date) => lastUsedOf(usedCells(row))(now)
 // Why "Unmeasurable" or "Added recently", for the pointer.
 export function lastUsedWhy(cells: McpCell[], last: LastUsed): string | undefined {
   if (last.state === 'unmeasurable') return cells.find((c) => c.use === 'unmeasurable')?.reason
@@ -155,6 +164,7 @@ export function rowLine(row: McpRow, known: string[], short: (path: string) => s
   if (row.scriptMissing.length > 0) parts.push({ text: 'script missing', warn: true })
   if (server.cells.claude.state === 'waiting') parts.push({ text: 'waiting for approval', warn: true })
   if (server.cells.claude.state === 'rejected') parts.push({ text: 'turned down' })
+  if (server.cells.claude.state === 'skipped') parts.push({ text: 'not loaded', warn: true })
   if (!definition) return [...parts, { text: 'Not known: its file could not be read' }]
   const remote = isRemote(definition)
   parts.push({ text: remote ? 'Remote' : definition.transport === 'stdio' ? 'Local' : 'Unknown type' })
@@ -168,16 +178,28 @@ export function rowLine(row: McpRow, known: string[], short: (path: string) => s
   return parts
 }
 
-export const hasUnknown = (rows: McpRow[]) => rows.some((r) => r.slots.some((s) => s.state === 'unknown'))
+const unknownIn = (rows: McpRow[], agent?: string) => rows.some((r) => r.slots.some((s) => s.state === 'unknown' && (!agent || s.agent.id === agent)))
+
+// A file Winch could not read can hold more than the count says.
+export function mayBeMore(rows: McpRow[], filter: McpFilter, rulesRead: boolean): boolean {
+  if (filter.kind === 'runs') return !rulesRead || unknownIn(rows, 'claude')
+  return unknownIn(rows, filter.kind === 'missingIn' ? filter.agent : undefined)
+}
+export const countText = (count: number, more: boolean) => (more ? (count === 0 ? '?' : `${count}+`) : count)
 
 // "1 of 12 MCP servers runs a tool without asking in acme-api" (MS4). A rule with no folder holds in every project.
-export function headline(rows: McpRow[], known: string[], short: (path: string) => string): string {
+export function headline(rows: McpRow[], known: string[], short: (path: string) => string, rulesRead = true): string {
   const servers = `${rows.length} MCP ${rows.length === 1 ? 'server' : 'servers'}`
   const hits = rows.filter((r) => r.server.runsWithoutAsking.length > 0)
-  if (hits.length === 0) return hasUnknown(rows) ? `${servers} found` : 'No MCP server runs a tool without asking'
+  if (hits.length === 0) return mayBeMore(rows, { kind: 'runs' }, rulesRead) ? `${servers} found` : 'No MCP server runs a tool without asking in Claude Code'
   const dirs = hits.flatMap((r) => r.server.runsWithoutAsking.map((rule) => rule.dir))
   const folders = [...new Set(dirs.filter((d) => d !== null))]
-  const where = dirs.includes(null) ? 'in every project' : folders.length === 1 ? `in ${projectName(folders[0], known, short)}` : `in ${folders.length} projects`
+  // A server turned off, replaced or denied somewhere does not run there, so "every project" would be too much.
+  const everywhere = hits.some((r) => {
+    const { offIn, replacedIn } = r.server.cells.claude
+    return r.server.runsWithoutAsking.some((rule) => rule.dir === null) && !offIn?.length && !replacedIn?.length && r.server.rules.every((rule) => rule.verdict === 'allow' || rule.dir === null)
+  })
+  const where = dirs.includes(null) ? (everywhere ? 'in every project' : 'in most projects') : folders.length === 1 ? `in ${projectName(folders[0], known, short)}` : `in ${folders.length} projects`
   return `${hits.length} of ${servers} ${hits.length === 1 ? 'runs' : 'run'} a tool without asking ${where}`
 }
 

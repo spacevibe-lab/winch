@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"winch.spacevibe.dev/core/internal/fsx"
 	"winch.spacevibe.dev/core/internal/inventory"
 	"winch.spacevibe.dev/core/internal/ojson"
+	"winch.spacevibe.dev/core/internal/redact"
 	"winch.spacevibe.dev/core/internal/usage"
 )
 
@@ -54,7 +56,7 @@ func transportOf(cli usage.CLI, raw ojson.Value) string {
 	switch {
 	case hasCommand && (!typed || kind == stdio):
 		return stdio
-	case hasURL && (!typed || kind == httpKind || kind == "streamable-http"):
+	case hasURL && (kind == httpKind || kind == "streamable-http"):
 		return httpKind
 	case hasURL && (kind == sse || kind == ws):
 		return kind
@@ -66,6 +68,16 @@ var (
 	wholeRef  = regexp.MustCompile(`^\$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
 	bearerRef = regexp.MustCompile(`^Bearer \$\{([A-Za-z_][A-Za-z0-9_]*)\}$`)
 )
+
+var variableName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// variable is a name the shell may show. A key pasted where a variable's name belongs is not one.
+func variable(name string) string {
+	if !variableName.MatchString(name) || keyLike(name) || redact.Command(name) != name {
+		return ""
+	}
+	return name
+}
 
 func hiddenOf(cli usage.CLI, raw ojson.Value) []Hidden {
 	out := []Hidden{}
@@ -82,7 +94,7 @@ func hiddenOf(cli usage.CLI, raw ojson.Value) []Hidden {
 		reference := func(text string) string {
 			for _, p := range []*regexp.Regexp{wholeRef, bearerRef} {
 				if m := p.FindStringSubmatch(text); m != nil {
-					return m[1]
+					return variable(m[1])
 				}
 			}
 			return ""
@@ -94,12 +106,15 @@ func hiddenOf(cli usage.CLI, raw ojson.Value) []Hidden {
 	table("env", "env", literal)
 	names, _ := envVars(raw)
 	for _, name := range names {
-		out = append(out, Hidden{Kind: "env", Name: name, From: name})
+		if variable(name) == "" {
+			name = redact.Mark
+		}
+		out = append(out, Hidden{Kind: "env", Name: name, From: variable(name)})
 	}
 	table("http_headers", "header", literal)
-	table("env_http_headers", "header", func(name string) string { return name })
+	table("env_http_headers", "header", variable)
 	if name, ok := raw.StringMember("bearer_token_env_var"); ok {
-		out = append(out, Hidden{Kind: "header", Name: "Authorization", From: name})
+		out = append(out, Hidden{Kind: "header", Name: "Authorization", From: variable(name)})
 	}
 	return out
 }
@@ -122,6 +137,46 @@ func envVars(raw ojson.Value) (names []string, ok bool) {
 		}
 	}
 	return names, ok
+}
+
+// skippedNames are Claude Code's own servers: it does not load a definition with one of these names.
+var skippedNames = []string{"workspace", "claude-in-chrome", "computer-use", "Claude Preview", "Claude Browser"}
+
+// skipped is why Claude Code does not load a definition; "" when it does.
+func skipped(name string, raw ojson.Value) string {
+	address, hasURL := raw.StringMember("url")
+	_, typed := raw.StringMember("type")
+	switch {
+	case slices.Contains(skippedNames, name):
+		return "Claude Code keeps this name for a server of its own"
+	case transportOf(usage.Claude, raw) != unknownIs:
+		if transportOf(usage.Claude, raw) != stdio && strings.TrimSpace(address) == "" {
+			return "It has no URL"
+		}
+		return ""
+	case hasURL && !typed:
+		return "It has a URL but no type, for example \"http\""
+	}
+	return "It has no command or a type Claude Code does not know"
+}
+
+// endpoint is what Claude Code compares to find that a plugin's server is one the person already has; "" for none.
+func endpoint(raw ojson.Value) string {
+	address, ok := raw.StringMember("url")
+	if !ok {
+		return strings.Join(commandWords(raw), "\x00")
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Host == "" {
+		return address
+	}
+	u.Scheme, u.Host = strings.ToLower(u.Scheme), strings.ToLower(u.Host)
+	if (u.Scheme == "https" && u.Port() == "443") || (u.Scheme == "http" && u.Port() == "80") {
+		u.Host = strings.TrimSuffix(u.Host, ":"+u.Port())
+	}
+	u.Path = strings.TrimSuffix(u.Path, "/")
+	u.RawPath = ""
+	return u.String()
 }
 
 func (e Entry) definition(cli usage.CLI) Definition {

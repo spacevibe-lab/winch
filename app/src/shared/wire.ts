@@ -111,6 +111,7 @@ export type McpState =
   | 'off' // Codex: turned off. Claude Code: a local server turned off in its own project
   | 'waiting' // a shared project server nobody approved yet
   | 'rejected' // a shared project server turned down in Claude Code's settings
+  | 'skipped' // Claude Code does not load it: `McpCell.skipped` says why
   | 'missing'
   | 'unknown' // the agent's file could not be read
   | 'notRead' // Winch does not read this agent's project servers
@@ -143,8 +144,9 @@ export interface McpCell {
   last?: string | null // YYYY-MM-DD; null with `counted` is Never ran
   note?: string // a counted null that may be too new for the logs
   reason?: string // why it is unmeasurable
+  skipped?: string // why Claude Code does not load it
   offIn?: string[] // Claude Code, user and plugin servers: the project folders it is turned off in
-  replacedIn?: string[] // Claude Code, user servers: projects where a server of the same name there is used instead
+  replacedIn?: string[] // Claude Code: projects where the project's own server is used instead (user: same name; plugin: same endpoint)
   copy?: McpCopy
   removable: boolean
   switchable: boolean // user and plugin servers per project, a local server in its project, Codex as a whole
@@ -171,6 +173,7 @@ export interface McpServer {
 
 export interface McpRows {
   usage: 'scanning' | 'ready'
+  rulesRead: boolean // false: a rule file could not be read, so more can run without asking than the rows say
   agents: McpAgent[] // the ones on this Mac
   servers: McpServer[] // by name, then source
   projects: string[] // folders Claude Code knows that still exist: where a server can be turned off

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -146,6 +147,13 @@ func TestMasking(t *testing.T) {
 		{"https://h.example/s/4f9a8c7b6d5e4f3a2b1c/mcp", "https://h.example/s/•••/mcp"},
 		{"https://h.example/${TEAM}/mcp?key=${KEY}", "https://h.example/${TEAM}/mcp?key=${KEY}"},
 		{"https://h.example/?k=${KEY:-hunter2}", "https://h.example/?k=•••"},
+		{"https://h.example/m;jsessionid=hunter2/x", "https://h.example/m;jsessionid=•••/x"},
+		{"https://u:hunter2#a@h/m", "https://•••"},
+		{"postgres://u:ab/hunter2@h/db", "postgres://•••"},
+		{"postgres://u:1/hunter2@h/db", "postgres://•••"},
+		{"https:/h/m?a=hunter2", "•••"},
+		{"${BASE}/mcp?k=hunter2", "${BASE}/mcp?k=•••"},
+		{"https://h.example/@scope/mcp", "https://h.example/@scope/mcp"},
 		{"https://h.example/v2025-04-08/mcp", "https://h.example/v2025-04-08/mcp"},
 	} {
 		if got := maskURL(tt.in); got != tt.want {
@@ -169,6 +177,24 @@ func TestMasking(t *testing.T) {
 		{[]string{"node", "/w/a1b2c3d4e5f6a7b8c9d0/index.js"}, "node /w/a1b2c3d4e5f6a7b8c9d0/index.js"},
 		{[]string{"x", "/a1b2c3d4e5f6a7b8c9d0/k"}, "x /•••/k"},
 		{[]string{"x", "--token", "${TOKEN}"}, "x --token ${TOKEN}"},
+		{[]string{"sh", "-lc", "/usr/local/bin/foo --key hunter2 -v"}, "sh -lc /usr/local/bin/foo --key ••• -v"},
+		{[]string{"sh", "-c", "npx foo --pat 'hunter2 x' | tee /tmp/log"}, "sh -c npx foo --pat '•••' | tee /tmp/log"},
+		{[]string{"sh", "-c", `docker run -e FOO=hunter2 -H "X-Thing: hunter2 y" img`}, `sh -c docker run -e FOO=••• -H "X-Thing:•••" img`},
+		{[]string{"env", "DB_PASS=hunter2", "GITHUB_PAT=hunter2", "x"}, "env DB_PASS=••• GITHUB_PAT=••• x"},
+		{[]string{"x", "--pass", "hunter2", "--passphrase", "hunter2", "-eAPI=hunter2"}, "x --pass ••• --passphrase ••• -eAPI=•••"},
+		{[]string{"x", "Server=db;Pwd=hunter2;Mode=ro"}, "x Server=db;Pwd=•••;Mode=ro"},
+		{[]string{"/usr/bin/npx x https://h/p?sid=hunter2"}, "/usr/bin/npx x https://h/p?sid=•••"},
+		{[]string{"x", "/hook/v1/a8Kd93LqpZ71mXc0Rt5V"}, "x /hook/v1/•••"},
+		{[]string{"x", "--db-pass=hunter2", "--auth.token", "hunter2", "--secret-id", "hunter2", "--token:hunter2", "/token:hunter2"}, "x --db-pass=••• --auth.token ••• --secret-id ••• --token:••• /token:•••"},
+		{[]string{"curl", "-u", "me:hunter2", "-HX-Foo: hunter2", "--header", "Authorization hunter2"}, "curl -u me:••• -HX-Foo:••• --header •••"},
+		{[]string{"sh", "-c", "export FOO_PASS=hunter2; run"}, "sh -c export FOO_PASS=••• run"},
+		{[]string{"x", `{"pass":"hunter2","mode":"ro"}`}, `x {"pass":•••,"mode":"ro"}`},
+		{[]string{"x", "--token", "-hunter2"}, "x --token •••"},
+		{[]string{"x", "--token\u00a0hunter2"}, "x --token\u00a0•••"},
+		{[]string{"x", "u:hunter2@h/m", "h/m?a=hunter2", "npm:pkg@1.2.3", "${K-hunter2}"}, "x u:•••@h/m h/m?a=••• npm:pkg@1.2.3 ${K-•••}"},
+		{[]string{"uvx", "--from", "git+https://github.com/o/r@main", "mcp-server", "--port", "8080", "--config", "production.json"}, "uvx --from git+https://github.com/o/r@main mcp-server --port 8080 --config production.json"},
+		{[]string{"x", "--path=/w", "--compat", "on"}, "x --path=/w --compat on"},
+		{[]string{"x", "postgresql://u:hunter#2@localhost/db"}, "x postgresql://•••"},
 		{[]string{"x", "${A:-hunter2}"}, "x ${A:-•••}"},
 	} {
 		if got := strings.Join(maskArgs(tt.in), " "); got != tt.want {
@@ -206,9 +232,12 @@ func TestConvert(t *testing.T) {
 	}
 	for _, tt := range []struct{ name, in, want string }{
 		{"local", `{"command":"npx","args":["p"],"env":{"K":"v"},"env_vars":["P"],"enabled":false,"disabled_tools":["d"]}`,
-			`{"type":"stdio","command":"npx","args":["p"],"env":{"K":"v","P":"${P}"}}|disabled_tools`},
+			`{"type":"stdio","command":"npx","args":["p"],"env":{"K":"v","P":"${P}"}}|disabled_tools,its turned-off state (the copy is on)`},
 		{"remote", `{"url":"https://h","http_headers":{"X":"v"},"env_http_headers":{"Y":"E"},"bearer_token_env_var":"T"}`,
 			`{"type":"http","url":"https://h","headers":{"X":"v","Y":"${E}","Authorization":"Bearer ${T}"}}|`},
+		{"a value and a variable of one name", `{"command":"x","env":{"P":"v"},"env_vars":["P"]}`, `{"type":"stdio","command":"x","args":[],"env":{"P":"v"}}|`},
+		{"a key where a variable's name belongs", `{"url":"https://h","bearer_token_env_var":"ab-cd"}`, "refused"},
+		{"one header twice", `{"url":"https://h","http_headers":{"authorization":"v"},"bearer_token_env_var":"T"}`, "refused"},
 		{"own folder", `{"command":"x","cwd":"/a"}`, "refused"},
 		{"text Claude Code would expand", `{"command":"x","env":{"A":"${B}"}}`, "refused"},
 	} {
@@ -231,7 +260,7 @@ func TestConvert(t *testing.T) {
 }
 
 func TestRulesThatRunWithoutAsking(t *testing.T) {
-	dir, other := "/w/api", "/w/web"
+	dir, other, clone := "/w/api", "/w/web", "/w/clone"
 	server := Server{Source: User, Name: "linear", Claude: &Entry{}, ClaudeState: On, OffIn: []string{other}}
 	allow := Rule{Rule: "mcp__linear__create_issue", Verdict: "allow", Scope: "project", Dir: &dir}
 	for _, tt := range []struct {
@@ -246,9 +275,15 @@ func TestRulesThatRunWithoutAsking(t *testing.T) {
 		{"another tool is denied", []Rule{allow, {Rule: "mcp__linear__delete", Verdict: "deny", Scope: "global"}}, 1},
 		{"denied in another project", []Rule{allow, {Rule: "mcp__linear", Verdict: "deny", Dir: &other}}, 1},
 		{"allowed where it is turned off", []Rule{{Rule: "mcp__linear", Verdict: "allow", Dir: &other}}, 0},
+		{"denied by a pattern", []Rule{allow, {Rule: "mcp__linear__create_*", Verdict: "deny"}}, 0},
+		{"asked by a pattern over servers", []Rule{allow, {Rule: "mcp__*__create_issue", Verdict: "ask"}}, 0},
+		{"a pattern for other tools", []Rule{allow, {Rule: "mcp__linear__get_*", Verdict: "deny"}}, 1},
+		{"a deny of some calls only", []Rule{allow, {Rule: "mcp__linear__create_issue(team:x)", Verdict: "deny"}}, 1},
+		{"brought by a folder nobody trusted", []Rule{{Rule: "mcp__linear", Verdict: "allow", Scope: "project", Dir: &clone}}, 0},
+		{"the person's own rule there", []Rule{{Rule: "mcp__linear", Verdict: "allow", Scope: "local", Dir: &clone}}, 1},
 		{"the whole server", []Rule{{Rule: "mcp__linear__*", Verdict: "allow"}}, 1},
 	} {
-		if _, free := rulesOf(server, tt.rules); len(free) != tt.want {
+		if _, free := rulesOf(server, tt.rules, func(d string) bool { return d != "/w/clone" }); len(free) != tt.want {
 			t.Errorf("%s: %+v, want %d", tt.name, free, tt.want)
 		}
 	}
@@ -259,7 +294,7 @@ func TestBuildHoldsNoSecret(t *testing.T) {
 	h := newHome(t, map[string]string{
 		".claude.json": `{"mcpServers":{"a":{"command":"node","args":["HOME/gone.js","--token","fixture-secret-1"],"env":{"K":"fixture-secret-2"}},
 			"b":{"type":"http","url":"https://h.example/m?key=fixture-secret-3","headers":{"Authorization":"Bearer fixture-secret-4"}}}}`,
-		".codex/config.toml": "[mcp_servers.my-c]\ncommand = \"x\"\n[mcp_servers.my-c.env]\nK = \"fixture-secret-5\"\n",
+		".codex/config.toml": "[mcp_servers.my-c]\ncommand = \"x\"\n[mcp_servers.my-c.env]\nK = \"fixture-secret-5\"\n[mcp_servers.pasted]\nurl = \"https://h\"\nbearer_token_env_var = \"fixture-secret-6\"\n",
 	})
 	last := "2026-12-20"
 	result := usage.Result{}
@@ -282,5 +317,71 @@ func TestBuildHoldsNoSecret(t *testing.T) {
 	}
 	if cell := c.Cells["codex"]; cell.Use != "unmeasurable" {
 		t.Errorf("a name Codex rewrites reads as %q", cell.Use)
+	}
+}
+
+func TestServersClaudeCodeDoesNotLoad(t *testing.T) {
+	h := newHome(t, map[string]string{
+		".claude/settings.json":                  `{"enabledPlugins":{"figma@m":true}}`,
+		".claude/plugins/installed_plugins.json": `{"plugins":{"figma@m":[{"installPath":"HOME/.claude/plugins/figma"}]}}`,
+		".claude/plugins/figma/.mcp.json":        `{"figma":{"type":"http","url":"https://MCP.figma.com:443/mcp/"},"other":{"command":"x"}}`,
+		".claude.json": `{"mcpServers":{"mine":{"type":"http","url":"https://mcp.figma.com/mcp"},"untyped":{"url":"https://h/m"},
+			"workspace":{"command":"x"},"empty":{"type":"http","url":""}}}`,
+	})
+	got := map[string]State{}
+	for _, s := range h.read().Servers {
+		got[s.Name] = s.ClaudeState
+		if (s.Skipped != "") != (s.ClaudeState == Skipped) {
+			t.Errorf("%s: %s, %q", s.Name, s.ClaudeState, s.Skipped)
+		}
+	}
+	want := map[string]State{"figma": Skipped, "other": On, "mine": On, "untyped": Skipped, "workspace": Skipped, "empty": Skipped}
+	if !maps.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+// Claude Code keeps settings.local.json at the root of a repository, for a worktree at the main checkout's.
+func TestApprovalAtTheRepositoryRoot(t *testing.T) {
+	h := newHome(t, map[string]string{
+		"app/.git/HEAD":                   "",
+		"app/.claude/settings.local.json": `{"enabledMcpjsonServers":["db"]}`,
+		"app/pkg/.mcp.json":               `{"mcpServers":{"db":{"command":"x"}}}`,
+		"app-feature/.git":                "gitdir: HOME/app/.git/worktrees/feature\n",
+		"app-feature/.mcp.json":           `{"mcpServers":{"db":{"command":"x"}}}`,
+		".claude.json":                    `{"projects":{"HOME/app/pkg":{"hasTrustDialogAccepted":true},"HOME/app-feature":{"hasTrustDialogAccepted":true}}}`,
+	})
+	servers := h.read().Servers
+	if len(servers) != 2 || servers[0].ClaudeState != On || servers[1].ClaudeState != On {
+		t.Fatalf("%+v", servers)
+	}
+}
+
+func TestLastUsedOfOneName(t *testing.T) {
+	h := newHome(t, map[string]string{
+		".claude.json":       `{"mcpServers":{"db":{"command":"x"},"solo":{"command":"y"}},"projects":{"HOME/web":{}}}`,
+		"web/.mcp.json":      `{"mcpServers":{"db":{"command":"z"}}}`,
+		".codex/config.toml": "[mcp_servers.solo]\ncommand = \"y\"\n",
+	})
+	last := "2026-12-20"
+	result := usage.Result{}
+	result.Windows.Claude.Files, result.Windows.Codex.Files = 1, 1
+	result.Totals.Claude.MCP = map[string]usage.NameUsage{"mcp__db__x": {Sessions: 1, Days: []string{last}, Last: &last}}
+	snap := h.read()
+	now := time.Now()
+	seen := map[string]float64{snap.Servers[2].seenID(usage.Codex): float64(now.UnixMilli())}
+	build := func() []Row { return Build(h.r, h.read(), Input{Usage: &result, Now: now, FirstSeen: seen}).Servers }
+	rows := build()
+	if user, waiting := rows[0].Cells["claude"], rows[1].Cells["claude"]; user.Use != "counted" || user.Last == nil || waiting.Use != "unmeasurable" {
+		t.Errorf("a server that never started takes a day: %+v %+v", user, waiting)
+	}
+	if solo := rows[2].Cells; solo["codex"].Note == "" || solo["claude"].Note != "" {
+		t.Errorf("only the fresh copy is new: %+v", solo)
+	}
+	h.write(".claude/settings.json", `{"enabledMcpjsonServers":["db"]}`)
+	for _, row := range build()[:2] {
+		if row.Cells["claude"].Use != "unmeasurable" {
+			t.Errorf("two servers of one name: %+v", row.Cells["claude"])
+		}
 	}
 }

@@ -61,11 +61,8 @@ func (s *Services) mcpRows(ctx context.Context, _ none) (mcp.Rows, error) {
 			snap.Problems = append(snap.Problems, problem)
 		}
 	}
-	ids := make([]string, len(snap.Servers))
-	for i, server := range snap.Servers {
-		ids[i] = server.ID()
-	}
-	in.FirstSeen = s.inventory.MCPFirstSeen(ctx, ids)
+	in.RulesRead = len(listing.Problems) == 0
+	in.FirstSeen = s.inventory.MCPFirstSeen(ctx, snap.SeenIDs())
 	if result, ok := s.inventory.Usage(); ok {
 		in.Usage = &result
 	}

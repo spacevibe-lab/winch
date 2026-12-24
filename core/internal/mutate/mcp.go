@@ -187,7 +187,14 @@ func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI) (Ent
 				path = append([]string{"projects", server.Project}, path...)
 			}
 			edit, err = tx.ApplyJSON(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
-				return mcpLayout(doc.Remove(steps(path)))
+				next, err := mcpLayout(doc.Remove(steps(path)))
+				if err != nil {
+					return nil, err
+				}
+				if _, twice := next.Get(steps(path)...); twice {
+					return nil, fail("~/.claude.json has two MCP servers named "+server.Name+". Take one out by hand first.", coreerr.StatusConflict)
+				}
+				return next, nil
 			})
 		} else {
 			path[0] = "mcp_servers"
@@ -225,6 +232,9 @@ func (tx *Tx) switchMCP(ctx context.Context, id string, agent usage.CLI, project
 		}
 		had := ojson.Null()
 		if v, ok := server.Codex.Raw.Member("enabled"); ok {
+			if _, isBool := v.BoolValue(); !isBool {
+				return Entry{}, fail("Winch cannot read whether Codex has this MCP server turned on. Nothing was changed.", coreerr.StatusConflict)
+			}
 			had = v
 		}
 		path := []string{"mcp_servers", server.Name}
@@ -315,6 +325,9 @@ func (tx *Tx) applyTOML(change func(data []byte) ([]byte, error)) (*Op, error) {
 		next, err := change([]byte(deref(text)))
 		if err != nil {
 			return nil, fail("Winch cannot change this MCP server in Codex's config.toml safely, because of the way the file is written. Nothing was changed.", coreerr.StatusConflict)
+		}
+		if text == nil && len(next) == 0 {
+			return nil, nil // no file, and nothing to put in one
 		}
 		out := string(next)
 		return &out, nil
@@ -473,7 +486,7 @@ func (tx *Tx) applyTOMLUndo(op Op, change string, path []string, savedCopy func(
 		}
 		nowValue, _ := op.JSON.Member("now")
 		wrote, _ := nowValue.BoolValue()
-		if current, ok := toml.Read(string(data)).Value(path, "enabled"); !ok || current.Kind != toml.KindBool || current.Bool != wrote {
+		if current, ok := toml.Read(strings.TrimPrefix(string(data), "\ufeff")).Value(path, "enabled"); !ok || current.Kind != toml.KindBool || current.Bool != wrote {
 			refusal = mcpSinceError()
 			return nil, refusal
 		}

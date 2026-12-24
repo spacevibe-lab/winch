@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildMcpRows, countServers, filterServers, headline, lastUsedOf, projectName, rowLastUsed, rowLine, sortServers, subtitle,
+  buildMcpRows, countServers, countText, mayBeMore, filterServers, headline, lastUsedOf, projectName, rowLastUsed, rowLine, sortServers, subtitle,
 } from '../../src/renderer/src/mcp/mcp-rows'
 import type { McpCell, McpDefinition, McpRows, McpServer, RegistryAgent } from '../../src/shared/wire'
 
@@ -21,7 +21,7 @@ const notRead: McpCell = { state: 'notRead', removable: false, switchable: false
 function server(name: string, claude: McpCell, codex: McpCell = missing, more: Partial<McpServer> = {}): McpServer {
   return { id: `${more.source ?? 'user'}:${more.project ?? ''}:${name}`, name, source: 'user', cells: { claude, codex }, rules: [], runsWithoutAsking: [], ...more }
 }
-const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [] })
+const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [], rulesRead: true })
 const rowsOf = (...servers: McpServer[]) => buildMcpRows(data(servers), AGENTS)
 const runs = (...dirs: (string | null)[]) => ({ runsWithoutAsking: dirs.map((dir) => ({ rule: 'mcp__x', dir })) })
 const head = (...servers: McpServer[]) => headline(rowsOf(...servers), PROJECTS, short)
@@ -39,8 +39,21 @@ describe('headline', () => {
     )
   })
   it('says none, but claims nothing while a file is unread', () => {
-    expect(head(server('a', has()))).toBe('No MCP server runs a tool without asking')
-    expect(head(server('a', has(), { state: 'unknown', removable: false, switchable: false }))).toBe('1 MCP server found')
+    expect(head(server('a', has()))).toBe('No MCP server runs a tool without asking in Claude Code')
+    expect(head(server('a', { state: 'unknown', removable: false, switchable: false }))).toBe('1 MCP server found')
+    expect(headline(rowsOf(server('a', has())), PROJECTS, short, false)).toBe('1 MCP server found')
+  })
+  it('does not say every project when the server is off in one', () => {
+    expect(head(server('a', has({ offIn: [PROJECTS[0]] }), missing, runs(null)))).toBe('1 of 1 MCP server runs a tool without asking in most projects')
+  })
+  it('does not count exactly what an unread file can change', () => {
+    const rows = rowsOf(server('a', has({ last: null }), { state: 'unknown', removable: false, switchable: false }), server('b', has()))
+    expect(rowLastUsed(rows[0], NOW).label).toBe('Unmeasurable')
+    expect(countServers(rows, NOW).neverRan).toBe(0)
+    expect(mayBeMore(rows, { kind: 'missingIn', agent: 'codex' }, true)).toBe(true)
+    expect(mayBeMore(rows, { kind: 'missingIn', agent: 'claude' }, true)).toBe(false)
+    expect(mayBeMore(rows, { kind: 'runs' }, true)).toBe(false)
+    expect([countText(0, true), countText(2, true), countText(2, false)]).toEqual(['?', '2+', 2])
   })
 })
 
@@ -58,7 +71,7 @@ describe('slots', () => {
   })
   it('asks for the last agent and removes at once otherwise', () => {
     const [both, one] = rowsOf(server('a', has(), has()), server('b', has()))
-    expect(both.slots.map((s) => s.toggle)).toEqual([{ does: 'remove' }, { does: 'remove' }])
+    expect(both.slots.map((s) => s.toggle)).toMatchObject([{ does: 'remove' }, { does: 'remove' }])
     expect(one.slots.map((s) => s.toggle.does)).toEqual(['ask', 'copy'])
   })
   it('says only Undo brings a definition that differs back', () => {
@@ -71,9 +84,15 @@ describe('slots', () => {
       server('a', has(), has({ state: 'off' })),
       server('b', has({ state: 'waiting', removable: false }), notRead, { source: 'shared', project: PROJECTS[1] }),
     )
-    expect(off.slots[1]).toMatchObject({ state: 'has', look: 'off', title: 'turned off' })
+    expect(off.slots[1]).toMatchObject({ state: 'has', look: 'off', title: 'turned off', toggle: { does: 'remove', why: 'turned off' } })
     expect(waiting.slots[0]).toMatchObject({ look: 'waiting', toggle: { does: 'none' } })
     expect(waiting.slots[1].state).toBe('notRead')
+  })
+  it('shows a server Claude Code does not load', () => {
+    const s = server('a', has({ state: 'skipped', skipped: 'It has a URL but no type' }))
+    const [row] = rowsOf(s)
+    expect(row.slots[0]).toMatchObject({ look: 'off', title: 'not loaded by Claude Code' })
+    expect(rowLine(row, PROJECTS, short)[0]).toEqual({ text: 'not loaded', warn: true })
   })
   it('says why a copy cannot be made, and what one carries', () => {
     const [no, yes] = rowsOf(

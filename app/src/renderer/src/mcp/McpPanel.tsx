@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { cn } from 'cn'
 import { ChevronRight, Copy, Globe, KeyRound, SquareTerminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
@@ -7,8 +8,8 @@ import { Switch } from '@/components/ui/switch'
 import type { McpDefinition, McpRule, McpServer } from '@shared/wire'
 import { AgentToggle } from '../equipment/AgentTile'
 import { holds } from '../equipment/item-rows'
-import { PanelFrame, readOnlyText } from '../equipment/PanelFrame'
-import { baseName, isRemote, lastUsedOf, lastUsedWhy, projectName, type McpRow, type McpSlot } from './mcp-rows'
+import { PanelFrame } from '../equipment/PanelFrame'
+import { baseName, isRemote, lastUsedOf, lastUsedWhy, projectName, PROJECT_SERVERS, readOnlyWhy, type McpRow, type McpSlot } from './mcp-rows'
 
 interface Names {
   short: (text: string) => string
@@ -29,7 +30,7 @@ function Definition({ definition, short }: { definition: McpDefinition; short: N
           {definition.transport === 'sse' && ' · SSE'}
           {definition.transport === 'ws' && ' · WebSocket'}
         </p>
-        {address && <p className="font-mono text-xs break-all">{short(address)}</p>}
+        {address && <p className="font-mono text-xs wrap-anywhere">{short(address)}</p>}
         {definition.scriptMissing.map((path) => (
           <p key={path} className="text-xs wrap-anywhere text-warn-text">
             Script missing: <span className="font-mono">{short(path)}</span>
@@ -45,9 +46,9 @@ function Definition({ definition, short }: { definition: McpDefinition; short: N
                 <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
                   <KeyRound className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden />
                   <span className="truncate font-mono text-xs text-foreground" title={h.name}>{h.name}</span>
-                  <span className="text-xs">{h.kind}</span>
+                  <span className="shrink-0 text-xs">{h.kind}</span>
                 </span>
-                <span className="min-w-0 truncate text-xs text-muted-foreground" title={h.from && `from $${h.from}`}>
+                <span className={cn('text-xs text-muted-foreground', h.from ? 'min-w-0 truncate' : 'shrink-0')} title={h.from && `from $${h.from}`}>
                   {h.from ? `from $${h.from}` : 'Hidden'}
                 </span>
               </li>
@@ -63,13 +64,13 @@ function ProjectPicker({ projects, busy, names, onPick }: { projects: string[]; 
   const [open, setOpen] = useState(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button variant="ghost" size="xs" className="-ml-2 self-start text-muted-foreground" disabled={busy} />}>
+      <PopoverTrigger render={<Button variant="ghost" size="xs" className="-ml-2 self-start font-normal text-muted-foreground" disabled={busy} />}>
         Turn off in a project…
       </PopoverTrigger>
       <PopoverContent align="start" className="p-0">
         <Command label="Projects">
           <CommandInput aria-label="Search projects" placeholder="Search projects" />
-          <CommandList>
+          <CommandList className="mt-1">
             <CommandEmpty>No project matches.</CommandEmpty>
             {projects.map((path) => (
               <CommandItem
@@ -118,14 +119,15 @@ function ClaudeLines({ row, slot, projects, busy, names, onEnabled }: {
   const others = projects.filter((p) => !row.offIn.includes(p))
   return (
     <>
-      {perProject && (
+      {cell.state === 'skipped' && <span className="text-warn-text">Claude Code does not load it. {cell.skipped}.</span>}
+      {perProject && cell.state === 'on' && (
         <span>{row.offIn.length === 0 ? 'On in every project.' : `On in every project except ${list.format(row.offIn.map(names.project))}.`}</span>
       )}
-      {cell.state === 'waiting' && <span>Waiting for approval in {project}. Approve it in Claude Code, which asks the next time you open the project.</span>}
+      {cell.state === 'waiting' && <span><span className="text-warn-text">Waiting for approval in {project}.</span> Approve it in Claude Code, which asks the next time you open the project.</span>}
       {cell.state === 'rejected' && <span>Turned down in Claude Code's settings for {project}.</span>}
       {server.source === 'shared' && cell.state === 'on' && <span>Approved in {project}.</span>}
       {cell.replacedIn?.length ? (
-        <span>In {list.format(cell.replacedIn.map(names.project))}, the project's own server of this name is used instead.</span>
+        <span>In {list.format(cell.replacedIn.map(names.project))}, the project's own server {server.source === 'plugin' ? 'with this address or command' : 'of this name'} is used instead.</span>
       ) : null}
       {perProject && cell.switchable && row.offIn.length > 0 && (
         <span className="mt-1 flex flex-col">
@@ -137,7 +139,7 @@ function ClaudeLines({ row, slot, projects, busy, names, onEnabled }: {
           ))}
         </span>
       )}
-      {perProject && cell.switchable && others.length > 0 && <ProjectPicker projects={others} busy={busy} names={names} onPick={(path) => onEnabled(false, path)} />}
+      {perProject && cell.state === 'on' && cell.switchable && others.length > 0 && <ProjectPicker projects={others} busy={busy} names={names} onPick={(path) => onEnabled(false, path)} />}
       {server.source === 'local' && cell.switchable && (
         <span className="mt-1 flex h-8 items-center justify-between gap-3 text-sm text-foreground">
           <span>{cell.state === 'off' ? 'Turned off' : 'Turned on'}</span>
@@ -167,7 +169,7 @@ function MissingLines({ row, slot, names }: { row: McpRow; slot: McpSlot; names:
         {carried && '; hidden values are carried, never shown'}.
       </span>
       {cell.copy.drops.length > 0 && <span>Drops {list.format(cell.copy.drops)}.</span>}
-      {cell.copy.signIn && <span>{agent.name} will ask you to sign in again.</span>}
+      {cell.copy.signIn && <span>{agent.name} may ask you to sign in again.</span>}
     </>
   )
 }
@@ -222,7 +224,7 @@ function AgentLine({ row, slot, projects, now, busy, names, onToggle, onEnabled 
           )}
           {slot.state === 'missing' && <MissingLines row={row} slot={slot} names={names} />}
           {slot.state === 'unknown' && <span>Not known: its file could not be read{cell.file && <> (<span className="font-mono">{names.short(cell.file)}</span>)</>}</span>}
-          {slot.state === 'notRead' && <span>Winch does not read its project servers</span>}
+          {slot.state === 'notRead' && <span>{PROJECT_SERVERS}</span>}
         </span>
       </span>
     </li>
@@ -240,7 +242,7 @@ function RuleLine({ rule, names, onOpenRules }: { rule: McpRule; names: Names; o
           {verdict} · {where}
         </span>
       </span>
-      <Button variant="ghost" size="xs" className="shrink-0 text-muted-foreground" onClick={onOpenRules} aria-label={`Rules, for ${rule.rule}`}>
+      <Button variant="ghost" size="xs" className="-mr-2 shrink-0 font-normal text-muted-foreground" onClick={onOpenRules} aria-label={`Rules, for ${rule.rule}`}>
         Rules
         <ChevronRight strokeWidth={1.75} />
       </Button>
@@ -290,10 +292,11 @@ export function McpPanel({ row, projects, now, busy, short, onClose, onToggle, o
   onOpenRules: () => void
 }) {
   const { server } = row
+  const inClaude = row.slots.some((s) => s.agent.id === 'claude' && holds(s))
   const known = [...new Set([...projects, ...row.offIn])]
   const names: Names = { short, project: (path) => projectName(path, known, short) }
   const removable = row.slots.some((s) => holds(s) && s.cell.removable)
-  const blocked = row.readOnly === 'plugin' ? readOnlyText('plugin', '') : row.readOnly ? "Read-only: it belongs to a project's shared .mcp.json." : removable ? null : 'Cannot be removed: its file could not be read'
+  const blocked = row.readOnly ? `${readOnlyWhy(row.readOnly)}.` : removable ? null : 'Cannot be removed: its file could not be read'
   const defined = row.slots.filter((s) => s.cell.definition)
   const copies = row.slots.some((s) => s.toggle.does === 'copy')
   return (
@@ -324,7 +327,11 @@ export function McpPanel({ row, projects, now, busy, short, onClose, onToggle, o
           ))}
         </ul>
       </section>
-      {(row.slots.some((s) => s.agent.id === 'claude' && holds(s)) || server.rules.length > 0) && <Rules server={server} names={names} onOpenRules={onOpenRules} />}
+      {inClaude || server.rules.length > 0 ? (
+        <Rules server={server} names={names} onOpenRules={onOpenRules} />
+      ) : (
+        <p className="text-xs text-muted-foreground">Winch does not check which tools Codex runs without asking.</p>
+      )}
     </PanelFrame>
   )
 }

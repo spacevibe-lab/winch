@@ -41,19 +41,22 @@ export function RemoveMcpDialog({ row, asked, projects, busy, short, onClose, on
   const ids = going.map((s) => s.agent.id)
   const gone = row.slots.filter(holds).every((s) => ids.includes(s.agent.id))
   const where = row.server.source === 'local' ? ` in ${projectName(row.server.project!, projects, short)}` : ''
+  const hidden = going.some((s) => s.cell.definition?.hidden.some((h) => !h.from))
+  // With a header of its own a remote server needs no sign-in.
+  const signsIn = going.filter((s) => isRemote(s.cell.definition ?? null) && !s.cell.definition!.hidden.some((h) => h.kind === 'header'))
   const text =
     going.length === 0
       ? `Choose where to remove it from. ${UNDO}`
       : [
           `${list.format(going.map((s) => s.agent.name))} will no longer have it${where}.`,
+          hidden && 'Its hidden values go with it.',
           UNDO,
-          gone && 'After that, Winch cannot bring it back.',
-          going.some((s) => isRemote(s.cell.definition ?? null)) && 'A sign-in to a remote server is not removed or restored by Winch.',
+          gone ? 'After that, Winch cannot bring it back.' : row.differs && 'After that, Winch cannot bring these settings back: the other agent has different ones.',
+          signsIn.length > 0 && `Winch does not touch a sign-in ${list.format(signsIn.map((s) => s.agent.name))} may keep for it.`,
         ]
           .filter(Boolean)
           .join(' ')
   const title = `Remove ${row.name}?`
-  const files = [...Map.groupBy(going, (s) => s.cell.file ?? '')]
   return (
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
@@ -72,26 +75,20 @@ export function RemoveMcpDialog({ row, asked, projects, busy, short, onClose, on
           </div>
         )}
         {going.length > 0 && (
-          // One light frame per file, so that what is listed reads as what goes and not as a command that will run.
+          // One light frame, so that what is listed reads as what goes and not as a command that will run.
           <div className="flex min-w-0 flex-col gap-2 text-xs text-muted-foreground">
-            <span id="servers-to-remove">Server to remove (1)</span>
-            <div className="scroll-fade-b flex max-h-[40vh] flex-col gap-3 overflow-y-auto" role="group" aria-labelledby="servers-to-remove">
-              {files.map(([file, own]) => (
-                <div key={file} className="flex flex-col gap-1.5">
-                  <ul className="rounded-lg border" aria-label={`From ${short(file)}`}>
-                    {own.map((slot) => (
-                      <li key={slot.agent.id} className="flex flex-col gap-0.5 border-b px-3 py-2 wrap-anywhere last:border-b-0">
-                        <span className="font-mono text-foreground">{row.name}</span>
-                        <span>{kindText(slot)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                  <span className="wrap-anywhere">
-                    From <span className="font-mono">{short(file)}</span>
+            <span id="servers-to-remove">Entries to remove ({going.length})</span>
+            <ul className="rounded-lg border" aria-labelledby="servers-to-remove">
+              {going.map((slot) => (
+                <li key={slot.agent.id} className="flex flex-col gap-0.5 border-b px-3 py-2 wrap-anywhere last:border-b-0">
+                  <span className="text-foreground">{row.name}</span>
+                  <span>{kindText(slot)}</span>
+                  <span>
+                    {slot.agent.name} · <span className="font-mono">{short(slot.cell.file ?? '')}</span>
                   </span>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         )}
         <AlertDialogFooter>

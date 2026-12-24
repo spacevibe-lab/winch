@@ -11,7 +11,7 @@ import type { Loadout } from '../loadout'
 import { McpList } from './McpList'
 import { McpPanel } from './McpPanel'
 import { RemoveMcpDialog } from './RemoveMcpDialog'
-import { buildMcpRows, countServers, filterServers, hasUnknown, headline, sortServers, subtitle, type McpFilter, type McpRow, type McpSlot } from './mcp-rows'
+import { buildMcpRows, countServers, countText, filterServers, headline, mayBeMore, PROJECT_SERVERS, sortServers, subtitle, type McpFilter, type McpRow, type McpSlot } from './mcp-rows'
 import { useMcp } from './use-mcp'
 
 function Legend({ rows }: { rows: McpRow[] }) {
@@ -21,7 +21,7 @@ function Legend({ rows }: { rows: McpRow[] }) {
   // A missing logo has a frame only where a click copies the server, so each look has its own words.
   const labels: [McpSlot | undefined, string][] = [
     [find((s) => s.state === 'has' && !s.look), 'on'],
-    [find((s) => s.look === 'off'), 'turned off'],
+    [find((s) => s.look === 'off'), 'off'],
     [find((s) => s.look === 'waiting'), 'waiting for approval'],
     [slots.find((s) => s.state === 'missing' && framed(s)), 'missing'],
     [slots.find((s) => s.state === 'missing' && !framed(s)), 'missing, cannot be copied'],
@@ -40,7 +40,7 @@ function Legend({ rows }: { rows: McpRow[] }) {
             </span>
           ),
       )}
-      {slots.some((s) => s.state === 'notRead') && <span>empty slot: not read</span>}
+      {slots.some((s) => s.state === 'notRead') && <span>no logo: {PROJECT_SERVERS}</span>}
       {rows.some((r) => r.readOnly) && (
         <span className="flex items-center gap-1.5">
           <Lock className="size-3" strokeWidth={1.75} aria-hidden />
@@ -83,19 +83,19 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
     mcp.data?.usage === 'ready' && loadout.usage
       ? oldest ? `usage since ${dayText(oldest)}` : 'no session logs found'
       : scanFailed ? 'usage not known: the session logs could not be scanned' : 'Scanning session logs…'
-  const unknown = hasUnknown(all)
+  const more = (f: McpFilter) => mayBeMore(all, f, mcp.data?.rulesRead ?? true)
   const agents = all[0]?.slots.map((s) => s.agent) ?? []
   const missingAgent =
     (filter.kind === 'missingIn' && agents.find((a) => a.id === filter.agent)) || agents.toSorted((a, b) => counts.missingIn[b.id] - counts.missingIn[a.id])[0]
 
   // A chip with nothing behind it is not drawn; with a file unread it says "?", because the file could change that.
   const chip = (kind: Exclude<McpFilter['kind'], 'all' | 'missingIn'>, label: string, dot = false) =>
-    (counts[kind] > 0 || unknown || filter.kind === kind) && (
+    (counts[kind] > 0 || more({ kind }) || filter.kind === kind) && (
       <Chip
         pressed={filter.kind === kind}
         dot={dot}
-        count={counts[kind] === 0 && unknown ? '?' : counts[kind]}
-        title={counts[kind] === 0 && unknown ? 'Not known: some files could not be read' : undefined}
+        count={countText(counts[kind], more({ kind }))}
+        title={more({ kind }) ? 'Not known in full: some files could not be read' : undefined}
         onClick={() => setFilter({ kind })}
       >
         {label}
@@ -104,15 +104,15 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
 
   const remove = (r: McpRow, agentIds: string[]) => {
     setRemoving(null)
-    void loadout.write('mcp.remove', { id: r.key, agents: agentIds }, r.name)
+    void loadout.write('mcp.remove', { id: r.key, agents: agentIds })
   }
   const toggle = (r: McpRow, { agent, toggle }: McpSlot) => {
-    if (toggle.does === 'copy') void loadout.write('mcp.copy', { id: r.key, to: agent.id }, r.name)
+    if (toggle.does === 'copy') void loadout.write('mcp.copy', { id: r.key, to: agent.id })
     if (toggle.does === 'remove') remove(r, [agent.id])
     if (toggle.does === 'ask') setRemoving({ key: r.key, agents: toggle.agents })
   }
   const setEnabled = (r: McpRow, { agent }: McpSlot, enabled: boolean, project?: string) =>
-    void loadout.write('mcp.setEnabled', { id: r.key, agent: agent.id, ...(project ? { project } : {}), enabled }, r.name)
+    void loadout.write('mcp.setEnabled', { id: r.key, agent: agent.id, ...(project ? { project } : {}), enabled })
 
   return (
     <>
@@ -145,7 +145,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                 )
               ) : (
                 <div className="flex flex-col gap-1 tabular-nums">
-                  <h1 className="text-xl font-medium">{headline(all, projects, short)}</h1>
+                  <h1 className="text-xl font-medium">{headline(all, projects, short, mcp.data.rulesRead)}</h1>
                   <p className="text-muted-foreground">{subtitle(all, usage)}</p>
                 </div>
               )}
@@ -159,12 +159,12 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                     {chip('scriptMissing', 'Script missing', true)}
                     {chip('off', 'Turned off somewhere')}
                     {chip('neverRan', 'Never ran')}
-                    {agents.length > 1 && missingAgent && (unknown || filter.kind === 'missingIn' || counts.missingIn[missingAgent.id] > 0) && (
+                    {agents.length > 1 && missingAgent && (more({ kind: 'missingIn', agent: missingAgent.id }) || filter.kind === 'missingIn' || counts.missingIn[missingAgent.id] > 0) && (
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
                             <Chip pressed={filter.kind === 'missingIn'}>
-                              Missing in {missingAgent.name} <span className="tabular-nums">{counts.missingIn[missingAgent.id] === 0 && unknown ? '?' : counts.missingIn[missingAgent.id]}</span>
+                              Missing in {missingAgent.name} <span className="tabular-nums">{countText(counts.missingIn[missingAgent.id], more({ kind: 'missingIn', agent: missingAgent.id }))}</span>
                               <ChevronDown strokeWidth={1.75} />
                             </Chip>
                           }
@@ -173,7 +173,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                           {agents.map((a) => (
                             <DropdownMenuItem key={a.id} onClick={() => setFilter({ kind: 'missingIn', agent: a.id })}>
                               {a.name}
-                              <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{counts.missingIn[a.id]}</span>
+                              <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{countText(counts.missingIn[a.id], more({ kind: 'missingIn', agent: a.id }))}</span>
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuContent>
