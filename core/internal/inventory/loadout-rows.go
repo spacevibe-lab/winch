@@ -40,6 +40,9 @@ type LoadoutRows struct {
 	// what they were without that folder; cliCells count the extra items. Never null.
 	ExtraItems    []Item   `json:"extraItems"`
 	ExtraProblems []string `json:"extraProblems"`
+	// Unreadable says, by registry id, for which kinds some of the CLI's folders or files could not be read. A CLI that
+	// has an item may then hold another copy no row lists; one without it has the cliCell unknown. Omitted when empty.
+	Unreadable map[string][]Kind `json:"unreadable,omitempty"`
 }
 
 // BuildLoadoutRows is LoadoutData.build and the per-row flags of LoadoutRows.build, from one raw snapshot and
@@ -112,7 +115,7 @@ func buildLoadoutRows(raw Snapshot, in usage.Input, now time.Time, firstSeen map
 	return LoadoutRows{
 		Usage: in.State, Items: attached.Items, Hooks: attached.Hooks, Problems: attached.Problems,
 		Events: attached.Events, Roots: attached.Roots, CountsByScope: counts, RowFlags: flags, Folders: readers.folders,
-		ExtraItems: readers.extra, ExtraProblems: extraProblems,
+		ExtraItems: readers.extra, ExtraProblems: extraProblems, Unreadable: raw.unreadable.wire(),
 	}
 }
 

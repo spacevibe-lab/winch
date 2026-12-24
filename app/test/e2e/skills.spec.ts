@@ -347,6 +347,36 @@ test('says a folder could not be read instead of calling its skills missing', as
   }
 })
 
+// Codex reads two skills folders. With one locked, the copy in the other can go, but a copy in the locked one stays.
+for (const [lockedName, locked, open_] of [
+  ['its own folder', ['.codex', 'skills'], ['.agents', 'skills']],
+  ['the shared folder', ['.agents', 'skills'], ['.codex', 'skills']],
+] as const) {
+  test(`does not say Codex loses a skill while ${lockedName} cannot be read`, async () => {
+    const copy = (folder: readonly string[]) => join(home.dir, ...folder, 'two-homes')
+    for (const folder of [locked, open_]) {
+      mkdirSync(copy(folder), { recursive: true })
+      writeFileSync(join(copy(folder), 'SKILL.md'), '---\nname: two-homes\ndescription: In both Codex folders\n---\nBody\n')
+    }
+    chmodSync(join(home.dir, ...locked), 0o000)
+    try {
+      await open()
+      await row('two-homes').getByRole('button', { name: 'Remove two-homes from Codex…' }).click()
+      const dialog = page.getByRole('alertdialog')
+      await expect(dialog).toContainText('Codex may still have it, because some of its files could not be read.')
+      await expect(dialog).not.toContainText('will no longer have it')
+      await expect(dialog.getByRole('list', { name: 'Removes' })).toHaveText(`~/${open_.join('/')}/two-homes`)
+      await shot(`remove-unreadable-${locked[0].slice(1)}`)
+      await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
+      await expect(row('two-homes')).toHaveCount(0)
+      expect(existsSync(copy(open_))).toBe(false)
+    } finally {
+      chmodSync(join(home.dir, ...locked), 0o755)
+    }
+    expect(existsSync(join(copy(locked), 'SKILL.md'))).toBe(true)
+  })
+}
+
 test('lays the panel over the list in the smallest window', async () => {
   await open()
   await page.setViewportSize({ width: 960, height: 600 })

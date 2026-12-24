@@ -112,3 +112,32 @@ func TestCLICellsUnknownWhenAgentsSkillsCannotBeRead(t *testing.T) {
 		t.Errorf("the v5 problems changed: %v", rows.Problems)
 	}
 }
+
+// A CLI that has a skill in one folder may have another copy in a folder that cannot be read. The skill's cell cannot say
+// so, because it says what was found, so loadout.rows names the CLI and the kind (MXR-237).
+func TestRowsNameTheKindsThatCouldNotBeRead(t *testing.T) {
+	requireNotRoot(t)
+	for _, c := range []struct{ denied, open string }{
+		{".codex/skills", ".agents/skills"},
+		{".agents/skills", ".codex/skills"},
+	} {
+		t.Run(c.denied, func(t *testing.T) {
+			h := newTempHome(t)
+			h.write(c.denied+"/both/SKILL.md", skillFile("both"))
+			h.write(c.open+"/both/SKILL.md", skillFile("both"))
+			before := BuildLoadoutRows(Read(h.roots()), usage.Scanning, mustTime(t, "2026-11-02T00:00:00Z"))
+			if before.Unreadable != nil {
+				t.Fatalf("unreadable = %v before the folder is denied", before.Unreadable)
+			}
+			denyFolder(t, h.path(c.denied))
+			rows := BuildLoadoutRows(Read(h.roots()), usage.Scanning, mustTime(t, "2026-11-02T00:00:00Z"))
+			found := append(slices.Clone(rows.Items), rows.ExtraItems...)
+			if len(found) != 1 || found[0].CLICells["codex"].State != CLICellScanning {
+				t.Fatalf("items: %+v", found)
+			}
+			if len(rows.Unreadable) != 1 || !slices.Equal(rows.Unreadable["codex"], []Kind{KindSkill}) {
+				t.Errorf("unreadable = %v, want codex: skill", rows.Unreadable)
+			}
+		})
+	}
+}

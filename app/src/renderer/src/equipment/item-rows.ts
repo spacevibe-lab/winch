@@ -22,6 +22,7 @@ export interface Slot {
   agent: RegistryAgent
   state: SlotState
   cell: ItemCell
+  partlyRead: boolean // some of the agent's files could not be read, so it may have a copy that is not listed
   folders: string[] // where the agent reads it; the item's own path when it reads more than one copy
   copyTo: string | null // the folder a copy would go into; null when no copy can be made
   copyBlocked: string | null // why a missing item cannot be copied, when the reason is not `readOnly`
@@ -163,7 +164,8 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       const reported = first.cliCells[agent.id] ?? { state: 'missing' }
       const cell: ItemCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
       const read = members.filter((m) => m.readers.includes(agent.id))
-      const base = { agent, cell, folders: [], copyTo: null, copyBlocked: null, alsoReads: [], copyDrops: null }
+      const partlyRead = loadout.unreadable?.[agent.id]?.includes(kind) ?? false
+      const base = { agent, cell, partlyRead, folders: [], copyTo: null, copyBlocked: null, alsoReads: [], copyDrops: null }
       if (read.length > 0) {
         const folderOf = (m: Member) => items.get(m.id)!.folder
         const own = read.some((m) => folders.find((f) => f.path === folderOf(m))?.ownedBy === agent.id)
@@ -293,7 +295,8 @@ export interface RemovalPlan {
   agents: string[] // the agents asked for, and every agent that reads one of the same files
   paths: string[] // every folder, file and link that goes, as each agent reads it
   places: number // how many that is on disk: a linked skills folder gives one place two paths
-  lost: string[] // agents that no longer have the item
+  lost: string[] // agents that lose every copy the core lists for them
+  unsure: string[] // those of `lost` that may still have a copy where Winch could not read
   stillHave: string[] // agents that keep it
   also: string[] // the other rows that lose a copy, because it stands on one that goes: by name, with the kind when it is another
   blocked: string | null // why the core would refuse
@@ -318,6 +321,7 @@ export function planRemoval(row: PlainRow, copies: Copies, agentIds: string[]): 
       paths: [...new Set(going.map((m) => m.path))],
       places: new Set(going.map((m) => m.trail[0])).size,
       lost,
+      unsure: row.slots.filter((s) => s.partlyRead && lost.includes(s.agent.id)).map((s) => s.agent.id),
       stillHave: row.slots.filter((s) => holds(s) && !lost.includes(s.agent.id)).map((s) => s.agent.id),
       also: [...new Set(going.filter((m) => m.key !== row.key).map(named))],
       blocked,

@@ -49,6 +49,7 @@ export interface LoadoutRows {
   problems: string[]
   extraProblems: string[]
   folders: Folder[]
+  unreadable?: Record<string, Folder['kind'][]> // by agent: the kinds some of whose folders or files could not be read
   roots: Record<string, string>
 }
 

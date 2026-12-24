@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   agentsOnMac,
+  allCopies,
   buildItemRows,
   countFilters,
   filterRows,
   lastUsed,
+  planRemoval,
   shortPath,
   sortRows,
 } from '../../src/renderer/src/equipment/item-rows'
@@ -123,6 +125,23 @@ describe('buildItemRows', () => {
   it('says unknown, not missing, for a folder that could not be read', () => {
     const [row] = rowsOf(loadout([item('x', 'claude', { claude: ran(1, '2026-12-21'), codex: { state: 'unknown' } })]))
     expect(row.slots[1]).toMatchObject({ state: 'unknown', copyTo: null })
+  })
+})
+
+describe('planRemoval', () => {
+  const cells = { claude: ran(1, '2026-12-21'), codex: ran(1, '2026-12-21') }
+  const l = loadout([item('x', 'claude', cells), item('x', 'codex', cells)])
+  const plan = (unreadable: LoadoutRows['unreadable'], agents: string[]) => {
+    const rows = { ...l, unreadable }
+    return planRemoval(rowsOf(rows)[0], allCopies(rows), agents)
+  }
+  it('is not sure an agent loses a skill when some of its skills could not be read', () => {
+    expect(plan({ codex: ['skill'] }, ['claude', 'codex'])).toMatchObject({ lost: ['claude', 'codex'], unsure: ['codex'] })
+  })
+  it('is sure when what could not be read is of another kind, or of an agent that keeps it', () => {
+    expect(plan(undefined, ['codex']).unsure).toEqual([])
+    expect(plan({ codex: ['agent', 'hook'] }, ['codex']).unsure).toEqual([])
+    expect(plan({ codex: ['skill'] }, ['claude']).unsure).toEqual([])
   })
 })
 

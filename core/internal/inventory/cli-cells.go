@@ -247,6 +247,23 @@ func (u unreadableKinds) markIf(cond bool, cli CLI, kinds ...Kind) unreadableKin
 
 func (u unreadableKinds) has(cli CLI, kind Kind) bool { return u[cli][kind] }
 
+// wire is u for loadout.rows: the kinds per CLI in a fixed order, nil when everything was read.
+func (u unreadableKinds) wire() map[string][]Kind {
+	var out map[string][]Kind
+	for cli := range u {
+		for _, kind := range []Kind{KindSkill, KindAgent, KindHook} {
+			if !u.has(cli, kind) {
+				continue
+			}
+			if out == nil {
+				out = map[string][]Kind{}
+			}
+			out[string(cli)] = append(out[string(cli)], kind)
+		}
+	}
+	return out
+}
+
 func derefInt(p *int) int {
 	if p == nil {
 		return 0
