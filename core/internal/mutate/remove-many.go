@@ -27,18 +27,19 @@ type RemoveManyResult struct {
 
 // RemoveMany removes every member in ids (Go API of loadout.removeMany).
 func RemoveMany(r roots.Roots, ids []string) (RemoveManyResult, error) {
-	return removeMany(context.Background(), r, ids)
+	return removeMany(context.Background(), r, ids, false)
 }
 
-func removeMany(ctx context.Context, r roots.Roots, ids []string) (RemoveManyResult, error) {
-	return lockedContext(ctx, r, func(tx *Tx) (RemoveManyResult, error) { return tx.removeMany(ids) })
+func removeMany(ctx context.Context, r roots.Roots, ids []string, dead bool) (RemoveManyResult, error) {
+	return lockedContext(ctx, r, func(tx *Tx) (RemoveManyResult, error) { return tx.removeMany(ids, dead) })
 }
 
 // removeMany refuses, before anything changes, what the single paths refuse: an id that is gone (404), a plugin or
 // project member (403), a hook that changed (409, inside the one edit of its file). And one rule of its own: a member
 // whose file another member also reaches (a link to it, or the same folder under another spelling) goes only when that
-// member is in ids too (409, naming every reader), so nothing is left dangling that the caller did not pick.
-func (tx *Tx) removeMany(ids []string) (RemoveManyResult, error) {
+// member is in ids too (409, naming every reader), so nothing is left dangling that the caller did not pick. With dead,
+// every id has to be a hook whose scripts are still missing (409): the person was told so.
+func (tx *Tx) removeMany(ids []string, dead bool) (RemoveManyResult, error) {
 	if err := tx.PrepareMutation(); err != nil {
 		return RemoveManyResult{}, err
 	}
@@ -61,14 +62,25 @@ func (tx *Tx) removeMany(ids []string) (RemoveManyResult, error) {
 			items = append(items, m.Items[i])
 			continue
 		}
-		if i := slices.IndexFunc(m.Hooks, func(hook inventory.Hook) bool { return hook.ID == id }); i >= 0 {
-			if err := requireRemovable(m.Hooks[i].Removable, m.Hooks[i].Scope); err != nil {
+		// A hook written twice in its file has one id, so the id takes every copy: the agent would still run the rest.
+		found := false
+		for _, hook := range m.Hooks {
+			if hook.ID != id {
+				continue
+			}
+			if err := requireRemovable(hook.Removable, hook.Scope); err != nil {
 				return RemoveManyResult{}, err
 			}
-			hooks = append(hooks, m.Hooks[i])
+			hooks = append(hooks, hook)
+			found = true
+		}
+		if found {
 			continue
 		}
 		return RemoveManyResult{}, fail(msgRefreshList, coreerr.StatusNotFound)
+	}
+	if dead && (len(items) > 0 || slices.ContainsFunc(hooks, func(hook inventory.Hook) bool { return !hook.Dead })) {
+		return RemoveManyResult{}, fail("A script of these hooks is back, so nothing was removed. Check the list again.", coreerr.StatusConflict)
 	}
 	for _, item := range items {
 		going := expandRemoval(m.Items, []inventory.Item{item})
@@ -147,7 +159,7 @@ func (tx *Tx) removeHooks(hooks []inventory.Hook) ([]Op, error) {
 }
 
 // lostByMany are the CLIs that lose at least one item or hook, in registry order: for an item row, a CLI that read it
-// and reads none of its members any more; for a hook, its CLI unless another hook of the same row stays in that CLI.
+// and reads none of its members any more; for a hook, its CLI unless another copy of it, with the same matcher, stays in that CLI.
 func lostByMany(m inventory.Members, items []inventory.Item, hooks []inventory.Hook, gone map[string]bool) []string {
 	seen := map[string]bool{}
 	rows := map[string]bool{}
@@ -163,7 +175,7 @@ func lostByMany(m inventory.Members, items []inventory.Item, hooks []inventory.H
 	}
 	for _, hook := range hooks {
 		stays := slices.ContainsFunc(m.Hooks, func(other inventory.Hook) bool {
-			return other.Key() == hook.Key() && other.CLI == hook.CLI && !gone[other.ID]
+			return other.Key() == hook.Key() && deref(other.Matcher) == deref(hook.Matcher) && other.CLI == hook.CLI && !gone[other.ID]
 		})
 		if !stays {
 			seen[string(hook.CLI)] = true
@@ -186,7 +198,7 @@ func manyLabel(items []inventory.Item, hooks []inventory.Hook, lost []string) st
 		count[item.Kind][item.Key()] = true
 	}
 	for _, hook := range hooks {
-		count[inventory.KindHook][hook.Key()] = true
+		count[inventory.KindHook][hook.Key()+"|"+deref(hook.Matcher)] = true
 	}
 	total := len(count[inventory.KindSkill]) + len(count[inventory.KindAgent]) + len(count[inventory.KindHook])
 	// No CLI lost anything when every member removed was a second copy: the label says a copy went.

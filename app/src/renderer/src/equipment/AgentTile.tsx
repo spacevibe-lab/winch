@@ -4,7 +4,12 @@ import { AgentMark } from '@/components/agent-mark'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { holds, type Slot } from './item-rows'
 
-export function slotTitle(slot: Slot): string {
+// What the logo needs of a slot; the Hooks page has slots of its own. `title` replaces the words for the state, and
+// `hint` is said after "Copy to <agent>".
+export type TileSlot = Pick<Slot, 'agent' | 'state' | 'toggle'> & Partial<Pick<Slot, 'alsoReads' | 'copyDrops'>> & { title?: string; hint?: string }
+
+export function slotTitle(slot: TileSlot): string {
+  if (slot.title) return `${slot.agent.name}: ${slot.title}`
   switch (slot.state) {
     case 'has':
       return `${slot.agent.name}: has it`
@@ -21,7 +26,7 @@ export function slotTitle(slot: Slot): string {
 
 // One agent's logo: in its own colour when it has the item, grey when not, empty when Winch cannot say. The frame, filled
 // or dashed, means a click does something; "?" keeps a dashed one.
-export function AgentTile({ slot, className }: { slot: Slot; className?: string }) {
+export function AgentTile({ slot, className }: { slot: TileSlot; className?: string }) {
   if (slot.state === 'notRead') return <span className={cn('size-6', className)} role="img" aria-label={slotTitle(slot)} />
   const has = holds(slot)
   const framed = slot.toggle.does !== 'none' || slot.state === 'unknown'
@@ -48,20 +53,20 @@ export function AgentTile({ slot, className }: { slot: Slot; className?: string 
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
-function hint({ toggle, alsoReads, copyDrops }: Slot): string | null {
+function hint({ toggle, alsoReads = [], copyDrops, hint: more }: TileSlot): string | null {
   if (toggle.does !== 'copy') return toggle.why ?? null
   const also = alsoReads.length > 0 && `${list.format(alsoReads)} ${alsoReads.length === 1 ? 'reads' : 'read'} it too`
-  return [also, copyDrops && 'some fields are dropped'].filter(Boolean).join(' · ') || null
+  return [more, also, copyDrops && 'some fields are dropped'].filter(Boolean).join(' · ') || null
 }
 
 // The logo as a switch, the one control every equipment page uses: a click gives the item to the agent or takes it away.
 // It turns into "+" or "−" under the pointer. `tabbable` is false in a list, where the detail panel is the keyboard path.
-export function AgentToggle({ slot, item, busy, tabbable = false, onToggle }: {
-  slot: Slot
+export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = false, onToggle }: {
+  slot: S
   item: string
   busy: boolean
   tabbable?: boolean
-  onToggle: (slot: Slot) => void
+  onToggle: (slot: S) => void
 }) {
   const { agent, toggle } = slot
   if (slot.state === 'notRead') return <AgentTile slot={slot} />

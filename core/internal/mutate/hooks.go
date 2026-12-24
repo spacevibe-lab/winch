@@ -22,15 +22,21 @@ import (
 // AddHook adds one hook to the hook file of each CLI. It is Go API only, never an RPC method (G-fix.16): a hook
 // written for Codex is skipped by Codex until it is trusted.
 func AddHook(r roots.Roots, clis []usage.CLI, event string, matcher *string, command string, timeout *float64) (Entry, error) {
+	command = textjs.Trim(command)
+	if matcher != nil {
+		trimmed := textjs.Trim(*matcher)
+		matcher = &trimmed
+	}
 	return locked(r, func(tx *Tx) (Entry, error) { return tx.addHook(clis, event, matcher, command, timeout) })
 }
+
+// addHook writes the command and matcher as they are: a copy must keep the exact text, which is the hook's identity.
 
 func (tx *Tx) addHook(clis []usage.CLI, event string, matcher *string, command string, timeout *float64) (Entry, error) {
 	if err := tx.PrepareMutation(); err != nil {
 		return Entry{}, err
 	}
-	command = textjs.Trim(command)
-	if err := need(command != "", "Enter the command this hook runs."); err != nil {
+	if err := need(textjs.Trim(command) != "", "Enter the command this hook runs."); err != nil {
 		return Entry{}, err
 	}
 	if err := requireCLIs(clis); err != nil {
@@ -42,12 +48,8 @@ func (tx *Tx) addHook(clis []usage.CLI, event string, matcher *string, command s
 			return Entry{}, err
 		}
 	}
-	if matcher != nil {
-		trimmed := textjs.Trim(*matcher)
-		matcher = &trimmed
-		if trimmed == "" {
-			matcher = nil
-		}
+	if matcher != nil && *matcher == "" {
+		matcher = nil
 	}
 	hook, err := hookValue(command, timeout)
 	if err != nil {
@@ -213,6 +215,16 @@ func (tx *Tx) undoByHooks(file string, ops []Op) (putBack, error) {
 		mode = info.Mode().Perm()
 	}
 	edit, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+		// A removed hook that is back in the file (copied from the other CLI, or typed in) must not be added a second
+		// time. Asked before the first is added, so a hook that was removed twice in one entry comes back twice.
+		for _, op := range ops {
+			event, _ := op.str("event")
+			matcher, _ := op.str("matcher")
+			hook, _ := op.JSON.Member("hook")
+			if command, ok := commandOf(hook); ok && op.Type() == "hook-removed" && hasHook(doc, event, matcher, command) {
+				return nil, fail("This hook is already back in "+file+". Undo the later change first.", coreerr.StatusConflict)
+			}
+		}
 		for _, op := range ops {
 			event, hasEvent := op.str("event")
 			hook, hasHook := op.JSON.Member("hook")

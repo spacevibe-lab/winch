@@ -63,6 +63,8 @@ const loadout = (items: InventoryItem[], extraItems: InventoryItem[] = [], folde
   extraItems,
   problems: [],
   extraProblems: [],
+  hooks: [],
+  events: {},
   folders,
   roots: { claude: '/h/.claude', codex: '/h/.codex' },
 })

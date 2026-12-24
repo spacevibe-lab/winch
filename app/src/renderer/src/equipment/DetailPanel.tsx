@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
-import { Copy, X } from 'lucide-react'
+import { Copy } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { AgentToggle } from './AgentTile'
+import { PanelFrame, readOnlyText } from './PanelFrame'
 import { holds, type ItemRow, type Slot } from './item-rows'
 
 function Folder({ path }: { path: string }) {
@@ -56,7 +56,6 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
   )
 }
 
-// The selected row's panel: docked on the right of a wide page, laid over the list on a narrow one.
 export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onClose, onToggle, onRemove }: {
   row: ItemRow
   removeBlocked: string | null // why Remove is not offered; null when it is
@@ -69,65 +68,30 @@ export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onCl
   onRemove: () => void
 }) {
   const max = Math.max(0, ...row.slots.map((s) => (s.cell.state === 'counted' ? s.cell.sessions : 0)))
-  const panel = useRef<HTMLElement>(null)
-  // A write disables or removes the button that had the focus; keep the focus in the panel so Escape still closes it.
-  useEffect(() => {
-    if (!busy && document.activeElement === document.body) panel.current?.focus({ preventScroll: true })
-  }, [busy])
-  // A toast that closes takes the focus with it, to the page itself; Escape has to work from there too.
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && document.activeElement === document.body && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
   const origin = row.readOnly === 'plugin' ? `From the ${row.owner} plugin` : row.project ? `Project ${noun} · ${short(row.project)}` : `Global ${noun}`
   return (
-    <aside
-      ref={panel}
-      tabIndex={-1}
-      aria-label={row.name}
-      className="absolute inset-y-0 right-0 z-30 flex w-full max-w-90 flex-col border-l bg-background outline-none @[920px]:static @[920px]:z-auto @[920px]:w-90 @[920px]:shrink-0"
-      onKeyDown={(e) => e.key === 'Escape' && onClose()}
+    <PanelFrame
+      name={row.name}
+      busy={busy}
+      removeBlocked={removeBlocked && readOnlyText(row.readOnly, removeBlocked)}
+      onRemove={onRemove}
+      onClose={onClose}
     >
-      <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b pr-3 pl-5">
-        <h2 className="truncate font-medium">{row.name}</h2>
-        <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
-          <X strokeWidth={1.75} />
-        </Button>
+      <div className="flex flex-col gap-1">
+        <p className="break-words">{row.description || 'No description'}</p>
+        <p className="text-xs break-words text-muted-foreground">{origin}</p>
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">
-        <div className="flex flex-col gap-1">
-          <p className="break-words">{row.description || 'No description'}</p>
-          <p className="text-xs break-words text-muted-foreground">{origin}</p>
+      <section className="flex flex-col gap-2">
+        <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
+          <h3 className="text-2xs font-medium">Agents</h3>
+          {since && <span className="text-xs">Sessions since {since}</span>}
         </div>
-        <section className="flex flex-col gap-2">
-          <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
-            <h3 className="text-2xs font-medium">Agents</h3>
-            {since && <span className="text-xs">Sessions since {since}</span>}
-          </div>
-          <ul className="flex flex-col">
-            {row.slots.map((slot) => (
-              <SlotLine key={slot.agent.id} slot={slot} item={row.name} copyFrom={row.copyFrom} max={max} busy={busy} short={short} onToggle={onToggle} />
-            ))}
-          </ul>
-        </section>
-      </div>
-      <div className="flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
-        <span className="text-xs text-muted-foreground">
-          {!removeBlocked
-            ? 'You can undo this.'
-            : row.readOnly === 'project'
-              ? 'Read-only: it belongs to a project.'
-              : row.readOnly === 'plugin'
-                ? 'Read-only: it belongs to a plugin.'
-                : `Cannot be removed: ${removeBlocked}`}
-        </span>
-        {!removeBlocked && (
-          <Button variant="outline" disabled={busy} onClick={onRemove}>
-            Remove…
-          </Button>
-        )}
-      </div>
-    </aside>
+        <ul className="flex flex-col">
+          {row.slots.map((slot) => (
+            <SlotLine key={slot.agent.id} slot={slot} item={row.name} copyFrom={row.copyFrom} max={max} busy={busy} short={short} onToggle={onToggle} />
+          ))}
+        </ul>
+      </section>
+    </PanelFrame>
   )
 }
