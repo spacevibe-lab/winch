@@ -107,6 +107,29 @@ export const hooksStates: PageStates = {
       },
     },
     {
+      name: 'remove-long-dialog',
+      about: 'Remove… on the hook with a very long name and matcher',
+      home: longNames,
+      go: async (page) => {
+        await select(LONG)(page)
+        await page.getByRole('button', { name: 'Remove…', exact: true }).click()
+      },
+    },
+    {
+      name: 'remove-files-dialog',
+      about: 'Remove N hooks… on hooks with a missing script in two files, one of the names very long',
+      size: [960, 600],
+      home: (home) => {
+        addMockHooks(home)
+        edit(codexOf(home), (c) => c.hooks.Stop.push({ hooks: [{ type: 'command', command: `sh '${home.dir}/work/gone.sh'` }, { type: 'command', command: `sh '${home.dir}/work/${LONG}'` }] }))
+      },
+      go: async (page) => {
+        await missing(page)
+        await page.getByRole('button', { name: /^Remove 4 hooks/ }).click()
+        await expect(page.getByRole('alertdialog')).toBeVisible()
+      },
+    },
+    {
       name: 'removed-toast',
       about: 'just after a hook was removed from Codex: the toast with Undo, a panel open',
       home: addMockHooks,
@@ -140,7 +163,7 @@ export const hooksStates: PageStates = {
         chmodSync(codexOf(home), 0o000)
       },
     },
-    { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec sleep 60\n', open: false },
+    { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
     { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },
   ],
 }

@@ -36,9 +36,9 @@ export function PanelFrame({ name, mono = false, removeBlocked, busy, onClose, o
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
       <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b pr-3 pl-5">
-        <h2 className={cn('truncate', mono ? 'font-mono text-xs' : 'font-medium')}>{name}</h2>
+        <h2 className={cn('truncate', mono ? 'font-mono text-xs' : 'font-medium')} title={name}>{name}</h2>
         <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
-          <X strokeWidth={1.75} />
+          <X className="size-3.5" strokeWidth={1.75} />
         </Button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-5">{children}</div>

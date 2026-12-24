@@ -34,6 +34,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast font-sans! text-sm!",
+          content: "min-w-0",
+          description: "text-xs! text-muted-foreground! wrap-anywhere",
           // The Undo of every write is an outline button (EP-R3).
           actionButton: "h-7! rounded-lg! border! border-solid! border-input! bg-card! px-2.5! text-sm! font-medium! text-foreground! hover:bg-raised!",
         },

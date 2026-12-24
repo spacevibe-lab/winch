@@ -1,6 +1,7 @@
 package inventory
 
 import (
+	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -25,8 +26,10 @@ type jsonStatus int
 
 const (
 	jsonMissing jsonStatus = iota
-	// jsonUnreadable: exists but cannot be opened or read (permission, a folder, a FIFO, an I/O error).
+	// jsonUnreadable: exists but cannot be opened or read (a folder, a FIFO, an I/O error).
 	jsonUnreadable
+	// jsonDenied: exists but its permissions, or a folder's on the way to it, keep Winch out.
+	jsonDenied
 	jsonTooLarge
 	jsonInvalid
 	jsonValue
@@ -65,6 +68,9 @@ func readJSON(path string) (ojson.Value, jsonStatus) {
 		if fsx.PathPresence(path) == fsx.Missing {
 			return ojson.Value{}, jsonMissing
 		}
+		if errors.Is(err, fs.ErrPermission) {
+			return ojson.Value{}, jsonDenied
+		}
 		return ojson.Value{}, jsonUnreadable
 	}
 	defer f.Close()
@@ -92,6 +98,8 @@ func unusableReason(status jsonStatus) string {
 		return "is too large to read"
 	case jsonUnreadable:
 		return "cannot be read"
+	case jsonDenied:
+		return "cannot be read (permission denied)"
 	}
 	return ""
 }

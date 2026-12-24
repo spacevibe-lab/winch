@@ -44,7 +44,7 @@ export function AppSidebar({ active, onSelect, scan, now }: {
   now: Date
 }) {
   return (
-    <Sidebar collapsible="none" className="gap-3 border-r border-sidebar-border p-3">
+    <Sidebar collapsible="none" className="gap-3 short:gap-1 border-r border-sidebar-border p-3">
       <SidebarHeader className="gap-0 p-0">
         <div className="h-7" data-drag />
         <div className="flex items-center gap-2 px-2 pt-1">
@@ -54,7 +54,7 @@ export function AppSidebar({ active, onSelect, scan, now }: {
           <span className="font-medium text-foreground">Winch</span>
         </div>
       </SidebarHeader>
-      <SidebarContent className="gap-4 pt-1">
+      <SidebarContent className="gap-4 pt-1 short:gap-2 short:pt-0 short:[&_[data-slot=sidebar-group-label]]:pb-0 short:[&_[data-slot=sidebar-menu-button]]:h-7">
         {NAV_GROUPS.map((group) => (
           <SidebarGroup key={group.label ?? 'top'}>
             {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}

@@ -58,7 +58,7 @@ func TestUnreadablePluginHooksFileIsReported(t *testing.T) {
 	h.write(".claude/settings.json", `{"enabledPlugins": {"acme@market": true}}`)
 	chmod000(t, hooks)
 	inv := Read(h.roots())
-	if want := hooks + " cannot be read, so the hooks of the plugin acme are not shown."; !hasProblem(inv, want) {
+	if want := hooks + " cannot be read (permission denied), so the hooks of the plugin acme are not shown."; !hasProblem(inv, want) {
 		t.Errorf("problems = %q", inv.Problems)
 	}
 }

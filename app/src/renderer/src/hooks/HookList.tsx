@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, Lock } from 'lucide-react'
 import { cn } from 'cn'
 import { AgentToggle } from '../equipment/AgentTile'
@@ -22,14 +22,18 @@ export function HookList({ rows, selected, now, busy, onSelect, onToggle }: {
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const at = rows.findIndex((r) => r.key === selected)
+  // Where the keyboard is: the selected row, else the one selected last, else the first.
+  const [lastSelected, setLastSelected] = useState(selected)
+  const cursor = at >= 0 ? at : Math.max(rows.findIndex((r) => r.key === lastSelected), 0)
   const strip = { width: Math.max((rows[0]?.slots.length ?? 0) * 28, 56) }
 
   useEffect(() => {
+    if (selected) setLastSelected(selected)
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [selected])
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const to = { ArrowDown: Math.min(at + 1, rows.length - 1), ArrowUp: Math.max(at - 1, 0), Home: 0, End: rows.length - 1 }[e.key]
+    const to = { ArrowDown: Math.min(cursor + 1, rows.length - 1), ArrowUp: Math.max(cursor - 1, 0), Enter: cursor, ' ': cursor, Home: 0, End: rows.length - 1 }[e.key]
     if (e.key === 'Escape') onSelect(null)
     if (to === undefined) return
     e.preventDefault()
@@ -49,8 +53,8 @@ export function HookList({ rows, selected, now, busy, onSelect, onToggle }: {
         role="listbox"
         aria-label="Hooks"
         tabIndex={0}
-        aria-activedescendant={at >= 0 ? `row-${at}` : undefined}
-        className="group/listbox flex flex-col rounded-b-xl outline-none focus-visible:not-has-aria-selected:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        aria-activedescendant={`row-${cursor}`}
+        className="group/listbox flex flex-col rounded-b-xl outline-none"
         onKeyDown={onKeyDown}
       >
         {[...Map.groupBy(rows, (r) => r.event)].map(([event, own]) => (
@@ -70,15 +74,15 @@ export function HookList({ rows, selected, now, busy, onSelect, onToggle }: {
                   role="option"
                   aria-selected={i === at}
                   data-name={row.name}
-                  className={cn(ROW, 'group-last/event:last:border-b-0')}
+                  className={cn(ROW, 'group-last/event:last:border-b-0', i === cursor && 'group-focus-visible/listbox:ring-2 group-focus-visible/listbox:ring-ring group-focus-visible/listbox:ring-inset')}
                   // Opening the panel can move the list, so the second click of a double click may land on another row.
                   onClick={(e) => e.detail < 2 && onSelect(row.key)}
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-center gap-2">
-                      <span className="truncate font-mono text-xs">{row.name}</span>
+                      <span className="truncate font-mono text-xs" title={row.name}>{row.name}</span>
                       {row.matcher && (
-                        <span className="flex h-5 max-w-1/2 shrink-0 items-center rounded-sm border border-input px-1.5 font-mono text-2xs text-muted-foreground" title="Matcher">
+                        <span className="flex h-5 max-w-1/2 shrink-0 items-center rounded-sm border border-input px-1.5 font-mono text-2xs text-muted-foreground" title={`Matcher: ${row.matcher}`}>
                           <span className="truncate">{row.matcher}</span>
                         </span>
                       )}

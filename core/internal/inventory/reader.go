@@ -82,8 +82,8 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 			problems = append(problems, c.r.HookFile+" is not valid JSON, so its hooks cannot be shown or changed.")
 		case jsonTooLarge:
 			problems = append(problems, c.r.HookFile+" is too large to read, so its hooks cannot be shown.")
-		case jsonUnreadable:
-			problems = append(problems, c.r.HookFile+" cannot be read, so its hooks cannot be shown.")
+		case jsonUnreadable, jsonDenied:
+			problems = append(problems, c.r.HookFile+" "+unusableReason(status)+", so its hooks cannot be shown.")
 		}
 	}
 
@@ -134,15 +134,10 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 		for _, name := range []string{"settings.json", "settings.local.json"} {
 			file := textjs.JoinPath(dir, name)
 			config, status := readJSON(file)
-			switch status {
-			case jsonValue:
+			if status == jsonValue {
 				hooks = append(hooks, parseHooks(config, Claude, nil, file, &project, &problems, &otherHooks)...)
-			case jsonInvalid:
-				problems = append(problems, file+" is not valid JSON, so its hooks cannot be shown.")
-			case jsonTooLarge:
-				problems = append(problems, file+" is too large to read, so its hooks cannot be shown.")
-			case jsonUnreadable:
-				problems = append(problems, file+" cannot be read, so its hooks cannot be shown.")
+			} else if reason := unusableReason(status); reason != "" {
+				problems = append(problems, file+" "+reason+", so its hooks cannot be shown.")
 			}
 		}
 	}
