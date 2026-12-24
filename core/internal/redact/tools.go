@@ -153,12 +153,21 @@ var tools = func() []tool {
 	}
 }()
 
-// wrappers run the command in their arguments.
-var wrappers = strings.Fields(`sudo doas env exec time nohup nice ionice command builtin timeout gtimeout xargs watch caffeinate arch
-	stdbuf setsid flock su runuser chroot if while until do then else elif ! op doppler dotenv sshpass
-	docker podman nerdctl docker-compose podman-compose kubectl oc ssh`)
+// wrappers run the command in their arguments. The number is how many words of their own, not counting options and
+// their values, can stand in front of it: timeout 5 mysql, docker exec db mysql.
+var wrappers = map[string]int{
+	"sudo": 0, "doas": 0, "env": 0, "exec": 0, "time": 0, "nohup": 0, "nice": 0, "ionice": 0, "command": 0, "builtin": 0,
+	"eval": 0, "xargs": 0, "parallel": 0, "watch": 0, "caffeinate": 0, "arch": 0, "stdbuf": 0, "setsid": 0, "strace": 0,
+	"npx": 0, "bunx": 0, "sshpass": 0, "timeout": 1, "gtimeout": 1, "flock": 1, "chroot": 1, "uv": 1, "poetry": 1, "pnpm": 1,
+	"ssh": 1, "docker": 3, "podman": 3, "nerdctl": 3, "docker-compose": 2, "podman-compose": 2, "kubectl": 2, "oc": 2,
+}
 
-var assignment = regexp.MustCompile(`^\w+=`)
+var (
+	assignment = regexp.MustCompile(`^\w+=`)
+	keywords   = strings.Fields(`if while until do then else elif ! { }`)
+	// runNext is a word that the next command always follows.
+	runNext = strings.Fields(`-- -exec -execdir -ok -okdir --entrypoint`)
+)
 
 // lookBack bounds the text read in front of a program, ownLimit the text behind one that is tried at every place it
 // stands, so that a long line stays quick.
@@ -167,25 +176,100 @@ const (
 	ownLimit = 4096
 )
 
-// runs reports whether the word that ends before is where a command stands, and whether nothing runs it: the name of a
-// folder, a container or a test ("go test ./mysql -parallel 4", "docker run --name mongo") is not one.
-func runs(before string) (ok, direct bool) {
-	before = strings.NewReplacer("\\\r\n", " ", "\\\n", " ").Replace(before[max(0, len(before)-lookBack):])
-	before = before[strings.LastIndexAny(before, ";|&(){\n\"'`\\")+1:]
-	// The folder in front of the name belongs to the word.
-	before = before[:strings.LastIndexAny(before, " \t")+1]
-	words := strings.Fields(before)
-	for len(words) > 0 && assignment.MatchString(words[0]) {
+// wordsBefore splits the command that ends in the middle of text. open is the start of the word it ends in. A quote
+// that is still open holds a command of its own when nested is set (sh -c "a; mysql"), else it is part of that word.
+func wordsBefore(text string, nested bool) (words []string, open string) {
+	var word strings.Builder
+	end := func() {
+		if word.Len() > 0 {
+			words = append(words, word.String())
+			word.Reset()
+		}
+	}
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; c {
+		case '\\':
+			if i++; i < len(text) && text[i] != '\n' && text[i] != '\r' {
+				word.WriteByte(text[i])
+			}
+		case '"', '\'':
+			from := i + 1
+			for i = from; i < len(text) && text[i] != c; i++ {
+				if c == '"' && text[i] == '\\' {
+					i++
+				}
+			}
+			inside := text[from:min(i, len(text))]
+			if i >= len(text) && (nested || strings.ContainsAny(inside, " \t\n;|&(`")) {
+				return wordsBefore(inside, nested)
+			}
+			word.WriteString(inside)
+		case ' ', '\t', '\r':
+			end()
+		case ';', '|', '&', '(', ')', '`', '\n':
+			word.Reset()
+			words = nil
+		default:
+			word.WriteByte(c)
+		}
+	}
+	return words, word.String()
+}
+
+// runs reports whether the program behind before is a command, and not the name of a folder, a container or a test ("go
+// test ./mysql -parallel 4", "docker run --name mongo"). ports says that -p behind it can be a port of its wrapper.
+func runs(before string, quoted bool) (ok, ports bool) {
+	words, open := wordsBefore(before[max(0, len(before)-lookBack):], !quoted)
+	if option, _, found := strings.Cut(open, "="); found {
+		return option == "--entrypoint", false
+	}
+	return runsAfter(words)
+}
+
+func runsAfter(words []string) (ok, ports bool) {
+	for len(words) > 0 && (assignment.MatchString(words[0]) || slices.Contains(keywords, words[0])) {
 		words = words[1:]
 	}
-	if len(words) == 0 {
-		return true, true
-	}
-	last := words[len(words)-1]
-	if last == "--" || last == "--entrypoint" {
+	if len(words) == 0 || slices.Contains(runNext, words[len(words)-1]) {
 		return true, false
 	}
-	return slices.Contains(wrappers, path.Base(words[0])) && !strings.HasPrefix(last, "--"), false
+	name := path.Base(words[0])
+	own, known := wrappers[name]
+	if !known {
+		return false, false
+	}
+	rest := words[1:]
+	count, plain := 0, 0
+	for i, w := range rest {
+		if strings.HasPrefix(w, "-") || assignment.MatchString(w) {
+			continue
+		}
+		if _, inner := wrappers[path.Base(w)]; inner {
+			if ok, ports := runsAfter(rest[i:]); ok {
+				return ok, ports
+			}
+		}
+		plain++
+		// A word right behind an option can be its value.
+		if i == 0 || !strings.HasPrefix(rest[i-1], "-") {
+			count++
+		}
+	}
+	if count > own {
+		return false, false
+	}
+	switch name {
+	case "ssh":
+		return plain > 0, true // the first word is the host
+	case "docker", "podman", "nerdctl", "docker-compose", "podman-compose", "kubectl", "oc":
+		last := rest[max(0, len(rest)-1):]
+		if len(last) == 1 && strings.HasPrefix(last[0], "--") && !strings.Contains(last[0], "=") {
+			return false, false // the value of --name and the like
+		}
+		creates := slices.Contains(rest, "run") || slices.Contains(rest, "create")
+		return creates || slices.Contains(rest, "exec"), creates
+	}
+	return true, false
 }
 
 type span struct{ from, to int }
@@ -193,6 +277,7 @@ type span struct{ from, to int }
 func (t tool) find(text string) []span {
 	var out []span
 	add := func(from, to int, ports bool) {
+		ports = ports && strings.ContainsRune(" \t", rune(text[max(0, from-1)]))
 		if v := text[from:to]; !holdsNoSecret(v) && !(ports && port.MatchString(v)) {
 			out = append(out, span{from, to})
 		}
@@ -208,13 +293,14 @@ func (t tool) find(text string) []span {
 	done := 0
 	for _, m := range t.program.FindAllStringSubmatchIndex(text, -1) {
 		start, end := m[2], m[3]
-		if end < len(text) && (text[end] == '"' || text[end] == '\'') {
+		closed := end < len(text) && (text[end] == '"' || text[end] == '\'')
+		if closed {
 			end++
 		}
 		if start < done || end >= len(text) || !strings.ContainsRune(" \t\\", rune(text[end])) {
 			continue
 		}
-		ok, direct := runs(text[:start])
+		ok, ports := runs(text[:start], closed)
 		if !ok {
 			continue
 		}
@@ -231,7 +317,7 @@ func (t tool) find(text string) []span {
 				if a == nil {
 					break
 				}
-				add(at+a[2], at+a[3], !direct)
+				add(at+a[2], at+a[3], ports)
 				if t.once {
 					break
 				}
