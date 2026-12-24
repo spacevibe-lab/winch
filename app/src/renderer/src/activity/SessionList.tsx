@@ -2,7 +2,7 @@ import { ChevronRight, CircleHelp, CirclePause, CircleStop, Clock, Coins, Folder
 import { cn } from 'cn'
 import { AgentMark } from '@/components/agent-mark'
 import { ACTIONS, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
-import { canStop, costText, longSpan, shortSpan, STATE_ORDER, type OpenState, type SessionRow } from './activity-rows'
+import { costText, longSpan, projectText, shortSpan, STATE_ORDER, type OpenState, type SessionRow } from './activity-rows'
 import { GroupedList } from './GroupedList'
 
 const STATE = 'w-24 shrink-0'
@@ -41,10 +41,11 @@ function StateCell({ row }: { row: SessionRow }) {
   )
 }
 
-export function SessionList({ rows, selected, agentName, busy, onSelect, onStop }: {
+export function SessionList({ rows, selected, agentName, short, busy, onSelect, onStop }: {
   rows: SessionRow[]
   selected: string | null
   agentName: (id: string) => string
+  short: (text: string) => string
   busy: boolean
   onSelect: (key: string | null) => void
   onStop: (row: SessionRow) => void
@@ -63,7 +64,8 @@ export function SessionList({ rows, selected, agentName, busy, onSelect, onStop 
   return (
     <GroupedList label="Sessions" head={head} groups={groups} selected={selected} onSelect={onSelect}>
       {(row) => {
-        const { session: s, title, now } = row
+        const { session: s, title } = row
+        const now = row.now && short(row.now)
         return (
           <>
             <span className="flex min-w-0 flex-1 items-center gap-3">
@@ -72,8 +74,8 @@ export function SessionList({ rows, selected, agentName, busy, onSelect, onStop 
                 <span className="truncate font-medium" title={title}>{title}</span>
                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                   {s.project && <FolderGit2 className="size-3 shrink-0" strokeWidth={1.75} aria-hidden />}
-                  <span className="truncate" title={s.project ?? undefined}>{s.project ?? 'No project yet'}</span>
-                  {now && <span className="truncate font-mono @[760px]/list:hidden"> · {now}</span>}
+                  <span className="truncate" title={s.project ?? undefined}>{projectText(s)}</span>
+                  {now && <span className="truncate font-mono @[760px]/list:hidden" title={now}> · {now}</span>}
                 </span>
               </span>
             </span>
@@ -93,7 +95,7 @@ export function SessionList({ rows, selected, agentName, busy, onSelect, onStop 
               <Short icon={<Coins />} hint={s.cost ? 'Estimated at API rates, not what a subscription charges' : (s.costNote ?? 'Its cost is not known')} muted={!s.cost}>{s.cost ? costText(s.cost.usd) : 'n/a'}</Short>
             </span>
             <span className={cn(ACTS, ROW_ACTIONS)}>
-              {canStop(s) && <RowAction label={`Stop ${title}…`} hint={`Stop… · pid ${s.pid}`} icon={<CircleStop className="text-destructive" />} busy={busy} onClick={() => onStop(row)} />}
+              {!row.stopBlocked && <RowAction label={`Stop ${title}…`} hint={`Stop… · pid ${s.pid}`} icon={<CircleStop className="text-destructive" />} busy={busy} onClick={() => onStop(row)} />}
               <ChevronRight className="size-3.5" strokeWidth={1.75} aria-hidden />
             </span>
           </>

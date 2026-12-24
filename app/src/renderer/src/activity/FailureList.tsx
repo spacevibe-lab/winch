@@ -1,7 +1,7 @@
-import { ChevronRight, CircleCheck, ClipboardCopy, Clock, MessagesSquare, Repeat, SquareTerminal, TriangleAlert, Webhook } from 'lucide-react'
+import { ChevronRight, CircleCheck, CircleHelp, Clock, MessagesSquare, Repeat, SquareTerminal, TriangleAlert, Webhook } from 'lucide-react'
 import { cn } from 'cn'
-import { ACTIONS, compact, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
-import { copyBlocked, longSpan, msSince, shortSpan, type FailureRow } from './activity-rows'
+import { ACTIONS, compact, ROW_ACTIONS, Short } from '../equipment/cells'
+import { longSpan, msSince, shortSpan, type FailureRow } from './activity-rows'
 import { GroupedList } from './GroupedList'
 import { AgentLogo } from './SessionList'
 
@@ -10,22 +10,25 @@ const TIMES = 'w-14 shrink-0'
 const SESSIONS = 'hidden w-14 shrink-0 @[760px]/list:block'
 const LAST = 'hidden w-14 shrink-0 @[520px]/list:block'
 const SINCE = 'w-18 shrink-0'
-const ACTS = cn(ACTIONS, 'w-14')
+const ACTS = cn(ACTIONS, 'w-6')
+
+export const SINCE_HINT = { failing: 'No later run passed in the logs', unknown: 'The logs do not say whether a hook passed later', passed: '' }
 
 export const timesText = (n: number) => (`${n} ${n === 1 ? 'time' : 'times'}`)
 export const sessionsText = (n: number) => `${n} ${n === 1 ? 'session' : 'sessions'}`
 
-export function FailureList({ rows, selected, agentName, now, onSelect, onCopy }: {
+export function FailureList({ rows, selected, agentName, short, now, onSelect }: {
   rows: FailureRow[]
   selected: string | null
   agentName: (id: string) => string
+  short: (text: string) => string
   now: Date
   onSelect: (key: string | null) => void
-  onCopy: (row: FailureRow) => void
 }) {
   const groups = [
-    { title: 'Still failing', rows: rows.filter((r) => !r.passed) },
-    { title: 'Passed since', rows: rows.filter((r) => r.passed) },
+    { title: 'Still failing', rows: rows.filter((r) => r.since === 'failing') },
+    { title: 'Hooks', note: 'the logs do not say whether one passed later', rows: rows.filter((r) => r.since === 'unknown') },
+    { title: 'Passed since', rows: rows.filter((r) => r.since === 'passed') },
   ].filter((g) => g.rows.length > 0)
   const head = (
     <>
@@ -43,7 +46,6 @@ export function FailureList({ rows, selected, agentName, now, onSelect, onCopy }
       {(row) => {
         const f = row.failure
         const Icon = f.kind === 'hook' ? Webhook : SquareTerminal
-        const blocked = copyBlocked(f)
         const passed = f.laterPass === null ? null : msSince(f.laterPass, now)
         return (
           <>
@@ -53,7 +55,7 @@ export function FailureList({ rows, selected, agentName, now, onSelect, onCopy }
               </span>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="truncate font-mono text-xs" title={row.name}>{row.name}</span>
-                <span className="truncate text-xs text-muted-foreground" title={f.reason}>{f.reason}</span>
+                <span className="truncate text-xs text-muted-foreground" title={short(f.reason)}>{short(f.reason)}</span>
               </span>
             </span>
             <span className={AGENT}>
@@ -69,14 +71,15 @@ export function FailureList({ rows, selected, agentName, now, onSelect, onCopy }
               <Short icon={<Clock />} hint={f.last ? `Last failed ${longSpan(msSince(f.last, now))} ago` : 'The logs do not say when'} muted={!f.last}>{f.last ? shortSpan(msSince(f.last, now)) : 'n/a'}</Short>
             </span>
             <span className={SINCE}>
-              {passed === null ? (
-                <Short icon={<TriangleAlert className="text-warn" />} hint="No later run passed in the logs">Failing</Short>
+              {row.since === 'unknown' ? (
+                <Short icon={<CircleHelp />} hint={SINCE_HINT.unknown} muted>n/a</Short>
+              ) : passed === null ? (
+                <Short icon={<TriangleAlert className="text-warn" />} hint={SINCE_HINT.failing}>Failing</Short>
               ) : (
                 <Short icon={<CircleCheck className="text-ok" />} hint={`Passed ${longSpan(passed)} ago, after its last failure`}>{shortSpan(passed)}</Short>
               )}
             </span>
             <span className={cn(ACTS, ROW_ACTIONS)}>
-              {!blocked && <RowAction label={`Copy ${row.name}`} hint="Copy command" icon={<ClipboardCopy />} busy={false} onClick={() => onCopy(row)} />}
               <ChevronRight className="size-3.5" strokeWidth={1.75} aria-hidden />
             </span>
           </>

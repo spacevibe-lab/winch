@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from 'cn'
 import { GROUP_TITLE, ROW } from '../equipment/cells'
 
@@ -20,7 +20,10 @@ export function GroupedList<R extends { key: string }>({ label, head, groups, se
   const box = useRef<HTMLDivElement>(null)
   const rows = groups.flatMap((g) => g.rows)
   const at = rows.findIndex((r) => r.key === selected)
-  const cursor = Math.max(at, 0) // with nothing selected the first row holds the keyboard's place
+  // With nothing selected the row that was selected last holds the keyboard's place, else the first.
+  const [last, setLast] = useState<string | null>(null)
+  if (at >= 0 && last !== selected) setLast(selected)
+  const cursor = Math.max(at >= 0 ? at : rows.findIndex((r) => r.key === last), 0)
 
   useEffect(() => {
     box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -28,7 +31,7 @@ export function GroupedList<R extends { key: string }>({ label, head, groups, se
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key === 'Escape') return onSelect(null)
-    const to = { ArrowDown: at < 0 ? 0 : Math.min(at + 1, rows.length - 1), ArrowUp: Math.max(at - 1, 0), Enter: cursor, ' ': cursor, Home: 0, End: rows.length - 1 }[e.key]
+    const to = { ArrowDown: at < 0 ? cursor : Math.min(at + 1, rows.length - 1), ArrowUp: at < 0 ? cursor : Math.max(at - 1, 0), Enter: cursor, ' ': cursor, Home: 0, End: rows.length - 1 }[e.key]
     if (to === undefined) return
     e.preventDefault()
     onSelect(rows[to].key)

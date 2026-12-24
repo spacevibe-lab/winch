@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ActivityFailure, ActivityReport, ActivitySession, InventoryHook } from '../../src/shared/wire'
 import {
-  canStop,
-  copyBlocked,
   costSummary,
   costText,
   countFailures,
@@ -10,7 +8,9 @@ import {
   failureRows,
   filterFailures,
   filterSessions,
+  missingSessions,
   projectsOf,
+  projectText,
   sessionRows,
   shortSpan,
 } from '../../src/renderer/src/activity/activity-rows'
@@ -52,11 +52,27 @@ describe('sessions', () => {
     expect(now({})).toBeNull()
   })
 
-  it('names a Codex process with no thread yet, and offers no Stop when its start is not known', () => {
+  it('names a Codex process with no thread yet, and can stop it', () => {
     const [row] = sessionRows(report({ sessions: [session({ cli: 'codex', id: 'pid:52003:179', title: '2026-12-24 · pid 52003', project: null })] }))
     expect(row.title).toBe('New session')
-    expect(canStop(row.session)).toBe(true)
-    expect(canStop(session({ id: 'pid:52003:unknown' }))).toBe(false)
+    expect(projectText(row.session)).toBe('No project yet')
+    expect(row.stopBlocked).toBeNull()
+  })
+
+  it('claims nothing about a Codex process it could not check', () => {
+    const over = { cli: 'codex', id: 'pid:52001:unknown', title: '2026-12-24 · pid 52001', project: null, state: 'unmeasurable', reasonCode: 'codex-process-unknown' } as const
+    const [row] = sessionRows(report({ sessions: [session(over)] }))
+    expect(row.title).toBe('2026-12-24 · pid 52001')
+    expect(projectText(row.session)).toBe('Project not known')
+    expect(row.stopBlocked).toContain('could not be checked')
+    expect(missingSessions(report({}))).toBeNull()
+    expect(missingSessions(report({ unmeasurable: [{ cli: 'codex', code: 'codex-process-unknown', text: 'The check failed.' }] }))).toBe('The check failed.')
+  })
+
+  it('offers no Stop where two processes have one session id', () => {
+    const rows = sessionRows(report({ sessions: [session({ pid: 1 }), session({ pid: 2 }), session({ id: 'other', pid: 3 }), session({ id: 'other', pid: 4, state: 'ended' })] }))
+    expect(new Set(rows.map((r) => r.key)).size).toBe(3)
+    expect(rows.map((r) => [r.session.pid, r.stopBlocked !== null])).toEqual(expect.arrayContaining([[1, true], [2, true], [3, false]]))
   })
 
   it('adds up only the costs it knows, and never shows 0 for an unknown one', () => {
@@ -93,22 +109,21 @@ describe('failures', () => {
     (text) => text.replace('/home/x/', '~/'),
   )
 
-  it('puts what still fails first, the latest on top, and names a hook as the Hooks page does', () => {
-    expect(rows.map((r) => r.failure.key)).toEqual(['h1', 'older', 'h2', 'passed'])
-    expect(rows.map((r) => r.name)).toEqual(['block-env.sh', 'pnpm tsc', "sh '~/gone.sh'", 'pnpm tsc'])
-    expect(countFailures(rows)).toEqual({ all: 4, failing: 3, passed: 1, command: 2, hook: 2 })
+  it('puts commands that still fail first, then hooks, of which no later pass is known, and names a hook as the Hooks page does', () => {
+    expect(rows.map((r) => r.failure.key)).toEqual(['older', 'h1', 'h2', 'passed'])
+    expect(rows.map((r) => r.name)).toEqual(['pnpm tsc', 'block-env.sh', "sh '~/gone.sh'", 'pnpm tsc'])
+    expect(countFailures(rows)).toEqual({ all: 4, failing: 1, passed: 1, command: 2, hook: 2 })
+  })
+
+  it('never calls a hook still failing', () => {
+    expect(rows.map((r) => r.since)).toEqual(['failing', 'unknown', 'unknown', 'passed'])
+    expect(filterFailures(rows, 'failing', null, '')).toHaveLength(1)
   })
 
   it('filters by what happened since, kind, project and text', () => {
     expect(filterFailures(rows, 'passed', null, '')).toHaveLength(1)
     expect(filterFailures(rows, 'hook', 'api', '')).toHaveLength(1)
     expect(filterFailures(rows, 'all', null, 'GONE')).toHaveLength(1)
-  })
-
-  it('does not offer to copy a command that was cut or masked', () => {
-    expect(copyBlocked(failure({ title: 'echo wait…' }))).toBeNull()
-    expect(copyBlocked(failure({ title: `${'x'.repeat(119)}…` }))).toContain('first 120 characters')
-    expect(copyBlocked(failure({ title: 'curl --token •••' }))).toContain('credentials')
   })
 
   it('leaves the text alone when there is no home to shorten', () => {

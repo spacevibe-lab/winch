@@ -18,11 +18,11 @@ import {
   failureRows,
   filterFailures,
   filterSessions,
+  missingSessions,
   projectsOf,
   sessionRows,
   shortSpan,
   type FailureFilter,
-  type FailureRow,
   type SessionFilter,
   type SessionRow,
 } from './activity-rows'
@@ -36,9 +36,11 @@ const NO_HOOKS: InventoryHook[] = []
 
 const icon = (Icon: typeof CircleHelp, ink = '') => <Icon className={`size-3.5 shrink-0 ${ink}`} strokeWidth={1.75} aria-hidden />
 
+let stopRunning = false // also while the page is closed and opened again: one Stop at a time
+
 type View = 'sessions' | 'failures'
 
-// The Activity page (LB7): which sessions are open and what each one does, and which commands and hooks keep failing. Its
+// The Activity page (LB7): which sessions are open and what each one does, and which commands and hooks failed. Its
 // one action is Stop.
 export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: RegistryAgent[]; hooks?: InventoryHook[]; now: Date; home: string | null }) {
   const { report, error, refresh } = useActivity()
@@ -79,6 +81,8 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
 
   const stop = async ({ session: s, title }: SessionRow) => {
     setAsking(null)
+    if (stopRunning) return
+    stopRunning = true
     setStopping(true)
     try {
       const { exited } = await window.winch.call<{ exited: boolean }>('activity.stop', { cli: s.cli, id: s.id })
@@ -87,20 +91,13 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
     } catch (failure) {
       toast.error((failure as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.', { description: title })
     } finally {
+      stopRunning = false
       await refresh()
       setStopping(false)
     }
   }
 
-  const copy = async ({ failure: f, name }: FailureRow) => {
-    try {
-      await navigator.clipboard.writeText(f.title)
-      toast('Command copied', { description: name })
-    } catch {
-      toast.error('The command could not be copied.')
-    }
-  }
-
+  const unseen = report && missingSessions(report)
   const s = countSessions(sessions)
   const f = countFailures(failures)
   const sessionMetrics: Metric[] = [
@@ -124,8 +121,8 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
     total === 0 ? (
       <p className="text-muted-foreground">
         {view === 'sessions'
-          ? 'No session is open. A Claude Code or Codex session shows here from the moment it starts.'
-          : 'No failed commands. A command or a Claude Code hook that fails in a session shows here for 14 days.'}
+          ? unseen ? 'No Claude Code session is open.' : 'No session is open. A Claude Code or Codex session shows here from the moment it starts.'
+          : 'No failed commands in the logs of the last 14 days. A command or a Claude Code hook that fails in a session shows here.'}
       </p>
     ) : (
       <>
@@ -161,10 +158,10 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
           </DropdownMenu>
         </div>
         {view === 'sessions' && shownSessions.length > 0 && (
-          <SessionList rows={shownSessions} selected={selected} agentName={agentName} busy={stopping} onSelect={setSelected} onStop={(r) => setAsking(r.key)} />
+          <SessionList rows={shownSessions} selected={selected} agentName={agentName} short={short} busy={stopping} onSelect={setSelected} onStop={(r) => setAsking(r.key)} />
         )}
         {view === 'failures' && shownFailures.length > 0 && (
-          <FailureList rows={shownFailures} selected={selected} agentName={agentName} now={now} onSelect={setSelected} onCopy={(r) => void copy(r)} />
+          <FailureList rows={shownFailures} selected={selected} agentName={agentName} short={short} now={now} onSelect={setSelected} />
         )}
         {(view === 'sessions' ? shownSessions : shownFailures).length === 0 && <NoMatch noun={view === 'sessions' ? 'session' : 'failure'} onClear={clear} />}
       </>
@@ -187,7 +184,7 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex min-w-0 flex-col gap-1 tabular-nums">
                     <h1 className="text-xl font-medium">Activity</h1>
-                    <p className="text-muted-foreground">{view === 'sessions' ? costSummary(sessions) : 'Commands and hooks that failed in the last 14 days'}</p>
+                    <p className="text-muted-foreground">{view === 'sessions' ? costSummary(sessions) : 'Failed commands and hooks in the logs of the last 14 days'}</p>
                   </div>
                   <Segmented
                     label="View"
@@ -208,14 +205,15 @@ export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: 
                     </Button>
                   </div>
                 )}
+                {view === 'sessions' && unseen && <p className="text-warn-text">Codex sessions may be missing here. {unseen}</p>}
                 {body}
               </div>
             )}
           </div>
         </div>
         {(session || failure) && <div className="absolute inset-0 z-20 bg-scrim @[920px]:hidden" aria-hidden onClick={(e) => e.detail < 2 && setSelected(null)} />}
-        {session && <SessionPanel row={session} agent={agentName(session.session.cli)} busy={stopping} onClose={() => setSelected(null)} onStop={() => setAsking(session.key)} />}
-        {failure && <FailurePanel row={failure} agent={agentName(failure.failure.cli)} now={now} short={short} onClose={() => setSelected(null)} onCopy={() => void copy(failure)} />}
+        {session && <SessionPanel row={session} agent={agentName(session.session.cli)} short={short} busy={stopping} onClose={() => setSelected(null)} onStop={() => setAsking(session.key)} />}
+        {failure && <FailurePanel row={failure} agent={agentName(failure.failure.cli)} now={now} short={short} onClose={() => setSelected(null)} />}
         {toStop && <StopDialog row={toStop} agent={agentName(toStop.session.cli)} busy={stopping} onClose={() => setAsking(null)} onStop={() => void stop(toStop)} />}
       </div>
     </>

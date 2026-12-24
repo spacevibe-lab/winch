@@ -49,10 +49,9 @@ export const activityStates: PageStates = {
       await row(page, RUNNING).hover()
       await row(page, RUNNING).getByRole('button').hover()
     } },
-    { name: 'failure-hover', about: 'the pointer on the Copy icon of a failure', pointer: true, go: async (page) => {
+    { name: 'failure-hover', about: 'the pointer on the state of a failed hook', pointer: true, go: async (page) => {
       await failures(page)
-      await row(page, 'git push').hover()
-      await row(page, 'git push').getByRole('button').hover()
+      await row(page, 'block-env-edit.sh').getByText('n/a').hover()
     } },
     { name: 'focus-list', about: 'keyboard focus on the list, nothing selected yet', go: async (page) => {
       await page.getByRole('button', { name: 'Project', exact: true }).focus()

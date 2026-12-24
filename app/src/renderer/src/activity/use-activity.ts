@@ -4,6 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CoreFailure } from '@shared/methods'
 import type { ActivityReport } from '@shared/wire'
 
+// One request after the other: the core answers side by side, so an unsubscribe could overtake the subscribe before it and
+// leave the core reading the logs with no page open.
+let last: Promise<unknown> = Promise.resolve()
+function inTurn<T>(request: () => Promise<T>): Promise<T> {
+  const result = last.then(request)
+  last = result.catch(() => {})
+  return result
+}
+
 export interface ActivityState {
   report: ActivityReport | null
   error: string | null
@@ -16,8 +25,9 @@ export function useActivity(): ActivityState {
   const open = useRef(false)
 
   const refresh = useCallback(async () => {
+    if (!open.current) return
     try {
-      const first = await window.winch.call<ActivityReport>('activity.subscribe')
+      const first = await inTurn(() => window.winch.call<ActivityReport>('activity.subscribe'))
       if (!open.current) return
       setReport(first)
       setError(null)
@@ -36,7 +46,7 @@ export function useActivity(): ActivityState {
     return () => {
       open.current = false
       off()
-      window.winch.call('activity.unsubscribe').catch(() => {}) // a core that is gone polls nothing
+      inTurn(() => window.winch.call('activity.unsubscribe')).catch(() => {}) // a core that is gone polls nothing
     }
   }, [refresh])
 

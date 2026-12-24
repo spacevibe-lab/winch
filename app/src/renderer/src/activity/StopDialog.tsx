@@ -23,7 +23,8 @@ export function StopDialog({ row, agent, busy, onClose, onStop }: { row: Session
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel size="lg">Cancel</AlertDialogCancel>
-          <AlertDialogAction size="lg" variant="destructive" className="text-destructive-text" disabled={busy} onClick={onStop}>
+          {/* The second click of a double click on the panel's Stop… can land here, before anyone has read the question. */}
+          <AlertDialogAction size="lg" variant="destructive" className="text-destructive-text" disabled={busy} onClick={(e) => e.detail < 2 && onStop()}>
             Stop
           </AlertDialogAction>
         </AlertDialogFooter>

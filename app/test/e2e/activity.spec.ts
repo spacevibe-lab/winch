@@ -1,9 +1,9 @@
 // The Activity page of the built app on a synthetic home (LB7): what it lists, that it follows the core's reports, and that
 // Stop asks first and reports what the core answered. The process list is the fixture's, so no real process is signalled.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { rmSync } from 'node:fs'
+import { cpSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { editStatus, makeStoppable, noSessions } from '../activity-home'
+import { editProcesses, editStatus, makeStoppable, noSessions } from '../activity-home'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
 
@@ -112,12 +112,13 @@ test('says why nothing was stopped when the process cannot be verified', async (
   await expect(metric('Open sessions: 6')).toBeVisible()
 })
 
-test('lists the failures, and copies a command', async () => {
+test('lists the failures, and says of a hook only what the logs hold', async () => {
   await open()
   await page.getByRole('button', { name: 'Failures 5' }).click()
   await expect(metric('All failures: 5')).toBeVisible()
   await expect(metric('Hooks: 2, Claude Code only')).toBeVisible()
-  await expect(group('Still failing').getByRole('option')).toHaveCount(4)
+  await expect(group('Still failing').getByRole('option')).toHaveCount(2)
+  await expect(group('Hooks').getByRole('option')).toHaveCount(2)
   await expect(group('Passed since').getByRole('option')).toHaveText([/pnpm tsc --noEmit/])
   // Named as on the Hooks page, once the hooks have been read.
   await expect(row('block-env-edit.sh')).toBeVisible()
@@ -126,15 +127,6 @@ test('lists the failures, and copies a command', async () => {
   await row('curl -s localhost:3000/health').click()
   await expect(page.getByRole('complementary')).toContainText('Exit code 7')
   await expect(page.getByRole('complementary')).toContainText('No later run passed in the logs')
-  // Never the clipboard of the person at this Mac.
-  await page.evaluate(() => {
-    const kept = window as unknown as { copied?: string }
-    navigator.clipboard.writeText = async (text) => void (kept.copied = text)
-  })
-  await page.getByRole('complementary').getByRole('button', { name: 'Copy Command' }).click()
-  await expect(toast('Command copied')).toBeVisible()
-  expect(await page.evaluate(() => (window as unknown as { copied?: string }).copied)).toBe('curl -s localhost:3000/health')
-
   await metric(/^Passed since/).click()
   await expect(page.getByRole('option')).toHaveCount(1)
   await page.getByRole('button', { name: 'Sessions 6' }).click()
@@ -148,5 +140,50 @@ test('says so when nothing is open and nothing has failed', async () => {
   await open()
   await expect(page.getByText('No session is open.', { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Failures 0' }).click()
-  await expect(page.getByText('No failed commands.', { exact: false })).toBeVisible()
+  await expect(page.getByText('No failed commands in the logs', { exact: false })).toBeVisible()
+})
+
+test('a double click does not answer the question it opens', async () => {
+  makeStoppable(home)
+  await open()
+  await page.setViewportSize({ width: 960, height: 1100 }) // here the dialog's Stop lies over the panel's Stop…
+  await row(RUNNING).click()
+  await panel(RUNNING).getByRole('button', { name: 'Stop…' }).dblclick({ delay: 20 })
+  await expect(dialog()).toBeVisible()
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+})
+
+test('offers no Stop where two processes have one session', async () => {
+  makeStoppable(home)
+  cpSync(join(home.dir, '.claude/sessions/41001.json'), join(home.dir, '.claude/sessions/41999.json'))
+  editStatus(home, 41999, { pid: 41999 })
+  editProcesses(home, (list) => {
+    list.alive.push(41999)
+    list.starts![41999] = list.starts![41001]
+  })
+  await open()
+  await expect(row(RUNNING)).toHaveCount(2)
+  await row(RUNNING).last().click()
+  await expect(page.getByRole('complementary')).toContainText('this session is open in more than one process')
+  await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0)
+})
+
+test('the core stops reading once the page is left, also in the middle of a Stop', async () => {
+  makeStoppable(home)
+  await open()
+  await row(RUNNING).click()
+  await panel(RUNNING).getByRole('button', { name: 'Stop…' }).click()
+  await dialog().getByRole('button', { name: 'Stop', exact: true }).click()
+  await goTo('Hooks')
+  await expect(toast(`Stopped ${RUNNING}`)).toBeVisible()
+  await page.waitForTimeout(1000)
+  const reports = await page.evaluate(
+    () =>
+      new Promise<number>((done) => {
+        let n = 0
+        window.winch.on('activity/report', () => n++)
+        setTimeout(() => done(n), 7000)
+      }),
+  )
+  expect(reports).toBe(0)
 })
