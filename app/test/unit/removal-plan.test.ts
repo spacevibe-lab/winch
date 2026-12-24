@@ -99,11 +99,10 @@ const LAYOUTS: Record<string, () => void> = {
   },
 }
 
-function subagent(path: string, name: string | null = 'foo') {
+function subagent(path: string) {
   mkdirSync(join(path, '..'), { recursive: true })
   const toml = path.endsWith('.toml')
-  const head = name ? (toml ? `name = "${name}"\n` : `name: ${name}\n`) : ''
-  writeFileSync(path, toml ? `${head}description = "D"\ndeveloper_instructions = "Body"\n` : `---\n${head}description: D\n---\nBody\n`)
+  writeFileSync(path, toml ? `name = "foo"\ndescription = "D"\ndeveloper_instructions = "Body"\n` : `---\nname: foo\ndescription: D\n---\nBody\n`)
 }
 const claudeAgent = (n = 'foo.md') => at('.claude', 'agents', n)
 const codexAgent = (n = 'foo.toml') => at('.codex', 'agents', n)
@@ -116,7 +115,7 @@ const AGENT_LAYOUTS: Record<string, () => void> = {
   'Claude Code links to the Codex file': () => (subagent(codexAgent()), link(codexAgent(), claudeAgent('foo.toml'))),
   'both link to a folder no agent reads': () => (subagent(at('dotfiles', 'foo.md')), link(at('dotfiles', 'foo.md'), claudeAgent()), link(at('dotfiles', 'foo.md'), codexAgent('foo.md'))),
   'two files of Claude Code share a name': () => (subagent(claudeAgent()), subagent(claudeAgent('a-foo-old.md'))),
-  'Codex reads the file under another name': () => (subagent(claudeAgent(), null), link(claudeAgent(), codexAgent('bar.md'))),
+  'Codex has a file it ignores under the same name': () => (subagent(claudeAgent()), subagent(codexAgent('foo.md'))),
   'a project links to it': () => (subagent(claudeAgent()), link(claudeAgent(), at('work', 'spacevibe-bench', '.claude', 'agents', 'foo.md'))),
   'Codex links to the Claude Code link': () => (subagent(at('dotfiles', 'foo.md')), link(at('dotfiles', 'foo.md'), claudeAgent()), link(claudeAgent(), codexAgent('foo.md'))),
   'a link in the shared agents folder of both': () => {
