@@ -101,3 +101,70 @@ export interface JournalEntryRef {
   undone: boolean
   count: number
 }
+
+export type Verdict = 'allow' | 'ask' | 'deny'
+export type Capability = 'read' | 'edit' | 'run' | 'network' | 'push' | 'secrets'
+export type CapabilityState = Verdict | 'mixed' | 'none'
+export type RuleScope = 'global' | 'project' | 'local'
+
+export interface Rule {
+  id: string // "<scope>:<verdict>:<rule>": it does not name the project
+  verdict: Verdict
+  rule: string // credentials masked; a write takes this text back
+  tool: string | null // null when the text is not a rule
+  specifier: string | null
+  wide: boolean // it covers a whole tool, under any verdict
+}
+
+export interface CapabilityCell {
+  capability: Capability
+  label: string
+  state: CapabilityState
+  rules: Rule[]
+}
+
+export interface CodexPermissions {
+  present: boolean
+  model: 'legacy' | 'profiles' | 'both'
+  unrestricted: boolean
+  warnings: string[]
+  approvalPolicy: { mode: string } | { granular: { key: string; value: boolean }[] } | null
+  sandboxMode: string | null
+  sandboxWorkspaceWrite: { networkAccess: boolean | null; writableRoots: string[] } | null
+  defaultPermissions: string | null
+  profiles: { name: string; networkFlags: { key: string; value: boolean | string | number }[] }[]
+  projects: { path: string; trustLevel: string | null }[]
+  rules: { files: number; allow: number; prompt: number; forbidden: number; other: number; unreadable: number; folderNotReadable: boolean }
+  notReadable: boolean // every setting is unknown, not the defaults
+}
+
+export interface RulesSnapshot {
+  projectDirs: string[]
+  scope: RuleScope // the file that was read: "global" when the asked project is not known
+  dir: string | null
+  fileLabel: string
+  exists: boolean
+  problems: string[]
+  rules: Rule[]
+  grid: CapabilityCell[]
+  codex: CodexPermissions
+  notReadable: boolean // rules and grid are unknown, not empty
+}
+
+export interface VerdictRule {
+  verdict: Verdict
+  rule: string
+}
+
+export interface CapabilityPreview {
+  resulting: CapabilityState
+  replaces: VerdictRule[]
+  writes: VerdictRule[]
+  alsoChanges: { capability: Capability; label: string; from: CapabilityState; to: CapabilityState }[]
+}
+
+export interface RuleCheck {
+  valid: boolean
+  message: string | null // the sentence a write would refuse with
+  wide: boolean
+}

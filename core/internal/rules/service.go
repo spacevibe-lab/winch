@@ -10,6 +10,7 @@ import (
 	"winch.spacevibe.dev/core/internal/inventory"
 	"winch.spacevibe.dev/core/internal/mutate"
 	"winch.spacevibe.dev/core/internal/roots"
+	"winch.spacevibe.dev/core/internal/textjs"
 )
 
 // Service holds the eight rules.* RPC methods: snapshot, preview, setCapability, add, remove, changeVerdict, changeVerdicts and check
@@ -18,7 +19,8 @@ import (
 // It keeps the project list of the process: rules.snapshot with refreshProjects refreshes it, every other call reuses
 // it, and discovery runs once if it is empty. A project folder outside the list is 404, so no caller can make the core
 // create <any folder>/.claude/settings.json. Every message and problem has the settings file's absolute path replaced
-// by the scope's label (RulesScopes.scrub), because the shell must not see paths.
+// by the scope's label (RulesScopes.scrub), because the shell must not see paths. Credentials in rule text are masked
+// in every result (mask.go).
 //
 // A write is short and ends in a journal entry, so ctx is looked at twice and never in between: before the write lock
 // is taken and again as the first step inside it (Store.edit), so a request cancelled while it queued changes nothing.
@@ -127,6 +129,8 @@ type SetCapabilityResult struct {
 type CheckResult struct {
 	Valid   bool    `json:"valid"`
 	Message *string `json:"message"`
+	// Wide is Rule.Wide of a valid rule, false otherwise.
+	Wide bool `json:"wide"`
 }
 
 // Snapshot is everything the Rules screen shows for one scope (RulesSnapshot.swift), minus UI-only fields.
@@ -251,8 +255,11 @@ func (s *Service) Snapshot(ctx context.Context, p SnapshotParams) (Snapshot, err
 	}
 	out := Snapshot{
 		ProjectDirs: dirs, GlobalRuleCount: len(global.Rules), Scope: scope.Kind, FileLabel: scope.FileLabel(),
-		Exists: pathPresent(file), Problems: problems, Rules: listing.Rules, Grid: CapabilityGrid(listing.Rules),
+		Exists: pathPresent(file), Problems: problems, Rules: maskedRules(listing.Rules), Grid: CapabilityGrid(listing.Rules),
 		Codex: ReadCodexPermissions(s.roots), NotReadable: listing.NotReadable, GlobalNotReadable: global.NotReadable,
+	}
+	for i := range out.Grid {
+		out.Grid[i].Rules = maskedRules(out.Grid[i].Rules)
 	}
 	if scope.Kind != KindGlobal {
 		dir := scope.Dir
@@ -274,7 +281,11 @@ func (s *Service) Preview(ctx context.Context, p CapabilityParams) (Preview, err
 		return Preview{}, err
 	}
 	preview, err := store.PreviewSetCapability(scope, p.Capability, p.Verdict)
-	return preview, s.scrubbed(store, scope, err)
+	if err != nil {
+		return Preview{}, s.scrubbed(store, scope, err)
+	}
+	preview.Replaces, preview.Writes = maskedPairs(preview.Replaces), maskedPairs(preview.Writes)
+	return preview, nil
 }
 
 // SetCapability is rules.setCapability. The entry is null when the file already holds exactly that; the shell turns
@@ -369,7 +380,9 @@ func (s *Service) Check(ctx context.Context, p CheckParams) (CheckResult, error)
 	if message := Check(p.Rule); message != "" {
 		return CheckResult{Message: &message}, nil
 	}
-	return CheckResult{Valid: true}, nil
+	// The text Check accepted: repaired and trimmed the Foundation way.
+	parsed, _ := ParseRule(strings.TrimFunc(textjs.Repair(p.Rule), isFoundationSpace))
+	return CheckResult{Valid: true, Wide: coversWholeTool(parsed)}, nil
 }
 
 // begin is what every scoped method does first: look at ctx, check the scope params, take the project list.

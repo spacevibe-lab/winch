@@ -181,7 +181,8 @@ export function useLoadout(): Loadout {
     async (method: CoreMethod, params: Record<string, unknown>, about?: string) => {
       if (writing.current) return false
       return exclusive(async () => {
-        const { entry } = await window.winch.call<{ entry: JournalEntryRef }>(method, params)
+        const { entry } = await window.winch.call<{ entry: JournalEntryRef | null }>(method, params)
+        if (!entry) throw { message: 'Nothing to change: the file already holds that.' }
         const label = coreText(entry.label)
         offerUndo({ ...entry, label }, label, about)
       })

@@ -32,6 +32,7 @@ const (
 	nothingToChangeMessage = "Nothing to change: the file already holds that."
 	notNothingChanged      = " Nothing was changed."
 	noRulesPickedMessage   = "Pick at least one rule to change."
+	hiddenValueMessage     = "These rules differ only in a hidden value, so Winch cannot tell them apart. Edit the settings file instead."
 )
 
 // Store reads and writes the permission rules of Claude Code settings files. Behavior reference: Node rules
@@ -235,14 +236,16 @@ func (s *Store) AddRule(scope Scope, verdict Verdict, rule string) (mutate.Entry
 	if err != nil {
 		return mutate.Entry{}, err
 	}
-	label := "Added " + string(verdict) + " rule " + text + " (" + scope.journalLabel() + ")"
+	label := func() string {
+		return "Added " + string(verdict) + " rule " + maskRule(text) + " (" + scope.journalLabel() + ")"
+	}
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
 		permissions, present, err := permissionsOf(doc.Root(), file)
 		if err != nil {
 			return nil, err
 		}
 		if at, found := verdictHolding(permissions, present, text); found {
-			return nil, coreerr.NewStatus(text+" is already in "+string(at)+". Change its verdict instead.", coreerr.StatusConflict)
+			return nil, coreerr.NewStatus(maskRule(text)+" is already in "+string(at)+". Change its verdict instead.", coreerr.StatusConflict)
 		}
 		return editRules(doc, file, nil, []VerdictRule{{verdict, text}})
 	}))
@@ -253,12 +256,16 @@ func (s *Store) RemoveRule(scope Scope, verdict Verdict, rule string) (mutate.En
 	if err := checkVerdict(verdict); err != nil {
 		return mutate.Entry{}, err
 	}
-	label := "Removed " + string(verdict) + " rule " + rule + " (" + scope.journalLabel() + ")"
+	var raw string
+	label := func() string {
+		return "Removed " + string(verdict) + " rule " + maskRule(raw) + " (" + scope.journalLabel() + ")"
+	}
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
-		if err := requireRule(rule, verdict, doc, file); err != nil {
+		var err error
+		if raw, err = resolveRule(rule, verdict, doc, file); err != nil {
 			return nil, err
 		}
-		return editRules(doc, file, []VerdictRule{{verdict, rule}}, nil)
+		return editRules(doc, file, []VerdictRule{{verdict, raw}}, nil)
 	}))
 }
 
@@ -273,12 +280,16 @@ func (s *Store) ChangeVerdict(scope Scope, rule string, from, to Verdict) (mutat
 	if from == to {
 		return mutate.Entry{}, coreerr.New(alreadyThatVerdictText)
 	}
-	label := "Changed " + rule + " from " + string(from) + " to " + string(to) + " (" + scope.journalLabel() + ")"
+	var raw string
+	label := func() string {
+		return "Changed " + maskRule(raw) + " from " + string(from) + " to " + string(to) + " (" + scope.journalLabel() + ")"
+	}
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
-		if err := requireRule(rule, from, doc, file); err != nil {
+		var err error
+		if raw, err = resolveRule(rule, from, doc, file); err != nil {
 			return nil, err
 		}
-		return editRules(doc, file, []VerdictRule{{from, rule}}, []VerdictRule{{to, rule}})
+		return editRules(doc, file, []VerdictRule{{from, raw}}, []VerdictRule{{to, raw}})
 	}))
 }
 
@@ -298,7 +309,6 @@ func (s *Store) ChangeVerdicts(scope Scope, to Verdict, moves []RuleMove) (mutat
 	if len(moves) == 0 {
 		return mutate.Entry{}, coreerr.New(noRulesPickedMessage)
 	}
-	var remove, add []VerdictRule
 	for _, m := range moves {
 		if err := checkVerdict(m.From); err != nil {
 			return mutate.Entry{}, err
@@ -306,18 +316,25 @@ func (s *Store) ChangeVerdicts(scope Scope, to Verdict, moves []RuleMove) (mutat
 		if m.From == to {
 			return mutate.Entry{}, coreerr.New(alreadyThatVerdictText)
 		}
-		remove = append(remove, VerdictRule{m.From, m.Rule})
-		add = append(add, VerdictRule{to, m.Rule})
 	}
-	noun := " rules"
-	if len(moves) == 1 {
-		noun = " rule"
+	var remove, add []VerdictRule
+	label := func() string {
+		noun := " rules"
+		if len(remove) == 1 {
+			noun = " rule"
+		}
+		return "Changed " + strconv.Itoa(len(remove)) + noun + " to " + string(to) + " (" + scope.journalLabel() + ")"
 	}
-	label := "Changed " + strconv.Itoa(len(moves)) + noun + " to " + string(to) + " (" + scope.journalLabel() + ")"
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
 		for _, m := range moves {
-			if err := requireRule(m.Rule, m.From, doc, file); err != nil {
+			raw, err := resolveRule(m.Rule, m.From, doc, file)
+			if err != nil {
 				return nil, err
+			}
+			// Two moves may name one rule, raw and masked.
+			if moved := (VerdictRule{m.From, raw}); !slices.Contains(remove, moved) {
+				remove = append(remove, moved)
+				add = append(add, VerdictRule{to, raw})
 			}
 		}
 		return editRules(doc, file, remove, add)
@@ -331,22 +348,10 @@ func checkVerdict(v Verdict) error {
 	return coreerr.New("The verdict must be allow, ask or deny.")
 }
 
-func requireRule(rule string, verdict Verdict, doc *ojson.Document, file string) error {
-	permissions, present, err := permissionsOf(doc.Root(), file)
-	if err != nil {
-		return err
-	}
-	for _, r := range rulesOf(permissions, present, verdict) {
-		if r == rule {
-			return nil
-		}
-	}
-	return coreerr.NewStatus(ruleChangedMessage, coreerr.StatusConflict)
-}
-
 // edit is one write of a scope's settings file, under the write lock taken once. The refusals come in this order: the
 // scope (400, 404), the folder (409), a link out of the project (409), the journal (409), the file (409), the change.
-func (s *Store) edit(scope Scope, label string, change func(file string, doc *ojson.Document) (*ojson.Document, error)) (*mutate.Entry, error) {
+// label names the journal entry and is asked after the change, which may have resolved the rules it names.
+func (s *Store) edit(scope Scope, label func() string, change func(file string, doc *ojson.Document) (*ojson.Document, error)) (*mutate.Entry, error) {
 	var entry *mutate.Entry
 	ctx := s.ctx
 	if ctx == nil {
@@ -366,8 +371,20 @@ func (s *Store) edit(scope Scope, label string, change func(file string, doc *oj
 		if s.beforeLockedRead != nil {
 			s.beforeLockedRead()
 		}
-		entry, err = tx.EditJSON(file, label, nil, func(doc *ojson.Document) (*ojson.Document, error) { return change(file, doc) })
-		return err
+		// mutate.Tx.EditJSON, with the label made after the change.
+		if err := tx.PrepareMutation(); err != nil {
+			return err
+		}
+		op, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) { return change(file, doc) })
+		if err != nil || op == nil {
+			return err
+		}
+		recorded, err := tx.RecordMutation(label(), []mutate.Op{*op})
+		if err != nil {
+			return err
+		}
+		entry = &recorded
+		return nil
 	})
 	return entry, err
 }

@@ -109,8 +109,9 @@ func (r rule) apply(text string) string {
 	last := 0
 	for _, m := range matches {
 		v := text[m[4]:m[5]]
-		// A shell variable reference holds no secret, and a mark is already masked.
-		if strings.HasPrefix(v, "$") || strings.HasPrefix(v, Mark) {
+		// A shell variable reference holds no secret, nor does a value that is only the wildcard of a permission rule, and
+		// a mark is already masked.
+		if v == "*" || strings.HasPrefix(v, "$") || strings.HasPrefix(v, Mark) {
 			continue
 		}
 		b.WriteString(text[last:m[4]])
