@@ -171,9 +171,14 @@ export function idsOf(row: HookRow, agents: string[]): string[] {
 // "PreToolUse for Edit": what a dialog calls the place a hook runs at.
 export const whenText = (row: HookRow) => (row.matcher ? `${row.event} for ${row.matcher}` : row.event)
 
-// One line of a dialog's list: which hook goes, where it runs and which file loses it.
-export const removalLine = (row: HookRow, slot: HookSlot, short: (path: string) => string) =>
-  `${row.name} on ${whenText(row)} in ${short(slot.file!)}${slot.copies > 1 ? ` (${slot.copies} copies)` : ''}`
+export interface Removal {
+  row: HookRow
+  slot: HookSlot
+}
+// What a Remove dialog lists: the hooks that go, by the file that loses them.
+export const removalsByFile = (going: Removal[]): [string, Removal[]][] => [...Map.groupBy(going, ({ slot }) => slot.file!)]
+export const runsText = ({ row, slot }: Removal) =>
+  `Runs on ${row.event}${row.matcher ? `, for ${row.matcher}` : ''}${slot.copies > 1 ? ` · written ${slot.copies} times` : ''}`
 
 const NAME_LENGTH = 60
 // The hooks a write is about, for its toast.

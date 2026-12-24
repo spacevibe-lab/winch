@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { holds } from '../equipment/item-rows'
-import { removalLine, whenText, type HookRow, type HookSlot } from './hook-rows'
+import { removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -21,10 +21,38 @@ function undoText(slots: HookSlot[], it: string): string {
   return oneWay.length === 0 ? 'You can undo this.' : `Only Undo brings ${it} back to ${list.format(oneWay)}, because Winch does not copy hooks there.`
 }
 
-function Confirm({ title, text, lines, ready, busy, onClose, onRemove, children }: {
+// One light frame around the hooks of each file, so that they read as things that go and not as commands that will run.
+function RemovalList({ going, short }: { going: Removal[]; short: (path: string) => string }) {
+  const hooks = new Set(going.map(({ row }) => row.key)).size
+  return (
+    <div className="flex min-w-0 flex-col gap-2 text-xs text-muted-foreground">
+      <span id="hooks-to-remove">Hooks to remove ({hooks})</span>
+      <div className="scroll-fade-b flex max-h-[40vh] flex-col gap-3 overflow-y-auto" role="group" aria-labelledby="hooks-to-remove">
+        {removalsByFile(going).map(([file, own]) => (
+          <div key={file} className="flex flex-col gap-1.5">
+            <ul className="rounded-lg border" aria-label={`From ${short(file)}`}>
+              {own.map((removal) => (
+                <li key={removal.row.key} className="flex flex-col gap-0.5 border-b px-3 py-2 wrap-anywhere last:border-b-0">
+                  <span className="font-mono text-foreground">{removal.row.name}</span>
+                  <span>{runsText(removal)}</span>
+                </li>
+              ))}
+            </ul>
+            <span className="wrap-anywhere">
+              From <span className="font-mono">{short(file)}</span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Confirm({ title, text, going, short, ready, busy, onClose, onRemove, children }: {
   title: string
   text: string
-  lines: { key: string; text: string }[]
+  going: Removal[]
+  short: (path: string) => string
   ready: boolean
   busy: boolean
   onClose: () => void
@@ -34,21 +62,12 @@ function Confirm({ title, text, lines, ready, busy, onClose, onRemove, children 
   return (
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
-        <AlertDialogHeader>
+        <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle className="max-w-full truncate" title={title}>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{text}</AlertDialogDescription>
+          <AlertDialogDescription className="wrap-anywhere">{text}</AlertDialogDescription>
         </AlertDialogHeader>
         {children}
-        {lines.length > 0 && (
-          <div className="flex min-w-0 flex-col gap-1 text-xs text-muted-foreground">
-            <span>Removes</span>
-            <ul className="flex max-h-32 flex-col gap-1 overflow-y-auto" aria-label="Removes">
-              {lines.map((l) => (
-                <li key={l.key} className="font-mono wrap-anywhere text-foreground">{l.text}</li>
-              ))}
-            </ul>
-          </div>
-        )}
+        {going.length > 0 && <RemovalList going={going} short={short} />}
         <AlertDialogFooter>
           <AlertDialogCancel size="lg">Cancel</AlertDialogCancel>
           <AlertDialogAction size="lg" disabled={busy || !ready} onClick={onRemove}>
@@ -79,7 +98,8 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
     <Confirm
       title={`Remove ${row.name}?`}
       text={going.length === 0 ? 'Choose where to remove it from. You can undo this.' : `${list.format(going.map((s) => s.agent.name))} will no longer run it on ${whenText(row)}. No script is deleted. ${undoText(going, 'it')}`}
-      lines={going.map((s) => ({ key: s.agent.id, text: removalLine(row, s, short) }))}
+      going={going.map((slot) => ({ row, slot }))}
+      short={short}
       ready={going.length > 0}
       busy={busy}
       onClose={onClose}
@@ -113,7 +133,8 @@ export function RemoveDeadDialog({ rows, busy, short, onClose, onRemove }: {
     <Confirm
       title={`Remove ${rows.length} ${rows.length === 1 ? 'hook' : 'hooks'}?`}
       text={`${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing. ${list.format(agents)} will no longer try to run ${it}. ${undoText(going.map((g) => g.slot), it)}`}
-      lines={going.map(({ row, slot }) => ({ key: `${row.key} ${slot.agent.id}`, text: removalLine(row, slot, short) }))}
+      going={going}
+      short={short}
       ready
       busy={busy}
       onClose={onClose}
