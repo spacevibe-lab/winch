@@ -507,3 +507,16 @@ func TestRemoveFromSeesALinkThroughALink(t *testing.T) {
 	must(Undo(r, got.Entry.ID))
 	wantSameTree(t, before, tree(t, h.root))
 }
+
+// A Codex agent can have its description in config.toml only. The copy carries it, else Claude Code would ignore the file.
+func TestCopyToKeepsTheDescriptionOfConfigToml(t *testing.T) {
+	h, r := twoCLIHome(t)
+	h.write(".codex/config.toml", "[agents.helper]\ndescription = \"Helps\"\nconfig_file = \"agents/helper.toml\"\n")
+	h.write(".codex/agents/helper.toml", "developer_instructions = \"Help.\"\n")
+	if _, err := CopyTo(r, memberID(t, r, h.path(".codex/agents/helper.toml")), []string{"claude"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.read(".claude/agents/helper.md"); got != "---\nname: helper\ndescription: \"Helps\"\n---\n\nHelp.\n" {
+		t.Errorf("copy = %q", got)
+	}
+}

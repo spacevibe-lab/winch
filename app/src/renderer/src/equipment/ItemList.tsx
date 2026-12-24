@@ -5,7 +5,11 @@ import { AgentToggle } from './AgentTile'
 import { lastUsed, type ItemRow, type Slot, type Sort } from './item-rows'
 import type { KindWords } from './kind-words'
 
-const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block', end: 'w-3.5 shrink-0' }
+export const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block', end: 'w-3.5 shrink-0' }
+
+// A row of an equipment list, inside a `group/listbox`.
+export const ROW =
+  'relative flex h-14 items-center gap-3 border-b pr-3 pl-4 hover:bg-raised aria-selected:bg-raised aria-selected:before:absolute aria-selected:before:inset-y-2 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-primary group-focus-visible/listbox:aria-selected:ring-2 group-focus-visible/listbox:aria-selected:ring-ring group-focus-visible/listbox:aria-selected:ring-inset'
 
 function SortHeader({ label, by, sort, onSort }: { label: string; by: Sort['by']; sort: Sort; onSort: (s: Sort) => void }) {
   const on = sort.by === by
@@ -81,7 +85,7 @@ export function ItemList({ words, rows, selected, sort, now, busy, onSort, onSel
             role="option"
             aria-selected={i === at}
             data-name={row.name}
-            className="relative flex h-14 items-center gap-3 border-b pr-3 pl-4 last:border-b-0 hover:bg-raised aria-selected:bg-raised aria-selected:before:absolute aria-selected:before:inset-y-2 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-primary group-focus-visible/listbox:aria-selected:ring-2 group-focus-visible/listbox:aria-selected:ring-ring group-focus-visible/listbox:aria-selected:ring-inset"
+            className={cn(ROW, 'last:border-b-0')}
             // Opening the panel can move the list, so the second click of a double click may land on another row.
             onClick={(e) => e.detail < 2 && onSelect(row.key)}
           >

@@ -1,36 +1,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronDown, Lock, Search } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
-import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/chip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
 import type { ItemKind } from '@shared/wire'
-import { coreText } from '../core-text'
 import type { Loadout } from '../loadout'
 import { AgentTile } from './AgentTile'
 import { DetailPanel } from './DetailPanel'
 import { ItemList } from './ItemList'
+import { dayText, NoMatch, Note, Notices, problemsOf } from './page-parts'
 import { RemoveDialog } from './RemoveDialog'
 import { allCopies, buildItemRows, countFilters, filterRows, holds, planRemoval, shortPath, sortRows, type Copies, type Filter, type ItemRow, type Slot, type SlotState, type Sort } from './item-rows'
 import { KIND_WORDS, type KindWords } from './kind-words'
 
 const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
-const dayText = (day: string) => new Date(day).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-
-function Note({ title, text, action }: { title: string; text?: string; action?: { label: string; run: () => void } }) {
-  return (
-    <div className="flex flex-col items-start gap-1">
-      <h1 className="text-xl font-medium">{title}</h1>
-      {text && <p className="text-muted-foreground">{text}</p>}
-      {action && (
-        <Button variant="outline" className="mt-3" onClick={action.run}>
-          {action.label}
-        </Button>
-      )}
-    </div>
-  )
-}
 
 function Legend({ rows, words }: { rows: ItemRow[]; words: KindWords }) {
   const slots = rows.flatMap((r) => r.slots)
@@ -101,12 +85,7 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
   const unknown = all.some((r) => r.slots.some((s) => s.state === 'unknown'))
 
   const short = (path: string) => shortPath(path, home)
-  // The core's sentences hold absolute paths, so each path in a sentence is shortened on its own.
-  const shortText = (text: string) => coreText(text).replace(/\/[^\s,;:"']+/g, short)
-  const problems = [
-    ...(loadout.rows ? [...loadout.rows.problems, ...loadout.rows.extraProblems] : []),
-    ...(loadout.usage?.problems ?? []),
-  ]
+  const problems = problemsOf(loadout)
 
   const windows = Object.values(loadout.usage?.windows ?? {})
   const oldest = windows.map((w) => w.oldest).filter((d) => d !== null).sort()[0]
@@ -166,32 +145,7 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
                   <p className="text-muted-foreground">{subtitle}</p>
                 </div>
               )}
-              {loadout.loadError && (
-                <div className="flex items-center gap-3">
-                  <p className="text-destructive-text">This list may be out of date. {loadout.loadError}</p>
-                  <Button variant="outline" onClick={() => void loadout.reload()}>
-                    Try Again
-                  </Button>
-                </div>
-              )}
-              {loadout.scanError && !loadout.scanning && (
-                <div className="flex items-center gap-3">
-                  <p className="text-destructive-text">{loadout.scanError}</p>
-                  <Button variant="outline" onClick={() => void loadout.rescan()}>
-                    Scan Again
-                  </Button>
-                </div>
-              )}
-              {problems.length > 0 && (
-                <ul className="flex max-h-32 flex-col gap-1 overflow-y-auto rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground" aria-label="Could not be read">
-                  {problems.map((p) => (
-                    <li key={p} className="flex gap-2 break-words">
-                      <span className="mt-1.25 size-1.5 shrink-0 rounded-full bg-warn" aria-hidden />
-                      {shortText(p)}
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <Notices loadout={loadout} problems={problems} home={home} />
               {all.length > 0 && (
                 <>
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filters">
@@ -235,18 +189,13 @@ export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout
                       onToggle={toggle}
                     />
                   ) : (
-                    <div className="flex flex-col items-start gap-3 rounded-xl border bg-card p-4">
-                      <p className="text-muted-foreground">No {words.one} matches this filter.</p>
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          setFilter({ kind: 'all' })
-                          setQuery('')
-                        }}
-                      >
-                        Clear Filters
-                      </Button>
-                    </div>
+                    <NoMatch
+                      noun={words.one}
+                      onClear={() => {
+                        setFilter({ kind: 'all' })
+                        setQuery('')
+                      }}
+                    />
                   )}
                 </>
               )}

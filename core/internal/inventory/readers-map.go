@@ -36,14 +36,19 @@ type Folder struct {
 	// CopyTarget: loadout.copyToOther writes a copy into OwnedBy here (the CLI's own skills or agents folder, or its
 	// hook file). False for the shared ~/.agents/skills, plugin and project folders.
 	CopyTarget bool `json:"copyTarget"`
+	// Ignored are the files of a CLI's own agents folder that it does not load (agent-files.go). They are no items, yet a
+	// copy cannot take their place.
+	Ignored []string `json:"ignored,omitempty"`
 }
 
 // ownFolders are a CLI's own global skills folder, agents folder and hook file, read by that CLI alone.
-func ownFolders(cli CLI, r roots.CLIRoots) []Folder {
+func ownFolders(cli CLI, r roots.CLIRoots, ignoredAgents []string) []Folder {
 	own := func(path string, kind Kind) Folder {
 		return Folder{Path: trimSlash(path), Kind: kind, ReadBy: []string{string(cli)}, OwnedBy: string(cli), CopyTarget: true}
 	}
-	return []Folder{own(r.Skills, KindSkill), own(r.Agents, KindAgent), own(r.HookFile, KindHook)}
+	agents := own(r.Agents, KindAgent)
+	agents.Ignored = ignoredAgents
+	return []Folder{own(r.Skills, KindSkill), agents, own(r.HookFile, KindHook)}
 }
 
 // agentsSkillsFolder is ~/.agents/skills. Codex reads it (codex-cli 0.170.0, plan RB-T0a); Claude Code does not, as
@@ -96,7 +101,7 @@ func readersMap(global []Folder, items, extra []Item, hooks []Hook, registry []c
 	}
 	for _, f := range global {
 		byPath[f.Path] = len(folders)
-		folders = append(folders, Folder{Path: f.Path, Kind: f.Kind, ReadBy: slices.Clone(f.ReadBy), OwnedBy: f.OwnedBy, CopyTarget: f.CopyTarget})
+		folders = append(folders, Folder{Path: f.Path, Kind: f.Kind, ReadBy: slices.Clone(f.ReadBy), OwnedBy: f.OwnedBy, CopyTarget: f.CopyTarget, Ignored: f.Ignored})
 	}
 	trail := &trails{}
 	withFolders := func(list []Item) []Item {

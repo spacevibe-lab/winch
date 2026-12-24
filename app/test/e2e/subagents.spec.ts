@@ -219,6 +219,23 @@ test('asks before the last agent loses a subagent', async () => {
   expect(existsSync(claudeFile('architect'))).toBe(true)
 })
 
+// MXR-247: Codex reads only .toml files, so a rev.md in its folder must not make Claude Code's copy look like one of two.
+test('does not count a file its agent ignores, and asks before the last working copy goes', async () => {
+  const text = '---\nname: rev\ndescription: Reviews a change\n---\n\nReview it.\n'
+  writeFileSync(claudeFile('rev'), text)
+  writeFileSync(join(home.dir, '.codex', 'agents', 'rev.md'), text)
+  writeFileSync(claudeFile('silent'), '---\nname: silent\n---\n\nHas no description.\n')
+  await open()
+  await expect(row('rev').getByRole('button', { name: 'Copy rev to Codex' })).toBeVisible()
+  await expect(row('silent')).toHaveCount(0)
+  await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.claude/agents/silent.md is ignored by Claude Code because it has no description, so this subagent is not shown.')
+  await shot('ignored')
+  await row('rev').getByRole('button', { name: 'Remove rev from Claude Code…' }).click()
+  await expect(page.getByRole('alertdialog')).toContainText('Claude Code will no longer have it.')
+  expect(existsSync(claudeFile('rev'))).toBe(true)
+  await shot('ignored-asks')
+})
+
 test('offers no write on plugin and project subagents, and leaves the slot Winch does not read blank', async () => {
   await open()
   await row('code-explorer').click()
@@ -236,11 +253,7 @@ test('offers no write on plugin and project subagents, and leaves the slot Winch
 
 test('says why a copy is refused', async () => {
   writeFileSync(claudeFile('hollow'), '---\nname: hollow\ndescription: Has no instructions\n---\n')
-  writeFileSync(claudeFile('silent'), '---\nname: silent\n---\n\nHas no description.\n')
   await open()
-  await row('silent').click()
-  await expect(panel('silent')).toContainText('Missing · cannot be copied: it has no description')
-  await expect(row('silent').getByRole('button', { name: /^Copy/ })).toHaveCount(0)
   await row('hollow').click()
   await panel('hollow').getByRole('button', { name: 'Copy to Codex', exact: true }).click()
   await expect(toast('This subagent has no instructions to copy, so nothing was copied.')).toBeVisible()

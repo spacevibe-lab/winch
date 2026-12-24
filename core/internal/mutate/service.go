@@ -80,9 +80,11 @@ type RemoveFromParams struct {
 	Expect *RemovalExpect `json:"expect,omitempty"`
 }
 
-// IDsParams is the params of loadout.removeMany: item and hook ids, one per member.
+// IDsParams is the params of loadout.removeMany: item and hook ids, one per member. Dead says that they were shown as
+// hooks whose scripts are missing, and refuses when one is not any more.
 type IDsParams struct {
-	IDs []string `json:"ids"`
+	IDs  []string `json:"ids"`
+	Dead bool     `json:"dead,omitempty"`
 }
 
 // CopyTo is loadout.copyTo (RB-E3).
@@ -106,7 +108,7 @@ func (s *Service) RemoveMany(ctx context.Context, p IDsParams) (RemoveManyResult
 	if err := ctx.Err(); err != nil {
 		return RemoveManyResult{}, err
 	}
-	return removeMany(ctx, s.roots, p.IDs)
+	return removeMany(ctx, s.roots, p.IDs, p.Dead)
 }
 
 // RemoveDeadHooks is loadout.removeDeadHooks.

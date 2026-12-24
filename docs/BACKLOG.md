@@ -180,8 +180,8 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - `statusLine` let `errorsLastWeek` hide a `dead` hook. → Check `.dead` first. Shipped: a dead Hook carries the missing-script marker in the list and the panel checks dead before failing.
 - [x] **BL-HOOKS-4** Sidebar severity matches the rows · `P1` `bug` · from BL4
   - `FrameWorld.swift` marked the sidebar Hooks item `.critical` when the rows were only `neverRan`. → Use `.attention` when no hook is dead. Shipped: the Hooks figure is the dead Hooks (the page's hero), critical only when one is dead.
-- [ ] **BL-HOOKS-5** 7-day runs and errors sparkline in the inspector · `P2` `ui` · from BL8
-  - `cliCells[].last7Days` is on the wire; the Hooks panel (`HooksPanel.swift`) shows only its error total. → Add a compact neutral-bar sparkline. No core change.
+- [x] **BL-HOOKS-5** 7-day runs and errors sparkline in the inspector · `P2` `ui` · from BL8
+  - `cliCells[].last7Days` is on the wire; the Hooks panel (`HooksPanel.swift`) shows only its error total. → Add a compact neutral-bar sparkline. No core change. Shipped with the Electron Hooks page: a 7-day bar chart, errors in amber.
 - [ ] **BL-HOOKS-6** Reveal a hook's script in Finder · `P2` `ui` · from BL9
   - `hook.paths` is returned by [types.go](../core/internal/inventory/types.go) and not shown, dead paths included; the panel's `Reveal in Finder` shows only the settings file. → Show the script paths and reveal the script.
 - [ ] **BL-HOOKS-7** Inspector shows `timeout`, `async`, `skillOverride` and read-only · `P2` `ui` · from BL9
@@ -350,7 +350,7 @@ The v5 shell is deleted (`RB-X1`, owner's yes 2026-11-30). What is left is the w
 - [ ] **BL-CUT-5** One item list and one cell field on the wire · `P3` `M` `refactor` · from BL14
   - `loadout.rows` keeps both `cells` and `cliCells` and splits `~/.agents/skills` into `extraItems`. → Merge `extraItems` into `items` and drop the v5 field.
 - [ ] **BL-CUT-6** Retire the v5-only RPCs · `P3` `refactor` · from BL14
-  - `loadout.copyToOther`, `loadout.removeItem` and `loadout.removeDeadHooks` serve v5 only. → Remove them.
+  - `loadout.removeItem` and `loadout.removeDeadHooks` serve v5 only; the Hooks page copies a hook with `loadout.copyToOther`. → Remove the first two, and the skill and subagent half of the third.
 
 ## Landing
 

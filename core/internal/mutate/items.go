@@ -165,6 +165,11 @@ func copyToOther(ctx context.Context, r roots.Roots, id string) (Entry, error) {
 			if err := need(slices.Contains(events(target), f.hook.Event), label(target)+" has no "+f.hook.Event+" event."); err != nil {
 				return Entry{}, err
 			}
+			for _, h := range inventory.Read(tx.r).Hooks {
+				if h.CLI == target && h.Removable && h.Hash == f.hook.Hash && deref(h.Matcher) == deref(f.hook.Matcher) {
+					return Entry{}, fail(label(target)+" already has this hook.", coreerr.StatusConflict)
+				}
+			}
 			return tx.addHook([]usage.CLI{target}, f.hook.Event, f.hook.Matcher, f.hook.Command, f.hook.Timeout)
 		}
 		return tx.copyItem(*f.item)
@@ -322,6 +327,7 @@ func (tx *Tx) copyItem(item inventory.Item) (Entry, error) {
 		return Entry{}, fail("Could not read "+item.Path+". Nothing was changed.", coreerr.StatusConflict)
 	}
 	description, instructions := agentFields(strings.HasSuffix(item.Path, ".toml"), textjs.Repair(string(data)))
+	description = nonBlank(description, item.Description)
 	ops, err := tx.createAll([]usage.CLI{target}, func(cli usage.CLI) (createPlan, error) {
 		return tx.agentPlan(cli, name, description, instructions, true)
 	})

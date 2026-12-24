@@ -41,6 +41,35 @@ func TestCommandMasksEveryShape(t *testing.T) {
 		{"slack token p", `run xoxp-1234567890-abcdef`, `run ` + Mark},
 		{"aws key id", `run AKIAIOSFODNN7EXAMPLE now`, `run ` + Mark + ` now`},
 		{"jwt", `run eyJhbGciOi.eyJzdWIiOjE.SflKxwRJSMeKKF2QT4`, `run ` + Mark},
+		{"slack webhook", `curl -d '{"text":"hi"}' https://hooks.slack.com/services/T0/B0/fake123; ls`, `curl -d '{"text":"hi"}' https://hooks.slack.com/services/` + Mark + `; ls`},
+		{"slack workflow", `curl "https://hooks.slack.com/triggers/T0/1/fake" -s`, `curl "https://hooks.slack.com/triggers/` + Mark + `" -s`},
+		{"discord webhook", `curl https://discord.com/api/webhooks/123/fake_T-k`, `curl https://discord.com/api/webhooks/123/` + Mark},
+		{"discord webhook, old host and version", `curl https://discordapp.com/api/v10/webhooks/123/fake`, `curl https://discordapp.com/api/v10/webhooks/123/` + Mark},
+		{"telegram bot", `curl https://api.telegram.org/bot123:FAKE-a_b/sendMessage`, `curl https://api.telegram.org/bot` + Mark + `/sendMessage`},
+		{"teams webhook", `curl https://acme.webhook.office.com/webhookb2/fake@fake/IncomingWebhook/f/k`, `curl https://acme.webhook.office.com/webhookb2/` + Mark},
+		{"zapier webhook", `curl https://hooks.zapier.com/hooks/catch/1/fake/`, `curl https://hooks.zapier.com/hooks/catch/` + Mark},
+		{"ifttt webhook", `curl https://maker.ifttt.com/trigger/done/with/key/fake`, `curl https://maker.ifttt.com/trigger/done/with/key/` + Mark},
+		{"X-API-Key", `curl -H "X-API-Key: fake" https://x.dev`, `curl -H "X-API-Key: ` + Mark + `" https://x.dev`},
+		{"header in single quotes, no space", `curl -H 'x-api-key:fake'`, `curl -H 'x-api-key:` + Mark + `'`},
+		{"header after joined short flags", `curl -sSH "X-Auth-Token: fake"`, `curl -sSH "X-Auth-Token: ` + Mark + `"`},
+		{"--header equals", `wget --header="PRIVATE-TOKEN: fake" u`, `wget --header="PRIVATE-TOKEN: ` + Mark + `" u`},
+		{"header with an apostrophe in the value", `curl -H "X-API-Key: fa'ke" u`, `curl -H "X-API-Key: ` + Mark + `" u`},
+		{"header with a scheme", `curl -H "X-Auth: Bearer fake" u`, `curl -H "X-Auth: Bearer ` + Mark + `" u`},
+		{"authorization with parts", `curl -H 'Authorization: Token token="fake", id=b' u`, `curl -H 'Authorization: Token ` + Mark + `' u`},
+		{"cookie header", `curl -H "Cookie: sid=fake; b=2" u`, `curl -H "Cookie: ` + Mark + `" u`},
+		{"header in escaped quotes", `bash -c "curl -H \"X-API-Key: fake\" u"`, `bash -c "curl -H \"X-API-Key: ` + Mark + `\" u"`},
+		{"httpie header", `http x.dev X-API-Key:fake a=b`, `http x.dev X-API-Key:` + Mark + ` a=b`},
+		{"header in json", `{"X-API-Key": "fake"}`, `{"X-API-Key": "` + Mark + `"}`},
+		{"json member", `curl -d '{"api_key":"fa ke","a":"b"}' u`, `curl -d '{"api_key":"` + Mark + `","a":"b"}' u`},
+		{"json member in escaped quotes", `curl -d "{\"routing_key\":\"fake\"}" u`, `curl -d "{\"routing_key\":\"` + Mark + `\"}" u`},
+		{"query parameters", `curl "https://x.dev/n?api_key=fake&a=b&key=fake2#t"`, `curl "https://x.dev/n?api_key=` + Mark + `&a=b&key=` + Mark + `"`},
+		{"signed url", `curl "https://x.dev/n?sv=1&sig=fake"`, `curl "https://x.dev/n?sv=1&sig=` + Mark + `"`},
+		{"form fields", `curl -F "token=fake" -d 'user=u&password=fake2&x=1' u`, `curl -F "token=` + Mark + `" -d 'user=u&password=` + Mark + `&x=1' u`},
+		{"camel case name", `run apiKey=fake accessToken=fake2`, `run apiKey=` + Mark + ` accessToken=` + Mark},
+		{"flag with a prefix", `tool --client-secret fake --auth-token=fake2 go`, `tool --client-secret ` + Mark + ` --auth-token=` + Mark + ` go`},
+		{"gitlab token", `run glpat-abcdefghij0123456789`, `run ` + Mark},
+		{"slack app token", `run xapp-1-A0-fake012345`, `run ` + Mark},
+		{"google api key", `run AIzaFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAK`, `run ` + Mark},
 	}
 	for _, c := range cases {
 		if got := Command(c.in); got != c.want {
@@ -72,6 +101,20 @@ func TestCommandKeepsHarmlessLookAlikes(t *testing.T) {
 		"echo sk-short ghp_short AKIA123 eyJ.a.b",
 		"the bearer of news",
 		"cd /work/app-a && npm test",
+		`curl -H "Content-Type: application/json" https://x.dev`,
+		`curl -H "X-API-Key: $KEY" https://x.dev`,
+		`curl -H 'X-API-Key: '"$KEY" https://x.dev`,
+		`curl -H "X-Auth: Bearer $T" https://x.dev`,
+		"curl https://hooks.slack.com/services/$SLACK_PATH",
+		"curl https://api.telegram.org/bot$TOKEN/sendMessage",
+		"curl https://discord.com/api/webhooks/123/$TOKEN",
+		"SyntaxError: Unexpected token: foo",
+		"error: missing key: name",
+		"tool --max-tokens 100 --private-key ./k.pem",
+		`{"max_tokens":"100","key":"Enter"}`,
+		"if (token==x) run",
+		"npm_config_cache=/tmp/c npm test",
+		"~/.claude/hooks/check-token.sh --key id",
 	} {
 		if got := Command(in); got != in {
 			t.Errorf("harmless text changed:\n got  %q\n want %q", got, in)
@@ -81,6 +124,7 @@ func TestCommandKeepsHarmlessLookAlikes(t *testing.T) {
 
 func TestCommandIsIdempotentAndHandlesEmpty(t *testing.T) {
 	in := `curl -u a:b -H "Authorization: Bearer abc123" --token x A_KEY=1 https://u:p@h ghp_abcdefghij0123456789ab`
+	in += ` -H "X-API-Key: k" -H "Cookie: a=b; c" https://hooks.slack.com/services/T/B/x?token=y {"secret":"z"} api_key=w`
 	once := Command(in)
 	if twice := Command(once); twice != once {
 		t.Errorf("not idempotent:\n once  %q\n twice %q", once, twice)

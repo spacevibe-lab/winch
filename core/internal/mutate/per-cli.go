@@ -149,6 +149,15 @@ func copyName(item inventory.Item) (string, error) {
 	return name, nil
 }
 
+// nonBlank is the description of a file, else the one the inventory found for it: Codex's config.toml can give it, and a copy
+// without one is a file its CLI ignores.
+func nonBlank(description, known string) string {
+	if textjs.Trim(description) == "" {
+		return known
+	}
+	return description
+}
+
 // agentSource reads an agent file once for every target.
 func agentSource(item inventory.Item) (description, instructions string, err error) {
 	data, err := readRegular(item.Path, maxAgentBytes)
@@ -159,7 +168,7 @@ func agentSource(item inventory.Item) (description, instructions string, err err
 		return "", "", fail("Could not read "+item.Path+". Nothing was changed.", coreerr.StatusConflict)
 	}
 	description, instructions = agentFields(strings.HasSuffix(item.Path, ".toml"), textjs.Repair(string(data)))
-	return description, instructions, nil
+	return nonBlank(description, item.Description), instructions, nil
 }
 
 // alsoReaders are the CLIs outside targets that read a folder the copy went into, in registry order.
