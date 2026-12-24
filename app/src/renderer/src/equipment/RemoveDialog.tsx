@@ -32,6 +32,7 @@ export function RemoveDialog({ row, asked: clicked, copies, busy, short, onClose
   const asked = ticked.filter((id) => plans.has(id) && !plans.get(id)!.blocked)
   const plan = planRemoval(row, copies, asked)
   const nameOf = (id: string) => row.slots.find((s) => s.agent.id === id)?.agent.name ?? id
+  const gone = plan.lost.filter((id) => !plan.unsure.includes(id))
   const ready = asked.length > 0 && !plan.blocked
 
   const toggle = (id: string, on: boolean) =>
@@ -43,7 +44,9 @@ export function RemoveDialog({ row, asked: clicked, copies, busy, short, onClose
         <AlertDialogHeader>
           <AlertDialogTitle className="max-w-full truncate">Remove {row.name}?</AlertDialogTitle>
           <AlertDialogDescription>
-            {!ready ? 'Choose where to remove it from. ' : plan.lost.length > 0 ? `${list.format(plan.lost.map(nameOf))} will no longer have it. ` : ''}
+            {!ready && 'Choose where to remove it from. '}
+            {ready && gone.length > 0 && `${list.format(gone.map(nameOf))} will no longer have it. `}
+            {ready && plan.unsure.length > 0 && `${list.format(plan.unsure.map(nameOf))} may still have it, because some of ${plan.unsure.length === 1 ? 'its' : 'their'} files could not be read. `}
             You can undo this.
           </AlertDialogDescription>
         </AlertDialogHeader>

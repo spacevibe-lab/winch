@@ -235,6 +235,7 @@ type LoadoutRows = {
   folders: Folder[],                              // the readers map, sorted by path
   extraItems: InventoryItem[],                    // left out of every v5 member until BL-CUT-5: the Codex skills of ~/.agents/skills; cliCells, folder, realPath, no cells
   extraProblems: string[]                         // the problem lines about ~/.agents/skills, left out of problems
+  unreadable?: { [cli: string]: ("skill" | "agent" | "hook")[] }  // by registry id: the kinds some of whose folders or files could not be read, so the CLI may have a copy no row lists; omitted when empty
 }
 type Folder = {                                   // a skills or agents folder, or for hooks the file that holds them
   path: string,                                   // the reader's spelling; an item's or hook's folder repeats it exactly
