@@ -350,9 +350,9 @@ func TestFixtureMaterializeRebuildsStaleAndCorruptTrees(t *testing.T) {
 	if after, _ := os.Stat(settings); !os.SameFile(before, after) {
 		t.Error("a right tree was rebuilt")
 	}
-	// No staging or aside folder is left behind.
+	// No staging or aside folder is left behind: only the tree and its lock.
 	left, _ := os.ReadDir(filepath.Dir(root))
-	if len(left) != 1 {
+	if len(left) != 2 {
 		t.Errorf("leftover entries beside the tree: %v", left)
 	}
 	// A symlink or a plain file at the root is refused, never followed or removed.
@@ -364,6 +364,15 @@ func TestFixtureMaterializeRebuildsStaleAndCorruptTrees(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(target); len(entries) != 0 {
 		t.Error("the symlink target was written to")
+	}
+	// So is a symlink where the lock folder belongs.
+	locked := filepath.Join(t.TempDir(), "home")
+	must(t, os.Symlink(target, locked+"-lock"))
+	if _, err := materializeAt(locked); err == nil {
+		t.Error("a symlink at the lock folder must be refused")
+	}
+	if entries, _ := os.ReadDir(target); len(entries) != 0 {
+		t.Error("the lock was written through the symlink")
 	}
 	file := filepath.Join(t.TempDir(), "file")
 	must(t, os.WriteFile(file, []byte("x"), 0o644))
