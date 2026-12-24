@@ -45,6 +45,8 @@ type codexTokens struct{ input, output, cacheRead float64 }
 
 // logState is the folded state of one session log. A pointer on purpose: logs reach hundreds of MB.
 type logState struct {
+	// onUsage, when set, gets each addition to metrics with the time of its record (0 when it has none).
+	onUsage          func(model string, at float64, added usage)
 	cli              CLI
 	invalid          int
 	cwd              string

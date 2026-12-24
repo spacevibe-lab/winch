@@ -11,6 +11,8 @@ import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { RulesPage } from './rules/RulesPage'
 import { AppSidebar } from './Sidebar'
+import { UsagePage } from './usage/UsagePage'
+import { useTokenScan } from './usage/use-usage'
 
 type CoreState = { kind: 'starting' } | { kind: 'ready'; identity: AppIdentity } | { kind: 'failed'; message: string }
 
@@ -19,6 +21,7 @@ export function App() {
   const [core, setCore] = useState<CoreState>({ kind: 'starting' })
   const [now, setNow] = useState(() => new Date())
   const loadout = useLoadout()
+  const tokenScan = useTokenScan(loadout.scannedAt)
 
   // Relative days and "scanned N min ago" move on while the window stays open.
   useEffect(() => {
@@ -61,6 +64,8 @@ export function App() {
             <HooksPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'limits' ? (
             <LimitsPage />
+          ) : page === 'usage' ? (
+            <UsagePage scan={tokenScan} registry={loadout.registry} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'rules' ? (
             <RulesPage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : (

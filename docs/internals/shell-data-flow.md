@@ -27,6 +27,8 @@ Rules is [`RulesPage.tsx`](../../app/src/renderer/src/rules/RulesPage.tsx). [`us
 
 Limits is [`LimitsPage.tsx`](../../app/src/renderer/src/limits/LimitsPage.tsx). It writes nothing and does not use `loadout.ts`: [`use-limits.ts`](../../app/src/renderer/src/limits/use-limits.ts) reads `clis.registry` and `limits.read` when the page opens, when the window gets the focus and every minute while the page is open. [`limit-rows.ts`](../../app/src/renderer/src/limits/limit-rows.ts) is the one place that turns the share used into the share left, compares each reset with the display clock and judges pace ([limits.md](limits.md#rules-that-are-easy-to-get-wrong)). The page's clock ticks every second only while a countdown shows.
 
+Usage is [`UsagePage.tsx`](../../app/src/renderer/src/usage/UsagePage.tsx). [`use-usage.ts`](../../app/src/renderer/src/usage/use-usage.ts) has two parts: `App` runs `tokens.scan` after every finished log scan, so the history grows whatever page is open, and the page asks `tokens.query` when it opens, when the period or the date changes and after each scan. The core does every sum; [`usage-rows.ts`](../../app/src/renderer/src/usage/usage-rows.ts) only writes figures and picks the chart's steps ([tokens.md](tokens.md)).
+
 The other pages, the overlays and the glance widget are rebuilt one by one, in the order of EP2 in the [equipment pages spec](../specs/2026-12-22-equipment-pages.md), each bringing its own reads and writes. Every write a page adds goes through the core and its journal; the renderer never edits a file.
 
 ## Verification

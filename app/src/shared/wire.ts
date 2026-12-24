@@ -192,3 +192,40 @@ export interface LimitsResult {
   limits: LimitsEntry[]
   statusline: { at: number | null }
 }
+
+export interface UsageAmount {
+  usd: number | null // an estimate at API rates over the tokens with a price; null when none has one, never 0 for them
+  tokens: number
+  unpricedTokens: number // the part of `tokens` that `usd` leaves out
+  sessions: number
+}
+
+export interface UsageRow extends UsageAmount {
+  key: string
+  name: string | null // null for the use whose project is not known
+  path: string | null
+  clis: (UsageAmount & { cli: string })[] // only the agents that used something
+  lastAt: number | null // ms
+}
+
+export interface TokensQueryResult {
+  from: string // YYYY-MM-DD
+  to: string
+  scannedAt: number | null // null when no scan has ever finished: nothing has been read yet
+  since: string | null // the first day the history knows of: before it nothing is known, which is not the same as no use
+  total: UsageRow
+  days: UsageRow[] // every day of the period, oldest first
+  projects: UsageRow[] // by cost, then by tokens
+  models: UsageRow[]
+  unpricedModels: string[]
+  datedByStart: number // logs Clean moved before the history read them, counted on the day they began
+  undatedTokens: number // tokens whose records name no time, in no period
+  problems: string[]
+}
+
+export interface TokensScanResult {
+  logs: number
+  read: number
+  unreadable: number
+  scannedAt: number
+}

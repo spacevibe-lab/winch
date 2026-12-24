@@ -11,7 +11,7 @@ import (
 // projectMemo caches projectName answers within one read.
 type projectMemo map[string]string
 
-// worktreeRepo is the main repo name when cwd (or a parent) is a linked worktree, whose `.git` is a pointer file.
+// worktreeRepo is the main repo's folder when cwd (or a parent) is a linked worktree, whose `.git` is a pointer file.
 // A `.git` directory means a normal checkout: false, so the caller keeps the folder name.
 func worktreeRepo(cwd string) (string, bool) {
 	dir := cwd
@@ -36,9 +36,9 @@ func worktreeRepo(cwd string) (string, bool) {
 				main, _ = gitdirWorktreeMain(absolute)
 			}
 			if main != "" {
-				return textjs.Basename(main), true
+				return main, true
 			}
-			return textjs.Basename(dir), true
+			return dir, true
 		}
 		up := textjs.Dirname(dir)
 		if up == dir {
@@ -87,7 +87,9 @@ func projectName(cwd, hint string, memo projectMemo) (string, bool) {
 		}
 	}
 	if !found {
-		name, found = worktreeRepo(cwd)
+		if repo, ok := worktreeRepo(cwd); ok {
+			name, found = textjs.Basename(repo), true
+		}
 	}
 	if !found {
 		name = textjs.Basename(cwd)
@@ -103,3 +105,23 @@ func projectName(cwd, hint string, memo projectMemo) (string, bool) {
 
 // ProjectName is the repo name for a working directory, for callers outside a read.
 func ProjectName(cwd, hint string) (string, bool) { return projectName(cwd, hint, nil) }
+
+// ProjectFolder is the folder ProjectName names: the main repository of a worktree, else cwd itself. It is "" for a
+// Codex worktree that is no longer on disk, because its path holds the repository's name only.
+func ProjectFolder(cwd, hint string) string {
+	if hint != "" {
+		return ProjectFolder(hint, "")
+	}
+	if claude, ok := worktreeClaudeRepo(cwd); ok && claude != "" {
+		return claude
+	}
+	if cwd != "" {
+		if repo, ok := worktreeRepo(cwd); ok {
+			return repo
+		}
+	}
+	if _, ok := worktreeCodexRepo(cwd); ok {
+		return ""
+	}
+	return cwd
+}
