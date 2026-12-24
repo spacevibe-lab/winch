@@ -36,7 +36,7 @@ export function AgentTile({ slot, className }: { slot: TileSlot; className?: str
       aria-label={slotTitle(slot)}
       className={cn(
         'relative grid size-6 shrink-0 place-items-center rounded-md',
-        has ? 'text-foreground' : 'text-muted-foreground/60',
+        has ? 'text-foreground' : slot.state === 'unknown' ? 'text-muted-foreground' : 'text-muted-foreground/60',
         framed && (has ? 'bg-tile' : 'border border-dashed border-tile-line'),
         className,
       )}
@@ -106,7 +106,8 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
           <Sign className="size-3.5" strokeWidth={1.75} aria-hidden />
         </span>
       </TooltipTrigger>
-      <TooltipContent>
+      {/* On one line, so that it stays off the row above. */}
+      <TooltipContent className="max-w-xl">
         <span>
           {copies ? 'Copy to' : 'Remove from'} {agent.name}
           {toggle.does === 'ask' && '…'}

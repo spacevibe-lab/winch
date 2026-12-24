@@ -5,7 +5,7 @@ import { cn } from 'cn'
 function Chip({ className, pressed = false, dot = false, count, children, ...props }: React.ComponentProps<'button'> & {
   pressed?: boolean
   dot?: boolean
-  count?: number
+  count?: number | string
 }) {
   return (
     <button
@@ -13,7 +13,7 @@ function Chip({ className, pressed = false, dot = false, count, children, ...pro
       data-slot="chip"
       aria-pressed={pressed}
       className={cn(
-        'flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 font-medium whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-input aria-pressed:bg-muted aria-pressed:text-foreground [&_svg]:size-3.5',
+        'flex h-7 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 font-medium whitespace-nowrap text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:border-input aria-pressed:bg-muted aria-pressed:text-foreground [&_svg]:size-3',
         className,
       )}
       {...props}

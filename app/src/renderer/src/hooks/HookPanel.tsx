@@ -7,9 +7,15 @@ import { AgentToggle } from '../equipment/AgentTile'
 import { holds } from '../equipment/item-rows'
 import { PanelFrame, readOnlyText } from '../equipment/PanelFrame'
 import { errorText } from './HookList'
-import { countedCell, matchesTools, weekBars, type HookRow, type HookSlot } from './hook-rows'
+import { countedCell, isNew, matchesTools, weekBars, type HookRow, type HookSlot } from './hook-rows'
 
 const runText = (n: number) => `${n} ${n === 1 ? 'run' : 'runs'}`
+
+// A command or matcher that wraps between its words, or after a "|" or "/"; a flag's own dashes are no place to break,
+// and only a word longer than a line breaks inside.
+function Words({ text }: { text: string }) {
+  return text.split(/(\s+)|(?<=[|/])/).map((part, i) => part && (/^\s/.test(part) ? part : <span key={i} className="inline-block max-w-full">{part}</span>))
+}
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -38,8 +44,8 @@ function Week({ days, errors }: { days: HookDay[]; errors: number }) {
           <span key={d.day} className="flex flex-1 flex-col items-center gap-1" title={`${d.label}: ${dayTitle(d)}`}>
             <span className="flex h-14 w-full flex-col justify-end">
               {d.runs === 0 && <span className="h-px w-full bg-border" />}
-              {d.errorPx > 0 && <span className={cn('w-full rounded-t-sm bg-warn', d.okPx === 0 && 'rounded-b-sm')} style={{ height: d.errorPx }} />}
-              {d.okPx > 0 && <span className={cn('w-full rounded-b-sm bg-meter/60', d.errorPx === 0 && 'rounded-t-sm')} style={{ height: d.okPx }} />}
+              {d.errorPx > 0 && <span className={cn('w-full rounded-t-xs bg-warn', d.okPx === 0 && 'rounded-b-xs')} style={{ height: d.errorPx }} />}
+              {d.okPx > 0 && <span className={cn('w-full rounded-b-xs bg-meter/60', d.errorPx === 0 && 'rounded-t-xs')} style={{ height: d.okPx }} />}
             </span>
             <span className="text-2xs font-medium text-muted-foreground">{d.label}</span>
           </span>
@@ -77,7 +83,7 @@ function SlotLine({ slot, item, busy, short, onToggle }: { slot: HookSlot; item:
       )}
       {holds(slot) && (
         <span className="shrink-0 self-center">
-          {cell.state === 'counted' && <span className="tabular-nums">{cell.runs}</span>}
+          {cell.state === 'counted' && (isNew(cell) ? <span className="text-xs text-muted-foreground" title={cell.note}>Added recently</span> : <span className="tabular-nums">{cell.runs}</span>)}
           {cell.state === 'unmeasurable' && <span className="text-xs text-muted-foreground" title={cell.reason}>Unmeasurable</span>}
           {cell.state === 'scanning' && <span className="text-xs text-muted-foreground">Scanning…</span>}
         </span>
@@ -105,27 +111,33 @@ export function HookPanel({ row, since, busy, short, onClose, onToggle, onRemove
             {row.matcher && (
               <>
                 {' '}
-                <span className="text-muted-foreground">{matchesTools(row.event) ? 'for tools' : 'for'}</span> <span className="font-mono text-xs break-all">{row.matcher}</span>
+                <span className="text-muted-foreground">{matchesTools(row.event) ? 'for tools' : 'for'}</span> <span className="font-mono text-xs wrap-anywhere"><Words text={row.matcher} /></span>
               </>
             )}
           </dd>
         </Field>
         <Field label="Command">
-          <dd className="font-mono text-xs break-all whitespace-pre-wrap">{short(row.command)}</dd>
+          <dd className="font-mono text-xs wrap-anywhere whitespace-pre-wrap"><Words text={short(row.command)} /></dd>
         </Field>
         {row.missingScripts.length > 0 && (
           <Field label="Script missing">
             {row.missingScripts.map((path) => (
-              <dd key={path} className="font-mono text-xs break-all text-warn-text">{short(path)}</dd>
+              <dd key={path} className="font-mono text-xs wrap-anywhere text-warn-text">{short(path)}</dd>
             ))}
           </Field>
         )}
       </dl>
-      {counted && <Week days={counted.last7Days} errors={counted.errorsLast7Days} />}
+      {counted && isNew(counted) && (
+        <section className="flex flex-col gap-0.5">
+          <h3 className="text-2xs font-medium text-muted-foreground">Last 7 days</h3>
+          <p>Added recently, no runs in the logs.</p>
+        </section>
+      )}
+      {counted && !isNew(counted) && <Week days={counted.last7Days} errors={counted.errorsLast7Days} />}
       <section className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
           <h3 className="text-2xs font-medium">Agents</h3>
-          {counted && since && <span className="text-xs">Runs since {since}</span>}
+          {counted && !isNew(counted) && since && <span className="text-xs">Runs since {since}</span>}
         </div>
         <ul className="flex flex-col">
           {row.slots.map((slot) => (

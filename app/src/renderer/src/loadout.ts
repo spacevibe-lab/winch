@@ -24,7 +24,8 @@ export interface Loadout extends LoadoutState {
   busy: boolean // a write or an Undo is running
   reload(): Promise<void>
   rescan(): Promise<void>
-  write(method: CoreMethod, params: Record<string, unknown>): Promise<boolean>
+  // `about` names what is written, for the toast, where the core's sentence does not.
+  write(method: CoreMethod, params: Record<string, unknown>, about?: string): Promise<boolean>
 }
 
 const EMPTY: LoadoutState = { registry: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null }
@@ -141,9 +142,9 @@ export function useLoadout(): Loadout {
   )
 
   const offerUndo = useCallback(
-    (entry: JournalEntryRef, text: string, description?: string) => {
+    (entry: JournalEntryRef, text: string, about?: string, refusal?: string) => {
       toast(text, {
-        description,
+        description: [about, refusal].filter(Boolean).join(' · ') || undefined,
         duration: UNDO_MS,
         action: {
           label: 'Undo',
@@ -161,13 +162,13 @@ export function useLoadout(): Loadout {
                   return
                 }
               }
-              toast(`Undone: ${entry.label}`)
+              toast(`Undone: ${entry.label}`, { description: about })
             }).then(() => {
               if (!refused) return
               // The entry can still be undone once the cause is gone, so the offer comes back, with the reason: a second
               // toast would cover it.
               undone.current.delete(entry.id)
-              offerUndo(entry, `Not undone: ${entry.label}`, refused)
+              offerUndo(entry, `Not undone: ${entry.label}`, about, refused)
             })
           },
         },
@@ -177,12 +178,12 @@ export function useLoadout(): Loadout {
   )
 
   const write = useCallback(
-    async (method: CoreMethod, params: Record<string, unknown>) => {
+    async (method: CoreMethod, params: Record<string, unknown>, about?: string) => {
       if (writing.current) return false
       return exclusive(async () => {
         const { entry } = await window.winch.call<{ entry: JournalEntryRef }>(method, params)
         const label = coreText(entry.label)
-        offerUndo({ ...entry, label }, label)
+        offerUndo({ ...entry, label }, label, about)
       })
     },
     [exclusive, offerUndo],

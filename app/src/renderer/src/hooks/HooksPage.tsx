@@ -12,34 +12,33 @@ import type { Loadout } from '../loadout'
 import { HookList } from './HookList'
 import { HookPanel } from './HookPanel'
 import { RemoveDeadDialog, RemoveHookDialog } from './HookDialogs'
-import { buildHookRows, countHooks, filterHooks, hookAgents, idsOf, removableDead, type HookFilter, type HookRow, type HookSlot } from './hook-rows'
+import { buildHookRows, chipCount, countHooks, filterHooks, hookAgents, hookNames, idsOf, removableDead, type HookFilter, type HookRow, type HookSlot } from './hook-rows'
 
 const hooks = (n: number) => `${n} ${n === 1 ? 'hook' : 'hooks'}`
 
 function Legend({ rows }: { rows: HookRow[] }) {
   const slots = rows.flatMap((r) => r.slots)
-  // A logo that can be clicked, when there is one: a read-only one has no frame.
-  const sample = (state: SlotState) => slots.find((s) => s.state === state && s.toggle.does !== 'none') ?? slots.find((s) => s.state === state)
-  const labels: [SlotState, string][] = [
-    ['has', 'has it'],
-    ['missing', 'missing'],
-    ['unknown', 'not known, files could not be read'],
+  const find = (state: SlotState, click: boolean) => slots.find((s) => s.state === state && (s.toggle.does !== 'none') === click)
+  // A missing logo has a frame only where a click copies the hook, so each look has its own words.
+  const labels: [HookSlot | undefined, string][] = [
+    [find('has', true) ?? find('has', false), 'has it'],
+    [find('missing', true), 'missing, click to copy'],
+    [find('missing', false), 'missing'],
+    [find('unknown', false), 'not known, files could not be read'],
   ]
   return (
     <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-      {labels.map(([state, text]) => {
-        const slot = sample(state)
-        return (
+      {labels.map(
+        ([slot, text]) =>
           slot && (
-            <span key={state} className="flex items-center gap-1.5">
+            <span key={text} className="flex items-center gap-1.5">
               <span aria-hidden>
                 <AgentTile slot={slot} className="size-4 rounded-sm [&_svg]:size-2.5" />
               </span>
               {text}
             </span>
-          )
-        )
-      })}
+          ),
+      )}
       {slots.some((s) => s.state === 'notRead') && <span>empty slot: no such event, or not read</span>}
       {rows.some((r) => r.readOnly) && (
         <span className="flex items-center gap-1.5">
@@ -88,17 +87,23 @@ export function HooksPage({ loadout, now, home }: { loadout: Loadout; now: Date;
   const subtitle = [runs, agents.some((a) => a.id === 'codex') && 'Codex hooks are unmeasurable'].filter(Boolean).join(' · ')
 
   const chip = (kind: Exclude<HookFilter['kind'], 'event'>) => ({ pressed: filter.kind === kind, onClick: () => setFilter({ kind }) })
+  const countChip = (kind: Exclude<HookFilter['kind'], 'all' | 'event'>) => {
+    const count = chipCount(kind, counts[kind], loadout.rows?.unreadable)
+    return { ...chip(kind), count, title: count === '?' ? 'Not known: some hook files could not be read' : undefined }
+  }
+  const files = (loadout.rows?.folders ?? []).filter((f) => f.kind === 'hook' && f.copyTarget).map((f) => short(f.path))
+  const looked = `Hooks are commands an agent runs by itself at set moments, such as before it uses a tool. Winch looked in ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...files, 'your Claude Code plugins and projects'])}.`
   const remove = (r: HookRow, agentIds: string[]) => {
     setRemoving(null)
-    void loadout.write('loadout.removeMany', { ids: idsOf(r, agentIds) })
+    void loadout.write('loadout.removeMany', { ids: idsOf(r, agentIds) }, hookNames([r]))
   }
   const removeDead = () => {
     setRemovingDead(false)
     // By id, never "every dead hook of this agent": the core would look again and could take one the dialog did not list.
-    void loadout.write('loadout.removeMany', { ids: dead.flatMap((r) => idsOf(r, r.members.map((m) => m.cli))), dead: true })
+    void loadout.write('loadout.removeMany', { ids: dead.flatMap((r) => idsOf(r, r.members.map((m) => m.cli))), dead: true }, hookNames(dead))
   }
   const toggle = (r: HookRow, { agent, toggle }: HookSlot) => {
-    if (toggle.does === 'copy') void loadout.write('loadout.copyToOther', { id: r.members[0].id })
+    if (toggle.does === 'copy') void loadout.write('loadout.copyToOther', { id: r.members[0].id }, hookNames([r]))
     if (toggle.does === 'remove') remove(r, [agent.id])
     if (toggle.does === 'ask') setRemoving({ key: r.key, agents: toggle.agents })
   }
@@ -124,7 +129,7 @@ export function HooksPage({ loadout, now, home }: { loadout: Loadout; now: Date;
           ) : (
             <div className="flex flex-col gap-5">
               {all.length === 0 ? (
-                problems.length > 0 ? <Note title="No hooks found" /> : <Note title="No hooks yet" text="Hooks in your agents' settings show here." />
+                <Note title={problems.length > 0 ? 'No hooks found' : 'No hooks yet'} text={looked} />
               ) : (
                 <div className="flex flex-col gap-1 tabular-nums">
                   <h1 className="text-xl font-medium">
@@ -138,12 +143,12 @@ export function HooksPage({ loadout, now, home }: { loadout: Loadout; now: Date;
                 <>
                   <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filters">
                     <Chip {...chip('all')}>All</Chip>
-                    <Chip {...chip('errors')} dot count={counts.errors}>Errors</Chip>
-                    <Chip {...chip('scriptMissing')} count={counts.scriptMissing}>Script missing</Chip>
-                    <Chip {...chip('neverRan')} count={counts.neverRan}>Never ran</Chip>
-                    <Chip {...chip('ran')} count={counts.ran}>Ran</Chip>
-                    <Chip {...chip('addedRecently')} count={counts.addedRecently}>Added recently</Chip>
-                    <Chip {...chip('unmeasurable')} count={counts.unmeasurable}>Unmeasurable</Chip>
+                    <Chip {...countChip('errors')} dot>Errors</Chip>
+                    <Chip {...countChip('scriptMissing')}>Script missing</Chip>
+                    <Chip {...countChip('neverRan')}>Never ran</Chip>
+                    <Chip {...countChip('ran')}>Ran</Chip>
+                    <Chip {...countChip('addedRecently')}>Added recently</Chip>
+                    <Chip {...countChip('unmeasurable')}>Unmeasurable</Chip>
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={
@@ -220,7 +225,7 @@ export function HooksPage({ loadout, now, home }: { loadout: Loadout; now: Date;
             onRemove={(ids) => remove(dialogRow, ids)}
           />
         )}
-        {askDead && <RemoveDeadDialog rows={dead} busy={loadout.busy} onClose={() => setRemovingDead(false)} onRemove={removeDead} />}
+        {askDead && <RemoveDeadDialog rows={dead} busy={loadout.busy} short={short} onClose={() => setRemovingDead(false)} onRemove={removeDead} />}
       </div>
     </>
   )

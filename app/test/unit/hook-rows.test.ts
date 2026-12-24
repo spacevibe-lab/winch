@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildHookRows, countHooks, eventOrder, filterHooks, hookName, idsOf, lastRun, removableDead, weekBars } from '../../src/renderer/src/hooks/hook-rows'
+import { buildHookRows, chipCount, countHooks, eventOrder, filterHooks, hookName, hookNames, idsOf, isNew, lastRun, removableDead, removalLine, weekBars } from '../../src/renderer/src/hooks/hook-rows'
 import type { Folder, HookCell, InventoryHook, LoadoutRows, RegistryAgent } from '../../src/shared/wire'
 
 const NOW = new Date('2026-12-22T01:00:00Z')
@@ -122,6 +122,24 @@ it('counts and filters by errors, script, run state and event', () => {
   })
   expect(filterHooks(rows, { kind: 'event', event: 'Stop' }, 'DEAD', NOW).map((r) => r.command)).toEqual(['dead', 'project dead'])
   expect(removableDead(rows).map((r) => r.command)).toEqual(['dead'])
+})
+
+it('says "?" instead of 0 for a count that an unread hook file could change', () => {
+  const codex = { codex: ['hook' as const] }
+  expect([chipCount('unmeasurable', 0, codex), chipCount('scriptMissing', 0, codex), chipCount('errors', 0, codex), chipCount('scriptMissing', 2, codex)]).toEqual(['?', '?', 0, 2])
+  expect([chipCount('errors', 0, { claude: ['hook'] }), chipCount('unmeasurable', 0, { claude: ['hook'] })]).toEqual(['?', 0])
+  expect([chipCount('unmeasurable', 0, { codex: ['skill'] }), chipCount('unmeasurable', 0)]).toEqual([0, 0])
+})
+
+it('names the hook, its place and its file in one line, and shortens the names in a toast', () => {
+  const [row] = rowsOf(hook('claude', 'PreToolUse', '~/a.sh', { matcher: 'Edit' }), hook('claude', 'PreToolUse', '~/a.sh', { matcher: 'Edit' }))
+  expect(removalLine(row, row.slots[0], (p) => p.replace('/h/', '~/'))).toBe('a.sh on PreToolUse for Edit in ~/.claude/settings.json (2 copies)')
+  expect(hookNames(rowsOf(...['a', 'b', 'c', 'd', 'e'].map((c) => hook('claude', 'Stop', c))))).toBe('a, b, c and 2 more')
+  expect(hookNames(rowsOf(hook('claude', 'Stop', 'x'.repeat(80))))).toBe(`${'x'.repeat(59)}…`)
+})
+
+it('calls a hook new only while it has no runs', () => {
+  expect([ran(0, null, 0, 'Added in the last 24 hours'), ran(2, null, 0, 'Added in the last 24 hours'), ran(0, null)].map(isNew)).toEqual([true, false, false])
 })
 
 it('draws an error no smaller than 3 px and never above the runs', () => {

@@ -11,12 +11,15 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { holds } from '../equipment/item-rows'
-import { whenText, type HookRow } from './hook-rows'
-
-const copyText = (n: number) => (n > 1 ? ` (${n} copies)` : '')
-const copiesOf = (row: HookRow) => copyText(Math.max(...row.slots.map((s) => s.copies)))
+import { removalLine, whenText, type HookRow, type HookSlot } from './hook-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
+
+// Winch copies hooks into Claude Code only (HK1), so a removal elsewhere has no other way back.
+function undoText(slots: HookSlot[], it: string): string {
+  const oneWay = [...new Set(slots.filter((s) => s.agent.id !== 'claude').map((s) => s.agent.name))]
+  return oneWay.length === 0 ? 'You can undo this.' : `Only Undo brings ${it} back to ${list.format(oneWay)}, because Winch does not copy hooks there.`
+}
 
 function Confirm({ title, text, lines, ready, busy, onClose, onRemove, children }: {
   title: string
@@ -32,8 +35,8 @@ function Confirm({ title, text, lines, ready, busy, onClose, onRemove, children 
     <AlertDialog open onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="max-w-full truncate">{title}</AlertDialogTitle>
-          <AlertDialogDescription>{text} You can undo this.</AlertDialogDescription>
+          <AlertDialogTitle className="max-w-full truncate" title={title}>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{text}</AlertDialogDescription>
         </AlertDialogHeader>
         {children}
         {lines.length > 0 && (
@@ -41,7 +44,7 @@ function Confirm({ title, text, lines, ready, busy, onClose, onRemove, children 
             <span>Removes</span>
             <ul className="flex max-h-32 flex-col gap-1 overflow-y-auto" aria-label="Removes">
               {lines.map((l) => (
-                <li key={l.key} className="font-mono break-all text-foreground">{l.text}</li>
+                <li key={l.key} className="font-mono wrap-anywhere text-foreground">{l.text}</li>
               ))}
             </ul>
           </div>
@@ -75,8 +78,8 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   return (
     <Confirm
       title={`Remove ${row.name}?`}
-      text={going.length === 0 ? 'Choose where to remove it from.' : `${list.format(going.map((s) => s.agent.name))} will no longer run it on ${whenText(row)}. No script is deleted.`}
-      lines={going.map((s) => ({ key: s.agent.id, text: `${whenText(row)} in ${short(s.file!)}${copyText(s.copies)}` }))}
+      text={going.length === 0 ? 'Choose where to remove it from. You can undo this.' : `${list.format(going.map((s) => s.agent.name))} will no longer run it on ${whenText(row)}. No script is deleted. ${undoText(going, 'it')}`}
+      lines={going.map((s) => ({ key: s.agent.id, text: removalLine(row, s, short) }))}
       ready={going.length > 0}
       busy={busy}
       onClose={onClose}
@@ -96,13 +99,21 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   )
 }
 
-export function RemoveDeadDialog({ rows, busy, onClose, onRemove }: { rows: HookRow[]; busy: boolean; onClose: () => void; onRemove: () => void }) {
-  const agents = [...new Set(rows.flatMap((r) => r.slots.filter(holds).map((s) => s.agent.name)))]
+export function RemoveDeadDialog({ rows, busy, short, onClose, onRemove }: {
+  rows: HookRow[]
+  busy: boolean
+  short: (path: string) => string
+  onClose: () => void
+  onRemove: () => void
+}) {
+  const going = rows.flatMap((row) => row.slots.filter(holds).map((slot) => ({ row, slot })))
+  const agents = [...new Set(going.map(({ slot }) => slot.agent.name))]
+  const it = rows.length === 1 ? 'it' : 'them'
   return (
     <Confirm
       title={`Remove ${rows.length} ${rows.length === 1 ? 'hook' : 'hooks'}?`}
-      text={`${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing. ${list.format(agents)} will no longer try to run ${rows.length === 1 ? 'it' : 'them'}.`}
-      lines={rows.map((r) => ({ key: r.key, text: `${r.name} on ${whenText(r)}${copiesOf(r)}` }))}
+      text={`${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing. ${list.format(agents)} will no longer try to run ${it}. ${undoText(going.map((g) => g.slot), it)}`}
+      lines={going.map(({ row, slot }) => ({ key: `${row.key} ${slot.agent.id}`, text: removalLine(row, slot, short) }))}
       ready
       busy={busy}
       onClose={onClose}

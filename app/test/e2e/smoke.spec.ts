@@ -16,6 +16,13 @@ test('the app starts its core on the fixture home', async () => {
     // Group labels are 11px: `cn` must not drop the size beside the text colour.
     await expect(page.locator('[data-slot="sidebar-group-label"]').first()).toHaveCSS('font-size', '11px')
 
+    // Every page shows in the sidebar without scrolling, from the smallest window up.
+    for (const height of [600, 660, 740, 741, 800]) {
+      await page.setViewportSize({ width: 960, height })
+      await expect.poll(() => page.evaluate(() => innerHeight)).toBe(height)
+      await expect.poll(() => page.locator('[data-slot="sidebar-content"]').evaluate((e) => e.scrollHeight - e.clientHeight), `hidden at ${height}`).toBeLessThanOrEqual(0)
+    }
+
     const isolated = await page.evaluate(() => ({
       require: typeof (globalThis as Record<string, unknown>).require,
       process: typeof (globalThis as Record<string, unknown>).process,

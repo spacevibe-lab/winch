@@ -171,8 +171,21 @@ export function idsOf(row: HookRow, agents: string[]): string[] {
 // "PreToolUse for Edit": what a dialog calls the place a hook runs at.
 export const whenText = (row: HookRow) => (row.matcher ? `${row.event} for ${row.matcher}` : row.event)
 
+// One line of a dialog's list: which hook goes, where it runs and which file loses it.
+export const removalLine = (row: HookRow, slot: HookSlot, short: (path: string) => string) =>
+  `${row.name} on ${whenText(row)} in ${short(slot.file!)}${slot.copies > 1 ? ` (${slot.copies} copies)` : ''}`
+
+const NAME_LENGTH = 60
+// The hooks a write is about, for its toast.
+export function hookNames(rows: HookRow[]): string {
+  const names = rows.slice(0, 3).map(({ name }) => (name.length > NAME_LENGTH ? `${name.slice(0, NAME_LENGTH - 1)}…` : name))
+  return names.join(', ') + (rows.length > 3 ? ` and ${rows.length - 3} more` : '')
+}
+
 type Counted = Extract<HookCell, { state: 'counted' }>
 export const countedCell = (row: HookRow): Counted | null => row.slots.filter(holds).map((s) => s.cell).find((c) => c.state === 'counted') ?? null
+// A hook too new to say "0 runs" of, as its row in the list says "Added recently".
+export const isNew = (cell: HookCell) => cell.state === 'counted' && cell.runs === 0 && Boolean(cell.note)
 export const weekErrors = (row: HookRow) => countedCell(row)?.errorsLast7Days ?? 0
 
 export function lastRun(row: HookRow, now: Date): LastUsed {
@@ -210,6 +223,14 @@ export function countHooks(rows: HookRow[], now: Date) {
     unmeasurable: count('unmeasurable'),
     events: [...Map.groupBy(rows, (r) => r.event)].map(([event, own]) => ({ event, count: own.length })),
   }
+}
+
+// The number on a filter chip. "?" instead of 0 when the hooks of an agent that could be behind it were not all read:
+// only Claude Code's runs are counted, so another agent's hooks are the unmeasurable ones.
+export function chipCount(kind: Exclude<HookFilter['kind'], 'all' | 'event'>, count: number, unreadable: LoadoutRows['unreadable'] = {}): number | '?' {
+  const unread = Object.keys(unreadable).filter((id) => unreadable[id].includes('hook'))
+  const hides = kind === 'scriptMissing' ? unread.length > 0 : unread.some((id) => (id === 'claude') !== (kind === 'unmeasurable'))
+  return count === 0 && hides ? '?' : count
 }
 
 export function filterHooks(rows: HookRow[], filter: HookFilter, query: string, now: Date): HookRow[] {

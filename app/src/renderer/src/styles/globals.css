@@ -6,6 +6,8 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* A window too short for the sidebar's pages at their full height: they draw closer, so that none is hidden (min 600). */
+@custom-variant short (@media (max-height: 740px));
 
 @font-face {
   font-family: "Inter";
@@ -114,8 +116,8 @@
   --color-warn-text: var(--warn-text);
   --color-destructive-text: var(--destructive-text);
 
-  /* 4 kbd and checkbox, 6 fields and tiles, 8 buttons and nav rows, 12 cards and menus, 16 dialogs. */
-  --radius-xs: 4px;
+  /* 2 chart bars, 4 kbd and checkbox, 6 fields and tiles, 8 buttons and nav rows, 12 cards and menus, 16 dialogs. */
+  --radius-xs: 2px;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;

@@ -8,7 +8,7 @@ Every value lives in one file, [`globals.css`](../app/src/renderer/src/styles/gl
 
 - **Colour.** Black canvas and sidebar, `--card` (#111111) for lists and outline buttons, separation by white hairlines (`--border` 8%, `--input` 11%). `--primary` is cobalt (#346BF1), for actions, focus and selection only; `--accent` is shadcn's hover fill, not the accent colour. Text has two levels: `--foreground` and `--muted-foreground`. State has a dot colour and a text colour: `--ok`, `--warn`, `--destructive`, each with a `-text` pair. Usage meters are neutral grey (`--meter` on `--meter-track`, D43).
 - **Type.** Inter is the only typeface (OFL, bundled from [`assets/`](../app/src/renderer/src/assets)). Five sizes, each with its line height, under Tailwind's own names: `text-2xs` 11 (counters, group labels), `text-xs` 12 (metadata), `text-sm` 13 (body and labels), `text-lg` 16 (dialog titles), `text-xl` 20 (the one primary datum). Never add a custom size name: `cn` takes `text-<name>` for a colour and drops it beside a text colour. Weights are 400 and 500 only: `font-semibold` and `font-bold` draw at 500.
-- **Radii.** `rounded-sm` 4 (kbd, checkbox), `md` 6 (fields, tiles), `lg` 8 (buttons, nav rows), `xl` 12 (cards, menus), `2xl` 16 (dialogs).
+- **Radii.** `rounded-xs` 2 (chart bars), `rounded-sm` 4 (kbd, checkbox), `md` 6 (fields, tiles), `lg` 8 (buttons, nav rows), `xl` 12 (cards, menus), `2xl` 16 (dialogs).
 - **Dark only (PT4).** The values sit on `:root` and `<html>` carries `dark`; there is no light theme and no theme control.
 
 ## Components

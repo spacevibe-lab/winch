@@ -36,7 +36,7 @@ export interface Measured {
 export function measure(): Measured {
   const SIZES = [11, 12, 13, 16, 20] // DESIGN-LANGUAGE.md, Tokens
   const WEIGHTS = [400, 500]
-  const RADII = [0, 4, 6, 8, 12, 16]
+  const RADII = [0, 2, 4, 6, 8, 12, 16]
   const round = (n: number) => Math.round(n * 10) / 10
   const boxOf = (r: DOMRect) => ({ x: round(r.left), y: round(r.top), w: round(r.width), h: round(r.height) })
   const clean = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim()
