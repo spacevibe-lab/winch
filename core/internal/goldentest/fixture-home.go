@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"math"
 	"os"
@@ -88,7 +89,8 @@ func Env(root string) map[string]string {
 //
 // go test runs one process per package, and they start together. The check and the replacement therefore happen
 // under one cross-process lock (<root>-lock): without it, a process that found no tree moves aside the right tree
-// another one has just built and is already reading. A right tree needs no lock, because nobody replaces one.
+// another one has just built and is already reading. A right tree needs no lock: only a checkout with another
+// manifest digest replaces it, and no lock can give two digests one path.
 //
 // Stronger than Swift: a matching stamp is not trusted alone. The tree must also hold exactly the files the
 // manifest lists with the committed bytes (token replaced by the root path) and mtimes, and no other file
@@ -113,9 +115,17 @@ func materializeAt(root string) (string, error) {
 	if treeIsRight(root, manifest, files) {
 		return root, nil
 	}
-	return fsx.WithWriteLockValue(root+"-lock", func() (string, error) {
+	lock := root + "-lock"
+	if info, err := os.Lstat(lock); err == nil && !info.IsDir() { // never write through a symlink
+		return "", fmt.Errorf("goldentest: %s is not a folder", lock)
+	}
+	built, err := fsx.WithWriteLockValue(lock, func() (string, error) {
 		return replaceLocked(root, manifest, files)
 	})
+	if err != nil {
+		return "", fmt.Errorf("goldentest: no fixture tree at %s (lock %s): %w", root, lock, err)
+	}
+	return built, nil
 }
 
 // replaceLocked builds the tree and puts it at root, unless another process did while this one waited for the lock.
@@ -151,7 +161,9 @@ func replaceLocked(root string, manifest Manifest, files map[string][]byte) (str
 	}
 	if err := os.Rename(staging, root); err != nil {
 		_ = os.RemoveAll(staging)
-		return "", errors.New("goldentest: cannot move the fixture tree into place")
+		if !treeIsRight(root, manifest, files) { // a checkout from before the lock may have won the race
+			return "", errors.New("goldentest: cannot move the fixture tree into place")
+		}
 	}
 	if aside != "" {
 		_ = os.RemoveAll(aside)
