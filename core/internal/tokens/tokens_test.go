@@ -229,6 +229,46 @@ func TestAReplyCopiedToAnotherLogCountsOnce(t *testing.T) {
 	}
 }
 
+// A scan that meets a fork while Codex still copies the parent into it must not save the parent's counts as the child's.
+func TestAForkReadDuringItsCopyCountsItsParentOnce(t *testing.T) {
+	h := newHome(t)
+	h.s.now = func() time.Time { return time.Date(2026, 12, 22, 10, 0, 0, 10e6, time.UTC) }
+	line := func(at, kind, payload string) string {
+		return fmt.Sprintf(`{"timestamp":"2026-12-22T%sZ","type":"%s","payload":%s}`+"\n", at, kind, payload)
+	}
+	count := func(at string, total, last int) string {
+		return line(at, "event_msg", fmt.Sprintf(`{"type":"token_count","info":{"total_token_usage":{"input_tokens":%d},"last_token_usage":{"input_tokens":%d}}}`, total, last))
+	}
+	meta := func(at, id, from string) string {
+		return line(at, "session_meta", `{"id":"`+id+`"`+from+`,"cwd":"/work/docs"}`)
+	}
+	model, settings := `{"model":"priced"}`, `{"type":"thread_settings_applied"}`
+	h.write(".codex/sessions/rollout-"+uuidA+".jsonl", meta("09:00:00", uuidA, "")+line("09:00:01", "turn_context", model)+count("09:01:00", 1000, 1000))
+	fork := ".codex/sessions/rollout-" + uuidB + ".jsonl"
+	head := meta("10:00:00.000", uuidB, `,"forked_from_id":"`+uuidA+`"`) + meta("10:00:00.001", uuidA, "") + line("10:00:00.002", "event_msg", settings) +
+		line("10:00:00.003", "turn_context", model) + count("10:00:00.004", 1000, 1000)
+	h.write(fork, head)
+	h.scan()
+	h.write(fork, head+line("10:00:00.005", "event_msg", settings)+count("10:05:00", 1007, 7))
+	h.s.now = func() time.Time { return time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC) }
+	h.scan()
+	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-22": 1007})
+}
+
+func TestAPartReadByANewerFoldDropsNothing(t *testing.T) {
+	h := newHome(t)
+	name := "rollout-" + uuidA + ".jsonl"
+	h.write(".codex/sessions/a/"+name, codexLog(1000))
+	other := ".codex/sessions/b/" + name + ".zst"
+	h.write(other, zstdRaw(strings.ReplaceAll(codexLog(9000), "10:01", "10:02")))
+	h.scan()
+	want := dayTokens(h.query(7, "UTC"))
+	h.write(".spacevibe/"+LedgerFileName, strings.Replace(h.ledger(), `{"v":1,"cli"`, `{"v":0,"cli"`, 1))
+	h.write(other, "junk")
+	h.scan()
+	wantDays(t, h.query(7, "UTC"), want)
+}
+
 func TestAnAbsurdCountStopsOnlyItsOwnLog(t *testing.T) {
 	h := newHome(t)
 	h.write(claudeLog(uuidA), strings.Replace(said("2026-12-22T10:00:00Z", "a", "priced", 7), ":7,", ":1e308,", 1))

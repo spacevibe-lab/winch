@@ -94,7 +94,7 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
         {error ? (
           <Note title="Usage could not be read" text={error} action={{ label: 'Try Again', run: () => void tryAgain() }} />
         ) : (
-          <Note title="No usage yet" text="Winch found no session logs with token counts. Use an agent, and its cost and tokens appear here." />
+          <Note title="No usage yet" text={notes.length > 0 ? 'Winch has no use it can show yet.' : 'Winch found no session logs with token counts. Use an agent, and its cost and tokens appear here.'} />
         )}
         {about}
       </Frame>

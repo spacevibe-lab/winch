@@ -74,8 +74,10 @@ type entry struct {
 	// IDs holds the hash of each row, eight bytes each (base64 in the file).
 	IDs []byte `json:"ids"`
 
-	// hinted: the log itself names the folder its worktree came from.
-	hinted bool
+	// unhinted is set when the log itself names the folder its worktree came from: the folder it would have without.
+	unhinted string
+	// forking is activity.LogUse.Forking.
+	forking bool
 }
 
 type ledgerFile struct {
@@ -206,11 +208,14 @@ func merge(a, b use) use {
 // combine is what the history of one log becomes after a new read of it: every reply either one holds, once. What a cut
 // or rewritten log no longer holds still happened. Only a read by a newer fold replaces the entry.
 func combine(old, read entry) entry {
-	if p := old.Project; p != nil && (read.Project == nil || (p.Path != "" && !read.hinted)) {
+	if p := old.Project; p != nil && (read.Project == nil || (p.Path != "" && p.Path != read.unhinted)) {
 		read.Project = p // its worktree may be gone since
 	}
 	if old.V == read.V {
-		read = union(old, read)
+		return union(old, read)
+	}
+	if read.Stamp == partlyRead {
+		return old // the file that could not be read may be the only one with its replies
 	}
 	return read
 }

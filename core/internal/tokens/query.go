@@ -292,13 +292,17 @@ func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, days map[str
 		res.Problems = append(res.Problems, usage.ArchiveProblem)
 		return
 	}
-	seen := map[string]bool{}
+	seen, broken := map[string]bool{}, false
 	for _, a := range archived {
 		key := logKey(a.CLI, a.Path)
 		if _, known := doc.Logs[key]; known || seen[key] {
 			continue
 		}
 		seen[key] = true
+		if !saneArchive(a.Tokens) {
+			broken = true
+			continue
+		}
 		start, err := time.Parse(dayLayout, a.First)
 		counted := false
 		for _, m := range a.Tokens {
@@ -320,6 +324,20 @@ func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, days map[str
 			res.DatedByStart++
 		}
 	}
+	if broken {
+		res.Problems = append(res.Problems, "A log Clean moved to the Trash has an impossible token count, so it is not counted.")
+	}
+}
+
+func saneArchive(models []usage.ModelTokens) bool {
+	for _, m := range models {
+		for _, n := range []float64{m.Input, m.Output, m.CacheWrite, m.CacheWriteLong, m.CacheRead} {
+			if n < 0 || n > maxCount {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (s *Service) lastScan(doc ledgerFile, found bool) float64 {

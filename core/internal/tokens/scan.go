@@ -121,7 +121,7 @@ func (s *Service) Scan(ctx context.Context, progress func(Progress)) (ScanResult
 		old, had := known.Logs[src.key]
 		if ok && !(had && old.V == FoldVersion && old.Stamp == stamp) {
 			var e entry
-			if e, ok, err = readSource(ctx, src, stamp); err != nil {
+			if e, ok, err = readSource(ctx, src, stamp, at); err != nil {
 				return ScanResult{}, err
 			}
 			if len(e.Stamp) > 0 {
@@ -163,7 +163,7 @@ func (s *Service) publish(ctx context.Context, read map[string]entry, at float64
 			if had {
 				e = combine(old, e)
 			}
-			e.hinted = false
+			e.unhinted, e.forking = "", false
 			if !had || !reflect.DeepEqual(old, e) {
 				doc.Logs[key], changed = e, true
 			}
@@ -189,45 +189,48 @@ func stampOf(paths []string) (string, bool) {
 	return strings.Join(stamps, "|"), true
 }
 
-// partlyRead is the stamp of a log of which one file could not be read: it matches no file, so the next scan tries again.
+// partlyRead is the stamp of a log of which one file could not be read, or which Codex may still be filling with a copy
+// of its parent. It matches no file, so the next scan reads the log again.
 const partlyRead = "partly read"
 
 // readSource folds a log with the fold Activity and Clean use, so a log never has two token counts. ok is false when a
 // file of it cannot be read to the end; the entry then holds the others, or has no stamp when there is none. err is
 // only the context's.
-func readSource(ctx context.Context, src source, stamp string) (out entry, ok bool, err error) {
+func readSource(ctx context.Context, src source, stamp string, nowMs float64) (out entry, ok bool, err error) {
 	ok = true
+	whole := true
 	for _, path := range src.paths {
-		e, read, err := readFile(ctx, src, path)
+		e, read, err := readFile(ctx, src, path, nowMs)
 		if err != nil {
 			return entry{}, false, err
 		}
 		if !read {
-			ok = false
+			ok, whole = false, false
 			continue
 		}
+		whole = whole && !e.forking
 		if out.Stamp != "" {
-			project, hinted := out.Project, out.hinted
+			first := out
 			out = union(out, e)
-			if out.Project == nil || (hinted && !out.hinted) {
-				out.Project, out.hinted = project, hinted
+			if out.Project == nil || (first.unhinted != "" && out.unhinted == "") {
+				out.Project, out.unhinted = first.Project, first.unhinted
 			}
 		} else {
 			out = e
 		}
 		out.Stamp = stamp
 	}
-	if !ok && out.Stamp != "" {
+	if !whole && out.Stamp != "" {
 		out.Stamp = partlyRead
 	}
 	return out, ok, nil
 }
 
-func readFile(ctx context.Context, src source, path string) (entry, bool, error) {
+func readFile(ctx context.Context, src source, path string, nowMs float64) (entry, bool, error) {
 	e := entry{V: FoldVersion, CLI: src.cli, Session: src.session}
 	all := map[uint64]use{}
 	sane := true
-	log, ok, err := activity.EachUsage(ctx, path, activity.CLI(src.cli), func(model, id string, at float64, added pricing.Usage) {
+	log, ok, err := activity.EachUsage(ctx, path, activity.CLI(src.cli), nowMs, func(model, id string, at float64, added pricing.Usage) {
 		if !(at > 0 && at <= maxTime) {
 			at = 0
 		}
@@ -247,9 +250,12 @@ func readFile(ctx context.Context, src source, path string) (entry, bool, error)
 		return entry{}, false, err
 	}
 	e.setUses(all)
+	e.forking = log.Forking
 	if name, ok := activity.ProjectName(log.CWD, log.Worktree); ok {
 		e.Project = &project{Name: name, Path: activity.ProjectFolder(log.CWD, log.Worktree)}
-		e.hinted = log.Worktree != ""
+		if log.Worktree != "" {
+			e.unhinted = activity.ProjectFolder(log.CWD, "")
+		}
 	}
 	return e, true, nil
 }
