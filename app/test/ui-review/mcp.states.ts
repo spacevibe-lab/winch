@@ -1,0 +1,134 @@
+// The MCP servers page (MS4) in every state a person can meet.
+import { expect, type Page } from '@playwright/test'
+import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { FixtureHome } from '../fixture'
+import { addMockMcp, mcpPaths } from '../mcp-home'
+import type { PageStates } from './states'
+
+const row = (page: Page, name: string) => page.locator(`[role="option"][data-name="${name}"]`)
+const select = (name: string) => async (page: Page) => {
+  await row(page, name).first().click()
+  await expect(page.getByRole('complementary', { name })).toBeVisible()
+}
+const edit = (file: string, change: (json: any) => void) => {
+  const json = JSON.parse(readFileSync(file, 'utf8'))
+  change(json)
+  writeFileSync(file, JSON.stringify(json, null, 2))
+}
+
+const LONG = 'a-server-with-a-very-long-name-that-goes-on-and-on-past-the-width-of-any-row'
+function longNames(home: FixtureHome) {
+  addMockMcp(home)
+  edit(mcpPaths(home).claude, (json) => {
+    json.mcpServers[LONG] = {
+      type: 'stdio',
+      command: 'node',
+      args: [`${home.dir}/work/a-project-with-a-rather-long-name/tools/server/dist/index.js`, '--config', 'production.json', '--verbose'],
+      env: { A_VERY_LONG_ENVIRONMENT_VARIABLE_NAME_THAT_DOES_NOT_FIT: 'fixture-secret-long' },
+    }
+  })
+}
+
+// The same name as a user, a shared and a local server.
+function sameName(home: FixtureHome) {
+  addMockMcp(home)
+  const { claude, bench } = mcpPaths(home)
+  edit(claude, (json) => {
+    json.projects[bench].mcpServers = { postgres: { type: 'stdio', command: 'pg-local' } }
+    json.mcpServers.postgres = { type: 'stdio', command: 'pg-user' }
+  })
+}
+
+export const mcpStates: PageStates = {
+  label: 'MCP servers',
+  ready: async (page) => {
+    await expect(page.locator('main h1')).toBeVisible()
+    await expect(page.locator('main')).not.toContainText('Scanning', { timeout: 20_000 })
+  },
+  moving: (page) => [page.getByText(/usage since/), page.getByRole('option').getByText(/^(Today|Yesterday|\d+ days ago)$/)],
+  states: [
+    { name: 'list', about: 'the list, nothing selected', mock: 'mcp-b-closed.html', home: addMockMcp },
+    { name: 'panel', about: 'linear selected, its panel open', mock: 'mcp-b.html', home: addMockMcp, go: select('linear') },
+    { name: 'list-small', about: 'the list in the smallest window', size: [960, 600], mock: 'mcp-b-closed.html', home: addMockMcp },
+    { name: 'panel-small', about: 'the panel over the list in the smallest window', size: [960, 600], mock: 'mcp-b.html', home: addMockMcp, go: select('linear') },
+    { name: 'list-wide', about: 'the list in a wide window', size: [1728, 1000], home: addMockMcp },
+    { name: 'panel-shared', about: 'a shared server waiting for approval: no Copy, no Remove', home: addMockMcp, go: select('filesystem') },
+    { name: 'panel-plugin', about: "a plugin's server selected", home: addMockMcp, go: select('figma') },
+    { name: 'panel-codex-off', about: 'a server Codex has turned off', home: addMockMcp, go: select('playwright') },
+    { name: 'panel-codex-only', about: 'a Codex-only server: Claude Code offers Copy', home: addMockMcp, go: select('exa') },
+    { name: 'panel-dead', about: 'a server whose script is missing', home: addMockMcp, go: select('jira') },
+    { name: 'panel-sse', about: 'an SSE server Codex cannot get', home: addMockMcp, go: select('asana') },
+    {
+      name: 'project-picker',
+      about: 'the Turn off in a project list open',
+      home: addMockMcp,
+      go: async (page) => {
+        await select('linear')(page)
+        await page.getByRole('button', { name: 'Turn off in a project…' }).click()
+        await expect(page.locator('[data-slot="popover-content"]').getByRole('option', { name: /spacevibe-api/ })).toBeVisible()
+      },
+    },
+    {
+      name: 'copy-hover',
+      about: 'the pointer on the dashed Claude Code logo',
+      pointer: true,
+      home: addMockMcp,
+      go: async (page) => {
+        await row(page, 'exa').getByRole('button', { name: /^Copy/ }).hover()
+        await expect(page.getByText(/^Copy to Claude Code/)).toBeVisible()
+      },
+    },
+    { name: 'missing-menu', about: 'the Missing in menu open', home: addMockMcp, go: (page) => page.getByRole('button', { name: /^Missing in/ }).click() },
+    { name: 'no-match', about: 'a filter nothing matches', home: addMockMcp, go: (page) => page.getByRole('textbox', { name: 'Filter servers' }).fill('zzz') },
+    {
+      name: 'focus-list',
+      about: 'keyboard focus on the list, no row selected yet',
+      home: addMockMcp,
+      go: async (page) => {
+        await page.getByRole('button', { name: 'Sort by Last used' }).focus()
+        await page.keyboard.press('Tab')
+        await expect(page.getByRole('listbox', { name: 'MCP servers' })).toBeFocused()
+      },
+    },
+    {
+      name: 'remove-dialog',
+      about: 'Remove… on a server both agents have',
+      home: addMockMcp,
+      go: async (page) => {
+        await select('github')(page)
+        await page.getByRole('button', { name: 'Remove…', exact: true }).click()
+        await page.getByRole('alertdialog').getByRole('checkbox', { name: 'Codex' }).click()
+      },
+    },
+    {
+      name: 'removed-toast',
+      about: 'just after a server was removed from Codex: the toast with Undo',
+      home: addMockMcp,
+      go: async (page) => {
+        await row(page, 'github').getByRole('button', { name: 'Remove github from Codex' }).click()
+        await expect(page.locator('[data-sonner-toast]')).toBeVisible()
+      },
+    },
+    { name: 'long', about: 'a very long name, command and variable name, selected', home: longNames, go: select(LONG) },
+    { name: 'same-name', about: 'one name as user, shared and local servers', home: sameName, go: (page) => page.getByRole('textbox', { name: 'Filter servers' }).fill('postgres') },
+    {
+      name: 'empty',
+      about: 'no agent has an MCP server',
+      home: (home) => {
+        // The fixture has no server of its own.
+        rmSync(join(home.dir, '.claude', '.claude.json'), { force: true })
+      },
+    },
+    {
+      name: 'unreadable',
+      about: "Codex's config.toml cannot be read",
+      home: (home) => {
+        addMockMcp(home)
+        chmodSync(mcpPaths(home).codex, 0o000)
+      },
+    },
+    { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
+    { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },
+  ],
+}

@@ -1,4 +1,4 @@
-import { Link2, Minus, Plus } from 'lucide-react'
+import { Clock, Link2, Minus, Plus } from 'lucide-react'
 import { cn } from 'cn'
 import { AgentMark } from '@/components/agent-mark'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -6,7 +6,7 @@ import { holds, type Slot } from './item-rows'
 
 // What the logo needs of a slot; the Hooks page has slots of its own. `title` replaces the words for the state, and
 // `hint` is said after "Copy to <agent>".
-export type TileSlot = Pick<Slot, 'agent' | 'state' | 'toggle'> & Partial<Pick<Slot, 'alsoReads' | 'copyDrops'>> & { title?: string; hint?: string }
+export type TileSlot = Pick<Slot, 'agent' | 'state' | 'toggle'> & Partial<Pick<Slot, 'alsoReads' | 'copyDrops'>> & { title?: string; hint?: string; look?: 'off' | 'waiting' }
 
 export function slotTitle(slot: TileSlot): string {
   if (slot.title) return `${slot.agent.name}: ${slot.title}`
@@ -29,6 +29,7 @@ export function slotTitle(slot: TileSlot): string {
 export function AgentTile({ slot, className }: { slot: TileSlot; className?: string }) {
   if (slot.state === 'notRead') return <span className={cn('size-6', className)} role="img" aria-label={slotTitle(slot)} />
   const has = holds(slot)
+  // A `look` is a state (turned off, waiting), so its solid outline stays also where a click does nothing.
   const framed = slot.toggle.does !== 'none' || slot.state === 'unknown'
   return (
     <span
@@ -37,11 +38,16 @@ export function AgentTile({ slot, className }: { slot: TileSlot; className?: str
       className={cn(
         'relative grid size-6 shrink-0 place-items-center rounded-md',
         has ? 'text-foreground' : slot.state === 'unknown' ? 'text-muted-foreground' : 'text-muted-foreground/60',
-        framed && (has ? 'bg-tile' : 'border border-dashed border-tile-line'),
+        slot.look ? 'border border-tile-line' : framed && (has ? 'bg-tile' : 'border border-dashed border-tile-line'),
         className,
       )}
     >
       {slot.state === 'unknown' ? <span aria-hidden>?</span> : <AgentMark id={slot.agent.id} name={slot.agent.name} plain={!has} />}
+      {slot.look === 'waiting' && (
+        <span className="absolute -right-0.5 -bottom-0.5 grid size-3 place-items-center rounded-full bg-card text-foreground ring-1 ring-hover-line">
+          <Clock className="size-2" strokeWidth={2.25} aria-hidden />
+        </span>
+      )}
       {slot.state === 'via' && (
         <span className="absolute -right-0.5 -bottom-0.5 grid size-3 place-items-center rounded-full bg-card text-foreground ring-1 ring-hover-line">
           <Link2 className="size-2" strokeWidth={2.25} aria-hidden />

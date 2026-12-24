@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/page-header'
 import { ItemPage } from './equipment/ItemPage'
 import { HooksPage } from './hooks/HooksPage'
 import { useLoadout } from './loadout'
+import { McpPage } from './mcp/McpPage'
 import { ALL_PAGES, type PageKey } from './pages'
 import { AppSidebar } from './Sidebar'
 
@@ -57,6 +58,8 @@ export function App() {
             <ItemPage key={page} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'hooks' ? (
             <HooksPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'mcp' ? (
+            <McpPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} onOpenRules={() => setPage('rules')} />
           ) : (
             <>
               <PageHeader page={page} />

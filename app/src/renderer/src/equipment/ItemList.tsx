@@ -11,7 +11,7 @@ export const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block', end: '
 export const ROW =
   'relative flex h-14 items-center gap-3 border-b pr-3 pl-4 hover:bg-raised aria-selected:bg-raised aria-selected:before:absolute aria-selected:before:inset-y-2 aria-selected:before:left-0 aria-selected:before:w-0.5 aria-selected:before:rounded-full aria-selected:before:bg-primary group-focus-visible/listbox:aria-selected:ring-2 group-focus-visible/listbox:aria-selected:ring-ring group-focus-visible/listbox:aria-selected:ring-inset'
 
-function SortHeader({ label, by, sort, onSort }: { label: string; by: Sort['by']; sort: Sort; onSort: (s: Sort) => void }) {
+export function SortHeader({ label, by, sort, onSort }: { label: string; by: Sort['by']; sort: Sort; onSort: (s: Sort) => void }) {
   const on = sort.by === by
   const Arrow = sort.dir === 'asc' ? ArrowUp : ArrowDown
   const next: Sort = on ? { by, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { by, dir: by === 'name' ? 'asc' : 'desc' }

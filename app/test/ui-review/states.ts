@@ -2,6 +2,7 @@
 import type { Locator, Page } from '@playwright/test'
 import type { FixtureHome } from '../fixture'
 import { hooksStates } from './hooks.states'
+import { mcpStates } from './mcp.states'
 
 export interface State {
   name: string
@@ -21,4 +22,4 @@ export interface PageStates {
   moving: (page: Page) => Locator[] // changes with the date; covered in the approved pictures
 }
 
-export const PAGES: Record<string, PageStates> = { hooks: hooksStates }
+export const PAGES: Record<string, PageStates> = { hooks: hooksStates, mcp: mcpStates }

@@ -1,0 +1,145 @@
+import { describe, expect, it } from 'vitest'
+import {
+  buildMcpRows, countServers, filterServers, headline, lastUsedOf, projectName, rowLastUsed, rowLine, sortServers, subtitle,
+} from '../../src/renderer/src/mcp/mcp-rows'
+import type { McpCell, McpDefinition, McpRows, McpServer, RegistryAgent } from '../../src/shared/wire'
+
+const NOW = new Date('2026-12-24T01:00:00Z')
+const supports = { skill: true, agent: true, hook: true, rule: true, logs: true, limits: true }
+const AGENTS: RegistryAgent[] = [
+  { id: 'claude', name: 'Claude Code', supports },
+  { id: 'codex', name: 'Codex', supports },
+]
+const short = (t: string) => t.replaceAll('/h/', '~/')
+const PROJECTS = ['/h/work/acme-api', '/h/work/acme-web']
+
+const def = (more: Partial<McpDefinition> = {}): McpDefinition => ({ transport: 'stdio', command: 'npx -y thing', hidden: [], scriptMissing: [], ...more })
+const has = (more: Partial<McpCell> = {}): McpCell => ({ state: 'on', definition: def(), use: 'counted', last: '2026-12-21', removable: true, switchable: true, ...more })
+const missing: McpCell = { state: 'missing', copy: { ok: true, carries: 0, drops: [], signIn: false }, removable: false, switchable: false }
+const notRead: McpCell = { state: 'notRead', removable: false, switchable: false }
+
+function server(name: string, claude: McpCell, codex: McpCell = missing, more: Partial<McpServer> = {}): McpServer {
+  return { id: `${more.source ?? 'user'}:${more.project ?? ''}:${name}`, name, source: 'user', cells: { claude, codex }, rules: [], runsWithoutAsking: [], ...more }
+}
+const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [] })
+const rowsOf = (...servers: McpServer[]) => buildMcpRows(data(servers), AGENTS)
+const runs = (...dirs: (string | null)[]) => ({ runsWithoutAsking: dirs.map((dir) => ({ rule: 'mcp__x', dir })) })
+const head = (...servers: McpServer[]) => headline(rowsOf(...servers), PROJECTS, short)
+
+describe('headline', () => {
+  it('names the project when every hit is in one', () => {
+    expect(head(server('a', has(), missing, runs(PROJECTS[0])), server('b', has()))).toBe('1 of 2 MCP servers runs a tool without asking in acme-api')
+  })
+  it('says every project for a global rule', () => {
+    expect(head(server('a', has(), missing, runs(null, PROJECTS[0])))).toBe('1 of 1 MCP server runs a tool without asking in every project')
+  })
+  it('counts the projects otherwise', () => {
+    expect(head(server('a', has(), missing, runs(PROJECTS[0])), server('b', has(), missing, runs(PROJECTS[1])))).toBe(
+      '2 of 2 MCP servers run a tool without asking in 2 projects',
+    )
+  })
+  it('says none, but claims nothing while a file is unread', () => {
+    expect(head(server('a', has()))).toBe('No MCP server runs a tool without asking')
+    expect(head(server('a', has(), { state: 'unknown', removable: false, switchable: false }))).toBe('1 MCP server found')
+  })
+})
+
+it('counts remote and local in the subtitle', () => {
+  const rows = rowsOf(server('a', has({ definition: def({ transport: 'sse' }) })), server('b', has()))
+  expect(subtitle(rows, 'usage since Nov 14')).toBe('Claude Code rules · 1 remote, 1 local · env and header values hidden · usage since Nov 14')
+})
+
+describe('slots', () => {
+  it('draws only the agents on this Mac', () => {
+    const [row] = buildMcpRows(data([server('a', has())], ['claude']), AGENTS)
+    expect(row.slots.map((s) => s.agent.id)).toEqual(['claude'])
+    expect(row.slots[0].toggle).toEqual({ does: 'ask', agents: ['claude'], why: 'no other agent has it' })
+    expect(countServers([row], NOW).missingIn).toEqual({ claude: 0 })
+  })
+  it('asks for the last agent and removes at once otherwise', () => {
+    const [both, one] = rowsOf(server('a', has(), has()), server('b', has()))
+    expect(both.slots.map((s) => s.toggle)).toEqual([{ does: 'remove' }, { does: 'remove' }])
+    expect(one.slots.map((s) => s.toggle.does)).toEqual(['ask', 'copy'])
+  })
+  it('says only Undo brings a definition that differs back', () => {
+    const [row] = rowsOf(server('a', has(), has({ definition: def({ command: 'other' }) })))
+    expect(row.differs).toBe(true)
+    expect(row.slots[0].toggle).toMatchObject({ does: 'remove', why: expect.stringContaining('only Undo') })
+  })
+  it('gives a turned off and a waiting server their own looks', () => {
+    const [off, waiting] = rowsOf(
+      server('a', has(), has({ state: 'off' })),
+      server('b', has({ state: 'waiting', removable: false }), notRead, { source: 'shared', project: PROJECTS[1] }),
+    )
+    expect(off.slots[1]).toMatchObject({ state: 'has', look: 'off', title: 'turned off' })
+    expect(waiting.slots[0]).toMatchObject({ look: 'waiting', toggle: { does: 'none' } })
+    expect(waiting.slots[1].state).toBe('notRead')
+  })
+  it('says why a copy cannot be made, and what one carries', () => {
+    const [no, yes] = rowsOf(
+      server('a', has(), { ...missing, copy: { ok: false, reason: 'Codex has no SSE' } }),
+      server('b', has(), { ...missing, copy: { ok: true, carries: 2, drops: ['timeout'], signIn: false } }),
+    )
+    expect(no.slots[1].toggle).toEqual({ does: 'none', why: 'Codex has no SSE' })
+    expect(yes.slots[1]).toMatchObject({ toggle: { does: 'copy' }, hint: 'carries 2 hidden values, not shown', copyDrops: 'timeout' })
+  })
+})
+
+describe('last used', () => {
+  const at = (...cells: McpCell[]) => lastUsedOf(cells)(NOW).label
+  const never = has({ last: null })
+  const unmeasured = has({ use: 'unmeasurable', last: undefined, reason: 'x' })
+  it.each([
+    ['the newest day', [has({ last: '2026-12-01' }), has({ last: '2026-12-23' })], 'Yesterday'],
+    ['never ran', [never, never], 'Never ran'],
+    ['added recently', [has({ last: null, note: 'Added in the last 24 hours' })], 'Added recently'],
+    ['no claim beside an unmeasurable agent', [never, unmeasured], 'Unmeasurable'],
+    ['a day beside an unmeasurable agent', [has({ last: '2026-12-24' }), unmeasured], 'Today'],
+    ['scanning', [has({ use: 'scanning' }), never], 'Scanning…'],
+  ])('%s', (_, cells, label) => expect(at(...(cells as McpCell[]))).toBe(label))
+  it('reads a failed scan as unmeasurable', () => {
+    const [row] = buildMcpRows({ ...data([server('a', has({ use: 'scanning' }))]), usage: 'scanning' }, AGENTS, true)
+    expect(rowLastUsed(row, NOW).label).toBe('Unmeasurable')
+  })
+})
+
+describe('second line', () => {
+  const line = (s: McpServer) => rowLine(rowsOf(s)[0], PROJECTS, short).map((p) => p.text).join(' · ')
+  it('follows the mock order', () => {
+    expect(line(server('a', has({ definition: def({ command: 'node /h/x.js', scriptMissing: ['/h/x.js'], hidden: [{ kind: 'env', name: 'T' }] }) })))).toBe(
+      'script missing · Local · node ~/x.js · 1 hidden value',
+    )
+    expect(line(server('a', has({ offIn: [PROJECTS[1]], definition: def({ transport: 'sse', host: 'mcp.x.dev' }) })))).toBe('Remote · SSE · mcp.x.dev · off in acme-web')
+    expect(line(server('a', has({ state: 'waiting' }), notRead, { source: 'shared', project: PROJECTS[1] }))).toBe(
+      'acme-web · shared · waiting for approval · Local · npx -y thing',
+    )
+    expect(line(server('a', has(), missing, { source: 'plugin', plugin: 'figma' }))).toBe('figma plugin · Local · npx -y thing')
+  })
+  it('does not count a value read from a variable as hidden in the file', () => {
+    expect(line(server('a', has({ definition: def({ hidden: [{ kind: 'header', name: 'A', from: 'TOKEN' }] }) })))).toBe('Local · npx -y thing')
+  })
+})
+
+it('writes a project in full only when another ends the same way', () => {
+  expect(projectName('/h/a/web', ['/h/a/web', '/h/b/api'], short)).toBe('web')
+  expect(projectName('/h/a/web', ['/h/a/web', '/h/b/web'], short)).toBe('~/a/web')
+})
+
+describe('filters and sort', () => {
+  const rows = rowsOf(
+    server('b', has({ offIn: [PROJECTS[0]] })),
+    server('a', has({ last: null }), has({ state: 'off', last: null }), runs(null)),
+    server('a', has({ last: '2026-12-23', definition: def({ transport: 'http', url: 'https://x.dev/mcp' }) }), notRead, { source: 'local', project: PROJECTS[0] }),
+  )
+  it('counts each chip', () => {
+    expect(countServers(rows, NOW)).toEqual({ runs: 1, remote: 1, scriptMissing: 0, off: 2, neverRan: 1, missingIn: { claude: 0, codex: 1 } })
+  })
+  it('filters by chip and text', () => {
+    expect(filterServers(rows, { kind: 'missingIn', agent: 'codex' }, '', NOW).map((r) => r.name)).toEqual(['b'])
+    expect(filterServers(rows, { kind: 'all' }, 'X.DEV', NOW).map((r) => r.server.source)).toEqual(['local'])
+  })
+  it('sorts by name then source, and by last use', () => {
+    expect(sortServers(rows, { by: 'name', dir: 'asc' }, NOW).map((r) => `${r.name}:${r.server.source}`)).toEqual(['a:local', 'a:user', 'b:user'])
+    expect(sortServers(rows, { by: 'lastUsed', dir: 'desc' }, NOW).map((r) => r.server.source)).toEqual(['local', 'user', 'user'])
+  })
+})

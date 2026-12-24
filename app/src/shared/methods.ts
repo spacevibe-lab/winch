@@ -32,6 +32,10 @@ export const CORE_METHODS = [
   'findings.unkeep',
   'clean.scan',
   'clean.move',
+  'mcp.rows',
+  'mcp.copy',
+  'mcp.remove',
+  'mcp.setEnabled',
 ] as const
 
 export type CoreMethod = (typeof CORE_METHODS)[number]
@@ -51,6 +55,7 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   'limits.read',
   'findings.kept',
   'clean.scan',
+  'mcp.rows',
 ])
 
 // Notifications the core sends and the shell forwards to the renderer.
