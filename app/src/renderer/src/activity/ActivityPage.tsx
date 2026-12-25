@@ -42,14 +42,14 @@ type View = 'sessions' | 'failures'
 
 // The Activity page (LB7): which sessions are open and what each one does, and which commands and hooks failed. Its
 // one action is Stop.
-export function ActivityPage({ agents, hooks = NO_HOOKS, now, home }: { agents: RegistryAgent[]; hooks?: InventoryHook[]; now: Date; home: string | null }) {
+export function ActivityPage({ start = null, agents, hooks = NO_HOOKS, now, home }: { start?: string | null; agents: RegistryAgent[]; hooks?: InventoryHook[]; now: Date; home: string | null }) {
   const { report, error, refresh } = useActivity()
   const [view, setView] = useState<View>('sessions')
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>('all')
   const [failureFilter, setFailureFilter] = useState<FailureFilter>('all')
   const [project, setProject] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(start)
   const [asking, setAsking] = useState<string | null>(null) // the session the Stop dialog was opened for
   const [stopping, setStopping] = useState(false)
 

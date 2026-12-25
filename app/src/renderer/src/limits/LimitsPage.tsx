@@ -13,10 +13,10 @@ import { useLimits } from './use-limits'
 const seconds = () => Date.now() / 1000
 
 // The Limits page (LM1): the share left of every usage window, how it compares with the time left, and what is reset when.
-export function LimitsPage() {
+export function LimitsPage({ start = 'all' }: { start?: string }) {
   const limits = useLimits()
   const [now, setNow] = useState(seconds)
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState(start)
   const agents = useMemo(() => buildLimits(limits.entries ?? [], limits.registry, now), [limits.entries, limits.registry, now])
 
   // Only a running countdown needs every second.

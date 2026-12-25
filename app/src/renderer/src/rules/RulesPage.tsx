@@ -23,11 +23,11 @@ import { VerdictIcon } from './VerdictIcon'
 
 // The Rules page (RL1): what each settings file of Claude Code allows, asks for and denies, and Codex's settings beside it, laid
 // out as the Skills page is (LB5).
-export function RulesPage({ loadout, home }: { loadout: Loadout; home: string | null }) {
+export function RulesPage({ start = null, loadout, home }: { start?: Selection | null; loadout: Loadout; home: string | null }) {
   const rules = useRules(loadout)
   const [filter, setFilter] = useState<RuleFilter>({ kind: 'all' })
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<Selection | null>(null)
+  const [selected, setSelected] = useState<Selection | null>(start)
   const [removing, setRemoving] = useState<Selection | null>(null) // the rule the dialog was opened for
   const [adding, setAdding] = useState(false)
 
