@@ -38,8 +38,7 @@ export function LimitsPage() {
         key: a.id,
         icon: <AgentMark id={a.id} name={a.name} />,
         label: a.name,
-        value: least?.left ?? null,
-        // Rows with nothing known left are still listed by a click.
+        value: a.windows.length || null, // rows with nothing known left are still listed by a click
         text: least ? shareText(least) : a.windows.length > 0 ? '?' : undefined,
         hint: least ? `${least.over ? 'the limit' : 'left'}, ${which}` : a.windows.length > 0 ? 'reset since the last reading' : undefined,
       }
@@ -53,7 +52,7 @@ export function LimitsPage() {
     },
   ]
   // A filter whose agent left, or whose last window is no longer fast, shows everything again.
-  const picked = metrics.find((m) => m.key === filter && (m.value || m.text))?.key ?? 'all'
+  const picked = metrics.find((m) => m.key === filter && m.value)?.key ?? 'all'
   const shown =
     picked === 'all' ? agents
     : picked === 'behind' ? agents.map((a) => ({ ...a, windows: a.windows.filter((w) => w.behind) })).filter((a) => a.windows.length > 0)

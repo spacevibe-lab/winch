@@ -12,6 +12,7 @@ import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { RulesPage } from './rules/RulesPage'
 import { AppSidebar } from './Sidebar'
+import { StoragePage } from './storage/StoragePage'
 
 type CoreState = { kind: 'starting' } | { kind: 'ready'; identity: AppIdentity } | { kind: 'failed'; message: string }
 
@@ -66,6 +67,8 @@ export function App() {
             <RulesPage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'activity' ? (
             <ActivityPage agents={loadout.registry} hooks={loadout.rows?.hooks} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'storage' ? (
+            <StoragePage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} onOpenActivity={() => setPage('activity')} />
           ) : (
             <>
               <PageHeader page={page} />

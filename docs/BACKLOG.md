@@ -213,7 +213,7 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 ## Clean
 
 - [ ] **BL-CLEAN-1** Lock popover leads to Activity · `P2` `ui` · from BL9
-  - The lock popover is gone: the panel in `CleanPanel.swift` shows the core's sentence and `In Use by N Sessions`, which opens Activity, with the session selected when one holds the lock. Left: when several sessions hold it, Activity opens unfiltered. → List the holding sessions in the panel as clickable rows (capped at 5).
+  - Storage shows the core's sentence on every locked row and `Show Sessions` beside the locked caches, which opens Activity unfiltered. → Open Activity with the holding session selected, or list the sessions when there are several (capped at 5).
 - [x] **BL-CLEAN-2** `⌘F` search · `P3` `feature` · from BL13
   - Clean has no search. → Enable `⌘F`.
 - [x] **BL-CLEAN-3** Equipment rows sort by size · `P3` `ui` · from BL13
@@ -221,11 +221,19 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 - [x] **BL-CLEAN-4** Clicking a row ticks it · `P3` `ui` · from BL13
   - Only the checkbox ticks. → Let the row body tick too.
 - [ ] **BL-CLEAN-5** Log age choice is remembered · `P3` `feature` · from BL13
-  - `cleanLogAges` resets. → Persist it in `UserDefaults`.
-- [ ] **BL-CLEAN-6** Hero is not `0 B` when only dead hooks remain · `P3` `copy` · from BL13
-  - With `cleanable == 0 && hooks > 0` the hero reads `0 B`. → Show "N Hooks to remove".
-- [ ] **BL-CLEAN-7** One log age is text, not a control · `P3` `ui` · from BL13
-  - With a single age bucket the page still draws a segmented control with one option. → Render static text.
+  - A tick on an agent's logs always starts at 90 days. → Remember the last age picked for each agent.
+- [x] **BL-CLEAN-6** Hero is not `0 B` when only dead hooks remain · `P3` `copy` · from BL13
+  - With `cleanable == 0 && hooks > 0` the hero reads `0 B`. → Storage lists logs and caches only, so no figure on it counts hooks.
+- [x] **BL-CLEAN-7** One log age is text, not a control · `P3` `ui` · from BL13
+  - With a single age bucket the page still drew a segmented control with one option. → Every age has its own column on Storage, and an age with no logs shows a dash.
+- [ ] **BL-CLEAN-8** An interrupted move is said on Storage · `P2` `bug` · from the review of the Storage page
+  - A core that dies while it moves files leaves them in `<data>/clean/<slot>` until the next write puts them back; until then the page shows fewer files and no reason, and a move of what is left answers "Nothing is left to move" without putting them back. → `clean.scan` names that folder when no move runs, with a way to put the files back.
+- [ ] **BL-CLEAN-9** A moved cache is counted in files · `P3` `copy` · from the review of the Storage page
+  - The journal label counts the entries directly in a cache folder, so a cache listed with 400 files can read "Moved 1 file". → Count the files inside, as the scan does.
+- [ ] **BL-CLEAN-10** An Undo that was cut short can be finished · `P2` `bug` · from the second review of the Storage page
+  - A core that dies during the Undo of a move leaves an entry whose next Undo puts the files back but answers that they are no longer in the Trash, each time. → When every listed file is back in its place, mark the entry undone and say so.
+- [ ] **BL-CLEAN-11** A log written during a move stays · `P2` `bug` · from the second review of the Storage page
+  - The age of a log is checked before its usage is saved, and the file is compared only with that later reading, so an old session resumed in between can lose its fresh log to the Trash (Undo brings it back); the `.jsonl.zst` twin of a changed rollout moves alone. → Compare with the size and time of the plan just before each rename.
 
 ## Limits
 
