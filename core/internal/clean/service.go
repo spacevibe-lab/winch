@@ -127,13 +127,18 @@ func (s *Service) Scan(ctx context.Context) (ScanResult, error) {
 			scan.Caches = append(scan.Caches, cs)
 		}
 		result.CLIs = append(result.CLIs, scan)
+		problems, err := unread(ctx, cli, r, logState)
+		if err != nil {
+			return ScanResult{}, err
+		}
+		result.Problems = append(result.Problems, problems...)
 	}
 	items, err := itemSizes(ctx, s.roots)
 	if err != nil {
 		return ScanResult{}, err
 	}
 	result.Items = items
-	result.Problems = mutate.StrandedStaging(s.roots)
+	result.Problems = append(result.Problems, mutate.StrandedStaging(s.roots)...)
 	return result, nil
 }
 

@@ -168,3 +168,103 @@ export interface RuleCheck {
   message: string | null // the sentence a write would refuse with
   wide: boolean
 }
+
+export type SessionState = 'running' | 'waiting' | 'idle' | 'ended' | 'unmeasurable'
+
+export interface ActivitySession {
+  cli: string
+  id: string // a session or thread id; a Codex process with no thread yet is "pid:<n>:<start>", or ":unknown" when it cannot be stopped
+  title: string
+  project: string | null
+  pid: number
+  state: SessionState
+  stateReason: string
+  reasonCode: string | null
+  currentTool: { name: string; target: string } | null // target: credentials masked; empty when the tool has none
+  ageMs: number | null
+  lastWriteAgoMs: number | null
+  cost: { usd: number; estimated: boolean } | null // at API rates, not what a subscription charges
+  costNote: string | null
+}
+
+export interface ActivityFailure {
+  kind: 'command' | 'hook'
+  cli: string
+  key: string
+  title: string // the command: credentials masked, cut at 120 characters
+  count: number
+  exit: number | null
+  reason: string
+  projects: string[]
+  sessions: number
+  first: string | null
+  last: string | null
+  laterPass: string | null // the first pass after the last failure; it does not say that anything was fixed
+  hook: { hash: string; event: string } | null
+}
+
+export interface ActivityReport {
+  sessions: ActivitySession[]
+  failures: ActivityFailure[]
+  unmeasurable: { cli: string; code: string; text: string }[]
+  stats: { logs: number; truncated: number }
+}
+
+export type LogAge = 30 | 90 | 180
+
+export interface CleanLock {
+  reason: 'sessions' | 'processes' | 'processUnknown'
+  sessions: string[] // the ids of the Activity sessions that hold it
+  message: string
+}
+
+export interface CleanScan {
+  clis: {
+    cli: string
+    logs: { state: 'measured' | 'missing' | 'unreadable'; buckets: { olderThanDays: LogAge; files: number; bytes: number }[] } // only ages with a log; each one holds the older ages too
+    caches: { id: string; path: string; entries: number; files: number; bytes: number }[]
+    locks: { logs: CleanLock | null; caches: CleanLock | null }
+  }[]
+  items: { key: string; bytes: number }[]
+  problems?: string[]
+}
+
+export interface CleanMoveResult {
+  entry: JournalEntryRef | null
+  moved: { files: number; bytes: number }
+  groups: { id: string; moved: { files: number; bytes: number }; stayed: number; reason: string | null }[] // "logs:<cli>" or a cache id
+  cancelled: boolean
+  trash: string | null
+}
+
+export interface CleanProgress {
+  id: number | string
+  phase: 'reading' | 'moving'
+  done: number
+  total: number
+  bytes: number
+}
+
+export interface LimitsWindow {
+  id: string
+  minutes: number | null // its length, null when the record names none
+  scope: string | null // the one model it is about
+  usedPercent: number // used, never left; it can pass 100
+  resetsAt: number // seconds since 1970, as every time of `limits.read`
+  active: boolean // false when the agent marks it as not applying now
+  current: boolean // its reset was still ahead when the core read it
+}
+
+export interface LimitsEntry {
+  cli: string // "gemini" too, which the registry does not list
+  state: 'measured' | 'notRecorded' | 'unreadable' | 'notMeasurable' | 'notInstalled'
+  plan: string | null
+  source: 'claudeCache' | 'claudeStatusline' | null
+  at: number | null // when the record was taken
+  windows: LimitsWindow[]
+}
+
+export interface LimitsResult {
+  limits: LimitsEntry[]
+  statusline: { at: number | null }
+}

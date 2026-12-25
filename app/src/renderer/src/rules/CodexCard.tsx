@@ -7,12 +7,12 @@ import { codexFacts } from './rule-rows'
 // Codex has settings and command rules, not a list Winch can edit: a read-only summary (RL1).
 export function CodexCard({ codex, path, short }: { codex: CodexPermissions; path: string; short: (text: string) => string }) {
   return (
-    <section aria-label="Codex" className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-3">
+    <section aria-label="Codex" className="mt-1 flex flex-col gap-3 rounded-xl border bg-card px-4 py-3">
       <div className="flex items-center gap-2">
         <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-tile">
           <AgentMark id="codex" name="Codex" />
         </span>
-        <h2 className="font-medium">Codex</h2>
+        <h2 className="text-lg font-medium">Codex</h2>
         <span className="min-w-0 truncate text-xs text-muted-foreground">{short(path)} · read-only summary</span>
         <Lock className="ml-auto size-3 shrink-0 text-muted-foreground" strokeWidth={1.75} role="img" aria-label="Read-only" />
       </div>

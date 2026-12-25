@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CapabilityPreview, CodexPermissions, Rule, RulesSnapshot, RuleScope, Verdict } from '../../src/shared/wire'
-import { buildFiles, changesNothing, codexFacts, countRules, dropped, filterFiles, findRow, headline, nextVerdict, skippedAllow } from '../../src/renderer/src/rules/rule-rows'
+import { buildFiles, changesNothing, codexFacts, countRules, dropped, filterFiles, findRow, nextVerdict, skippedAllow } from '../../src/renderer/src/rules/rule-rows'
 import { readAll } from '../../src/renderer/src/rules/use-rules'
 
 const HOME = '/h'
@@ -63,15 +63,10 @@ const files = () =>
     GLOBAL,
   )
 
-describe('counts, headline and filters', () => {
+describe('counts and filters', () => {
   it('counts only a whole tool that is allowed as open', () => {
     const c = countRules(files())
-    expect(c).toMatchObject({ all: 4, files: 2, open: 2, openFiles: 2, allow: 3, ask: 0, deny: 1, unknown: false })
-    expect(headline(c)).toBe('2 rules in 2 files allow a whole tool without asking')
-    expect(headline({ ...c, open: 1, openFiles: 1 })).toBe('1 rule in 1 file allows a whole tool without asking')
-    expect(headline({ ...c, open: 0 })).toBe('No rule allows a whole file, command or web tool without asking')
-    expect(headline({ ...c, open: 0, unknown: true })).toBe('No rule in the files Winch could read allows a whole file, command or web tool without asking')
-    expect(headline({ ...c, unknown: true })).toBe('2 rules in 2 files allow a whole tool without asking, in the files Winch could read')
+    expect(c).toMatchObject({ all: 4, files: 2, open: 2, allow: 3, ask: 0, deny: 1, unknown: false })
   })
 
   it('does not call a tool open that the same file denies or asks for as a whole', () => {

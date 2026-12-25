@@ -128,12 +128,12 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 
 ## Inbox
 
-- [ ] **BL-INBOX-1** Keeping the first Balance finding no longer hides the rest · `P1` `bug` · from BL4
-  - `Findings.swift` picks one Balance finding before it filters `facts.kept`, so keeping that one hides every other Balance gap for good. → Filter the kept Balance ids inside `Findings.balance`.
+- [x] **BL-INBOX-1** Keeping the first Balance finding no longer hides the rest · `P1` `bug` · from BL4
+  - One Balance finding was picked before the kept ones were filtered out, so keeping it hid every other gap. Shipped 2026-12-25: one finding for each kind an agent lacks, each kept on its own.
 - [x] **BL-INBOX-2** Selected row does not draw `Keep` over the evidence · `P1` `bug` · from BL4
   - A selected row in `FindingRowContent.swift` drew a transparent `Keep` over the `evidence` column. Shipped 2026-12-05: the dark mock's Inbox rows carry no buttons; Keep sits in the panel.
-- [ ] **BL-INBOX-3** `Remove` selects the next row · `P1` `bug` · from BL4
-  - `Remove` in `InboxRegion.swift` jumps the selection back to row 0. → Advance with `CurrentRow.neighbour`.
+- [x] **BL-INBOX-3** `Remove` selects the next row · `P1` `bug` · from BL4
+  - `Remove` jumped back to the first row. Shipped 2026-12-25: after Keep or Remove the focus goes to the row that takes the place of the one that left.
 - [ ] **BL-INBOX-4** Inbox and Skills share one inspector · `P2` `M` `refactor` · from BL9
   - `InboxPanel.swift` now draws Skills' agent rows (`EquipPanelFacts.agents`) and offers Keep and Remove on every kind, but it still drops `SharedFileConfirmation` ("Copy first, then remove") and spins every agent row of the item on one click. → Share one tile-toggle handler with `EquipPanel.swift`.
 - [ ] **BL-INBOX-5** `Balance is off` opens Settings · `P2` `ui` · from BL9
@@ -213,7 +213,7 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 ## Clean
 
 - [ ] **BL-CLEAN-1** Lock popover leads to Activity · `P2` `ui` · from BL9
-  - The lock popover is gone: the panel in `CleanPanel.swift` shows the core's sentence and `In Use by N Sessions`, which opens Activity, with the session selected when one holds the lock. Left: when several sessions hold it, Activity opens unfiltered. → List the holding sessions in the panel as clickable rows (capped at 5).
+  - Storage shows the core's sentence on every locked row and `Show Sessions` beside the locked caches, which opens Activity unfiltered. → Open Activity with the holding session selected, or list the sessions when there are several (capped at 5).
 - [x] **BL-CLEAN-2** `⌘F` search · `P3` `feature` · from BL13
   - Clean has no search. → Enable `⌘F`.
 - [x] **BL-CLEAN-3** Equipment rows sort by size · `P3` `ui` · from BL13
@@ -221,21 +221,29 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 - [x] **BL-CLEAN-4** Clicking a row ticks it · `P3` `ui` · from BL13
   - Only the checkbox ticks. → Let the row body tick too.
 - [ ] **BL-CLEAN-5** Log age choice is remembered · `P3` `feature` · from BL13
-  - `cleanLogAges` resets. → Persist it in `UserDefaults`.
-- [ ] **BL-CLEAN-6** Hero is not `0 B` when only dead hooks remain · `P3` `copy` · from BL13
-  - With `cleanable == 0 && hooks > 0` the hero reads `0 B`. → Show "N Hooks to remove".
-- [ ] **BL-CLEAN-7** One log age is text, not a control · `P3` `ui` · from BL13
-  - With a single age bucket the page still draws a segmented control with one option. → Render static text.
+  - A tick on an agent's logs always starts at 90 days. → Remember the last age picked for each agent.
+- [x] **BL-CLEAN-6** Hero is not `0 B` when only dead hooks remain · `P3` `copy` · from BL13
+  - With `cleanable == 0 && hooks > 0` the hero reads `0 B`. → Storage lists logs and caches only, so no figure on it counts hooks.
+- [x] **BL-CLEAN-7** One log age is text, not a control · `P3` `ui` · from BL13
+  - With a single age bucket the page still drew a segmented control with one option. → Every age has its own column on Storage, and an age with no logs shows a dash.
+- [ ] **BL-CLEAN-8** An interrupted move is said on Storage · `P2` `bug` · from the review of the Storage page
+  - A core that dies while it moves files leaves them in `<data>/clean/<slot>` until the next write puts them back; until then the page shows fewer files and no reason, and a move of what is left answers "Nothing is left to move" without putting them back. → `clean.scan` names that folder when no move runs, with a way to put the files back.
+- [ ] **BL-CLEAN-9** A moved cache is counted in files · `P3` `copy` · from the review of the Storage page
+  - The journal label counts the entries directly in a cache folder, so a cache listed with 400 files can read "Moved 1 file". → Count the files inside, as the scan does.
+- [ ] **BL-CLEAN-10** An Undo that was cut short can be finished · `P2` `bug` · from the second review of the Storage page
+  - A core that dies during the Undo of a move leaves an entry whose next Undo puts the files back but answers that they are no longer in the Trash, each time. → When every listed file is back in its place, mark the entry undone and say so.
+- [ ] **BL-CLEAN-11** A log written during a move stays · `P2` `bug` · from the second review of the Storage page
+  - The age of a log is checked before its usage is saved, and the file is compared only with that later reading, so an old session resumed in between can lose its fresh log to the Trash (Undo brings it back); the `.jsonl.zst` twin of a changed rollout moves alone. → Compare with the size and time of the plan just before each rename.
 
 ## Limits
 
 - [ ] **BL-LIMITS-1** Install command is visible before it is copied · `P2` `ui` · from BL11
   - `LimitsFrame.swift` hides the status-line install command behind a blind `Copy Install Command`. → Show a read-only `CommandBlock` above the button; it stays copy-only (`S-R4`, `RD24`).
-- [ ] **BL-LIMITS-2** Stale readings do not read `Unmeasurable` · `P2` `ui` `decision` (`RD-R2`, `RD30`) · from BL11
+- [x] **BL-LIMITS-2** Stale readings do not read `Unmeasurable` · `P2` `ui` `decision` (`RD-R2`, `RD30`) · from BL11
   - When every window is stale (over 6 h) the hero tile shows `?` and `Unmeasurable` right above readable rows. → Show "Last reading Nh ago" and the `/usage` refresh hint.
 - [x] **BL-LIMITS-3** Countdown and pace note agree · `P2` `bug` · from BL11
   - The 1 s countdown (`41:05`) and the 60 s `isBehind` note (`Faster than time · 42m`) duplicate and drift. → Omit the span from the note while the countdown is active.
-- [ ] **BL-LIMITS-4** Meter tooltip gives pace figures · `P2` `ui` · from BL11
+- [x] **BL-LIMITS-4** Meter tooltip gives pace figures · `P2` `ui` · from BL11
   - The audit recorded the fix only. → Add concrete pace figures to the meter tooltip.
 
 ## Activity
@@ -248,16 +256,18 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - The old `ActivityFailuresList.swift` had no hover tooltip and no `Dismiss` in the context and Item menus. → Add `.help` and the action.
 - [ ] **BL-ACT-4** A hook failure links to Hooks · `P2` `ui` · from BL9
   - A failed hook in Activity is dead text. → Add `Show in Hooks`. `RD46` stands: no `Show in Limits` on Window findings.
-- [ ] **BL-ACT-5** Failures has a table head and tab counts · `P2` `ui` `decision` (`RD46`) · from BL11
+- [x] **BL-ACT-5** Failures has a table head and tab counts · `P2` `ui` `decision` (`RD46`) · from BL11
   - The tab pills now carry their counts (dark mock port, PT-R4); Failures still has no `RowTableHead`, which the dark mock does not draw either. → Decide whether a head is still wanted, or close the item.
 - [ ] **BL-ACT-6** Dismissed failures can be restored · `P2` `feature` · from BL11
   - Once the toast expires a dismissed failure is gone. → Add an "N dismissed · Restore" footer.
 - [ ] **BL-ACT-7** `Copy Command` is honest about a cut command · `P2` `bug` · from BL11
-  - On a command truncated at 120 characters the button stays enabled and fails on click. → Disable it and say the command was cut.
-- [ ] **BL-ACT-8** Narrow Activity keeps `Current tool` · `P2` `ui` · from BL11
+  - The Activity page offers no `Copy Command`, because the core reports a command normalised (a leading `cd` and line breaks dropped), masked and cut at 120 characters. → Have the core say whether the text is the whole command, and offer the button only then.
+- [x] **BL-ACT-8** Narrow Activity keeps `Current tool` · `P2` `ui` · from BL11
   - The column disappears at narrow widths. → Fold it under the row instead.
 - [x] **BL-ACT-9** Stop alert uses the singular for one session · `P2` `copy` · from BL11
   - `StopAlert.swift` used plural copy for 1 session. → Add the singular.
+- [ ] **BL-ACT-10** A log folder that cannot be read is said · `P3` `bug` · from the last review of the Agents page
+  - `usage.scan` takes an unreadable `~/.codex/sessions` or `~/.claude/projects` for an empty one, so Agents says 0 sessions. → Name the folder in the scan's answer, and show "?".
 
 ## Settings
 
@@ -271,6 +281,10 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - Settings is a page now: its panes are list rows that `↑/↓` select. → Decide whether `←/→` should also move between them.
 - [ ] **BL-SET-5** Settings and Journal windows drag by their background · `P4` `ui` · from housekeeping
   - Settings is now a page of the main window, which drags by its background. → Add `.windowBackgroundDragBehavior(.enabled)` to the Journal window.
+- [ ] **BL-SET-6** Remove dialogs know the Undo on Settings · `P2` `copy` · from trying the pages by hand
+  - The Remove dialogs of Hooks and Rules say that Undo is there for 10 seconds and that Winch cannot bring the item back after that, but Settings lists the change with its Undo. → Say what is true for each, also when the Undo is refused because the file changed.
+- [ ] **BL-SET-7** A figure on Agents opens what it counts · `P2` `ui` `decision` · from trying the pages by hand
+  - "4 skills" of Codex opens Skills with all 11, and "146 sessions" opens Activity with the open ones only. → Open the page filtered by the agent; the sessions figure needs the owner's choice.
 
 ## Undo and Journal
 
