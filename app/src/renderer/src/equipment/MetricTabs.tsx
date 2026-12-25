@@ -6,8 +6,8 @@ export interface Metric {
   icon?: ReactNode
   label: string
   short?: string // the label where the strip is narrow and the icon says the rest
-  value: number | null // null when it is not known
-  text?: string // the figure as it is written, where it is not the count itself, such as a size
+  value: number | null // the rows a click lists; null when it is not known
+  text?: string // written instead of the value, where the figure is not that count, such as a size or a share
   hint?: string
 }
 
