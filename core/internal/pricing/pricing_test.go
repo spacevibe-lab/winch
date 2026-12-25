@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// swiftTable is the literal table of the retired Swift core's Pricing.swift. In Go the table is the
-// embedded JSON, so this is the expected value, not the source.
-var swiftTable = Table{
+// wantTable is the expected content of the embedded pricing.json, typed a second time from the vendors' pricing pages so
+// that a slip in one of the two shows.
+var wantTable = Table{
 	"claude-opus-5-5":   {Input: 4.0, Output: 20.0, CacheWrite: 5.0, CacheWriteLong: 8.0, CacheRead: 0.2},
 	"claude-sonnet-5-5": {Input: 2.0, Output: 10.0, CacheWrite: 2.5, CacheWriteLong: 4.0, CacheRead: 0.1},
 	"claude-opus-4-6":   {Input: 5.0, Output: 25.0, CacheWrite: 6.25, CacheWriteLong: 10.0, CacheRead: 0.5},
@@ -17,15 +17,24 @@ var swiftTable = Table{
 	"gpt-6-astra":       {Input: 10.0, Output: 50.0, CacheWrite: 12.5, CacheWriteLong: 25.0, CacheRead: 1.0},
 	"gpt-6.1-sol":       {Input: 2.0, Output: 10.0, CacheWrite: 2.5, CacheWriteLong: 5.0, CacheRead: 0.1},
 	"gpt-6-luna":        {Input: 0.1, Output: 0.5, CacheWrite: 0.125, CacheWriteLong: 0.25, CacheRead: 0.01},
+	"claude-fable-5-2":  {Input: 8, Output: 40, CacheWrite: 10, CacheWriteLong: 16, CacheRead: 0.2},
+	"claude-fable-5-1":  {Input: 10, Output: 50, CacheWrite: 12.5, CacheWriteLong: 20, CacheRead: 0.25},
+	"claude-opus-5-6":   {Input: 4, Output: 20, CacheWrite: 5, CacheWriteLong: 8, CacheRead: 0.2},
+	"claude-opus-5":     {Input: 5, Output: 25, CacheWrite: 6.25, CacheWriteLong: 10, CacheRead: 0.5},
+	"claude-sonnet-5-6": {Input: 2, Output: 10, CacheWrite: 2.5, CacheWriteLong: 4, CacheRead: 0.1},
+	"claude-sonnet-5":   {Input: 2, Output: 10, CacheWrite: 2.5, CacheWriteLong: 4, CacheRead: 0.2},
+	"gpt-6.3-astra":     {Input: 8, Output: 40, CacheWrite: 10, CacheWriteLong: 20, CacheRead: 0.4},
+	"gpt-6.2-astra":     {Input: 8, Output: 40, CacheWrite: 10, CacheWriteLong: 20, CacheRead: 0.4},
+	"gpt-6.2-sol":       {Input: 2, Output: 10, CacheWrite: 2.5, CacheWriteLong: 5, CacheRead: 0.1},
+	"gpt-5.6-luna":      {Input: 0.2, Output: 1.2, CacheWrite: 0.25, CacheWriteLong: 0.5, CacheRead: 0.02},
 }
 
-// Swift: ActivityPricingTests.swift "the Swift price table equals core/internal/pricing/pricing.json"
-func TestEmbeddedTableEqualsSwiftLiteral(t *testing.T) {
+func TestEmbeddedTableEqualsLiteral(t *testing.T) {
 	models := Models()
-	if len(models) != len(swiftTable) {
-		t.Fatalf("embedded table has %d models, want %d", len(models), len(swiftTable))
+	if len(models) != len(wantTable) {
+		t.Fatalf("embedded table has %d models, want %d", len(models), len(wantTable))
 	}
-	for name, want := range swiftTable {
+	for name, want := range wantTable {
 		got, ok := models[name]
 		if !ok {
 			t.Errorf("%s is missing from pricing.json", name)
@@ -86,6 +95,8 @@ func TestPriceLookup(t *testing.T) {
 		{"claude-sonnet-4-6[1m]", 3},
 		{"claude-haiku-4-5-20251001", 1},
 		{"claude-mystery-9", 0},
+		{"claude-haiku-5-5", 0},                    // its price depends on the length of each prompt
+		{"claude-opus-5-6[1m]", 4},                 // not the price of claude-opus-5
 		{"claude-sonnet-4-6", 3},                   // exact
 		{"claude-haiku-4-5-20251001[1m]", 1},       // suffix first, then date
 		{"claude-sonnet-4-6[200k]", 3},             // any bracket text

@@ -675,7 +675,7 @@ Counts are exact (`grep -c @Test`: 298 across the 30 files). "Go ported" counts 
 - ActivityGoldenTests.swift › shared fixture HOME: sessions, failures and files match the Node report → activity TestGoldenActivityShared
 - ActivityGoldenTests.swift › section fixture HOME: ended, unknown, unpriced, compressed, child, hook and legacy cases match the Node report → activity TestGoldenActivityExtra
 - ActivityGoldenTests.swift › a compressed rollout is read once, and a tail cut is reported → activity TestCompressedRollouts
-- ActivityPricingTests.swift › the Swift price table equals core/internal/pricing/pricing.json → pricing TestEmbeddedTableEqualsSwiftLiteral
+- ActivityPricingTests.swift › the Swift price table equals core/internal/pricing/pricing.json → pricing TestEmbeddedTableEqualsLiteral
 - ActivityPricingTests.swift › estimate sums per model and says why when it cannot → pricing TestEstimateSimple
 - ActivitySafetyTests.swift › a confirmed threadless row cannot stop a replacement process with the same pid → activity TestSafetyReusedCodexPid
 - ActivitySafetyTests.swift › unknown and legacy bare pid rows never authorize Stop → activity TestSafetyMissingIdentity
