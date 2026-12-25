@@ -66,10 +66,10 @@ describe('rows', () => {
     expect(rowsOf(hook('claude', 'Stop', 'x', { matcher: '' }), hook('codex', 'Stop', 'x'))).toHaveLength(1)
   })
 
-  it('leaves the slot empty for an event the agent does not have and for a project file', () => {
+  it('leaves the slot empty for an event the agent does not have and for a project hook of another agent', () => {
     const [a, b] = rowsOf(hook('claude', 'Notification', 'x'), hook('claude', 'Stop', 'y', { project: '/h/work/acme', file: '/h/work/acme/.claude/settings.json' }))
     expect([a.slots[1].state, a.slots[1].title]).toEqual(['notRead', 'no such event'])
-    expect([b.slots[1].state, b.slots[1].title, b.readOnly]).toEqual(['notRead', 'Winch does not read its project files', 'project'])
+    expect([b.slots[1].state, b.slots[1].title, b.readOnly]).toEqual(['notRead', 'set up for another agent in this project', 'project'])
   })
 
   it('offers a copy into Claude Code only', () => {
