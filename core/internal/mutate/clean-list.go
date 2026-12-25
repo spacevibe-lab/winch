@@ -335,6 +335,9 @@ func PutBackInterrupted(r roots.Roots) {
 func PutBackStaged(ctx context.Context, r roots.Roots) (PutBackResult, error) {
 	// Not lockedContext: the recovery is the whole write here, so a cancel after it answers what it did.
 	return fsx.WithWriteLockValueContext(ctx, r.Data, func() (PutBackResult, error) {
+		if err := ctx.Err(); err != nil {
+			return PutBackResult{}, err
+		}
 		tx := begin(r)
 		// An unreadable journal stops the recovery, so it is said instead of "nothing to put back".
 		if err := tx.PrepareMutation(); err != nil {

@@ -117,7 +117,7 @@ Running, waiting (for approval), idle, ended or unmeasurable. Waiting and a long
 _Avoid_: status
 
 **Stop**:
-Ends a running session by signalling its process after the pid is re-checked. The one write with no Undo; it names the pid and the consequence first.
+Ends a running session by signalling its process after the pid is re-checked. The one action on an agent with no Undo; it names the pid and the consequence first.
 _Avoid_: kill, terminate (in labels)
 
 ### Changes

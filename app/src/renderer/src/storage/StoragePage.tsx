@@ -40,7 +40,7 @@ const icon = (Icon: typeof Lock) => <Icon className="size-3.5 shrink-0" strokeWi
 export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadout; home: string | null; onOpenActivity: () => void }) {
   const { scan, scanning, error, progress, rescan, clearProgress } = useStorage(loadout.busy)
   const [filter, setFilter] = useState<StorageFilter>('all')
-  const [triedPutBack, setTriedPutBack] = useState(false)
+  const [tried, setTried] = useState<string[]>([]) // the interrupted folders a put-back has answered for
   const [picked, setPicked] = useState<Picks>(NO_PICKS)
 
   const roots = loadout.rows?.roots ?? NO_ROOTS
@@ -69,9 +69,11 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
     if (moved) setPicked((p) => withoutPicks(p, picks))
   }
 
+  // Files a dead core left on their way to the Trash are in no figure here, so a move waits until the person has tried to
+  // put them back. One that cannot go back must not hold up the others.
+  const interrupted = scan?.interrupted ?? []
   const putBack = async () => {
-    await loadout.write('clean.putBack', {}, undefined, (answer) => putBackText(answer as CleanPutBackResult))
-    setTriedPutBack(true)
+    if (await loadout.write('clean.putBack', {}, undefined, (answer) => putBackText(answer as CleanPutBackResult))) setTried(interrupted.map((i) => i.path))
   }
 
   const rowsIn = (key: StorageFilter) => {
@@ -87,9 +89,6 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
     text: byteText(count[key].bytes),
   })
   const filesHint = (n: number) => (n > 0 ? fileText(n) : undefined)
-  // Files a dead core left on their way to the Trash are in no figure here, so a move waits until the person has
-  // tried to put them back. One that cannot go back must not hold up the others.
-  const interrupted = scan?.interrupted ?? []
   const unread = interrupted.length > 0 || logs.some((r) => r.state === 'unreadable') || (scan?.problems ?? []).length > 0
   const metrics = [
     metric('all', 'Can be moved', unread ? 'not all is counted' : undefined),
@@ -120,7 +119,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
                     {scanning ? 'Scanning…' : 'Scan Again'}
                   </Button>
                   {!nothing && (
-                    <Button size="lg" disabled={!anyPicked || busy || (interrupted.length > 0 && !triedPutBack)} onClick={(e) => e.detail < 2 && void move()}>
+                    <Button size="lg" disabled={!anyPicked || busy || interrupted.some((i) => !tried.includes(i.path))} onClick={(e) => e.detail < 2 && void move()}>
                       <Trash2 strokeWidth={1.75} />
                       {loadout.busy ? (progress ? progressText(progress) : 'Working…') : anyPicked ? `Move ${byteText(size.bytes)} to Trash` : 'Move to Trash'}
                     </Button>

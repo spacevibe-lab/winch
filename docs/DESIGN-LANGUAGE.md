@@ -24,7 +24,7 @@ Icons are Lucide through `lucide-react` (1.87.0, the set the mock uses; PT8), dr
 - What is text, icon, figure, tab, button or field follows LB4 in the [equipment pages spec](specs/2026-12-22-equipment-pages.md). `MetricTabs` is the strip of figures that is also a page's main filter.
 - Page content is at most 1040 px wide and centred (LB1).
 - Green, amber and red mean state only (`--ok`, `--warn`, `--destructive`); category and CLI identity never reuse them ([PRODUCT.md](../PRODUCT.md)). An agent's colour is its brand's (`--agent-claude`, `--agent-codex`), and only its mark uses it (AT2).
-- Stop is the one red action, and its confirmation is the only red confirming button (PT9). Stop has no Undo; every other write answers with one toast whose Undo calls `journal.undo` on the entry the write returned.
+- Stop is the one red action, and its confirmation is the only red confirming button (PT9). Stop has no Undo; every other write answers with one toast whose Undo calls `journal.undo` on the entry the write returned, except Put Files Back, which only finishes a move that was cut short and has no entry.
 - Giving an item to an agent is **Add** everywhere on screen (buttons, hints, dialogs, toasts, figures), never Copy (LB4). "Copy" is the word of the CLI and the core for that write; [`core-text.ts`](../app/src/renderer/src/core-text.ts) changes it in the core's sentences. On screen it only names a duplicate ("2 copies go") or a backup.
 - Button labels are Title Case; other copy is sentence case (PT9).
 - Settings is a page of the main window, with no hero row (PT7).
