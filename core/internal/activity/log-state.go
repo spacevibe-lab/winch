@@ -12,7 +12,8 @@ type failureEvent struct {
 	at     float64
 	exit   int
 	reason string
-	// full is the command as the log holds it, for activity.command; "" when it is over maxCommandBytes.
+	// full is the command as the log holds it, for activity.command; "" when it is over maxCommandBytes or no
+	// shell command (scriptOf).
 	full string
 }
 

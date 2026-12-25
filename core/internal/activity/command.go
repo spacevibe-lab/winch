@@ -19,9 +19,9 @@ import (
 const maxCommandBytes = 64 << 10
 
 const (
-	commandTooLong = "That command is longer than 64 KB, so Winch does not copy it."
-	// commandNotMasked is the refusal of a command whose line breaks hide a credential from redact.
-	commandNotMasked = "Winch could not hide every password in that command, so it was not copied."
+	commandNotKept = "Winch cannot copy that command: it is longer than 64 KB, or its log does not hold it as one shell command."
+	// commandUnsure is the refusal of a command that redact reads differently with and without its line breaks.
+	commandUnsure = "Winch cannot tell for sure which part of that command is a password, so it was not copied."
 )
 
 // CommandText is a whole command, line breaks and a leading cd included.
@@ -31,15 +31,21 @@ type CommandText struct {
 	Masked bool `json:"masked"`
 }
 
-// commandText masks a raw command. A command that hides less than its one-line form, which the list shows, is refused:
-// the copy must never hold a credential the screen hides.
+// commandText masks a raw command. The copy must never hold a credential the screen hides, and redact takes a line break for
+// the end of a command, so a text that shows something its one-line form, which the list shows, hides is refused. It is
+// refused too where only the one-line form is wrong ("docker login" above "mkdir -p x"): the two cannot be told apart.
 func commandText(raw string) (CommandText, error) {
 	if raw == "" || len(raw) > maxCommandBytes {
-		return CommandText{}, coreerr.NewStatus(commandTooLong, coreerr.StatusConflict)
+		return CommandText{}, coreerr.NewStatus(commandNotKept, coreerr.StatusConflict)
 	}
 	text := redact.Command(raw)
-	if strings.Count(text, redact.Mark) < strings.Count(redact.Command(textjs.Collapse(raw)), redact.Mark) {
-		return CommandText{}, coreerr.NewStatus(commandNotMasked, coreerr.StatusConflict)
+	listed := redact.Command(textjs.Collapse(raw))
+	for _, shown := range strings.Split(textjs.Collapse(text), redact.Mark) {
+		at := strings.Index(listed, shown)
+		if at < 0 {
+			return CommandText{}, coreerr.NewStatus(commandUnsure, coreerr.StatusConflict)
+		}
+		listed = listed[at+len(shown):]
 	}
 	return CommandText{Command: text, Masked: text != raw}, nil
 }
@@ -82,25 +88,18 @@ func (e *Engine) lastCommand(cli CLI, kind FailureKind, key string) (raw string,
 	return raw, found
 }
 
-var (
-	shellFlag = regexp.MustCompile(`^-[a-z]*c$`)
-	plainArg  = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
-)
+// shellProgram is a shell by its name or path.
+var shellProgram = regexp.MustCompile(`(?:^|/)(?:ba|z|da|k|fi)?sh$`)
 
-// commandOfArgs is the command line of an argument list: the script of `bash -lc <script>`, else every argument, quoted
-// where a shell needs it.
-func commandOfArgs(args []ojson.Value) string {
-	words := make([]string, len(args))
-	for i, a := range args {
-		words[i], _ = present(a).str()
+// scriptOf is the script of a command that Codex logs as a list: `/bin/zsh -lc <script>`, or one string alone. Any other
+// list gives "", because joining its arguments would need quotes that redact does not read through.
+func scriptOf(args []ojson.Value) string {
+	word := func(i int) string { s, _ := present(args[i]).str(); return s }
+	switch {
+	case len(args) == 1:
+		return word(0)
+	case len(args) == 3 && shellProgram.MatchString(word(0)) && (word(1) == "-c" || word(1) == "-lc"):
+		return word(2)
 	}
-	if len(words) == 1 || len(words) == 3 && shellFlag.MatchString(words[1]) {
-		return words[len(words)-1]
-	}
-	for i, w := range words {
-		if !plainArg.MatchString(w) {
-			words[i] = "'" + strings.ReplaceAll(w, "'", `'\''`) + "'"
-		}
-	}
-	return strings.Join(words, " ")
+	return ""
 }

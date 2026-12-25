@@ -74,9 +74,20 @@ func TestCommandNeverHoldsWhatTheListHides(t *testing.T) {
 			t.Errorf("%q is not marked as masked", raw)
 		}
 	}
-	// A break in the middle of a tool's arguments, which redact takes for the end of the command, is refused.
-	if _, err := commandText("mysql -u root\n -pabc123secret app"); stopStatusOf(err) != 409 {
-		t.Errorf("a credential only the one-line form hides: %v", err)
+	// What only the one-line form hides is refused, also when the text hides as many other values.
+	for _, raw := range []string{
+		"mysql -u root\n -pabc123secret app",
+		"set -e\nmysql -uroot -pfirst db && mysql -u root\n -pabc123secret app",
+		"mysql -u root\n -pabc123secret app\nredis-cli -a second ping",
+	} {
+		if got, err := commandText(raw); stopStatusOf(err) != 409 {
+			t.Errorf("%q: %+v %v", raw, got, err)
+		}
+	}
+	for _, raw := range []string{"cd /a &&\n\tgit commit -F - <<'EOF'\nfix: it\n\nbody\nEOF\n", "npm ci \\\n  && npm test  \n"} {
+		if got, err := commandText(raw); err != nil || got != (CommandText{Command: raw}) {
+			t.Errorf("%q: %+v %v", raw, got, err)
+		}
 	}
 }
 
@@ -89,14 +100,20 @@ func TestCommandTooLongIsRefused(t *testing.T) {
 	}
 }
 
-func TestCommandOfArgs(t *testing.T) {
-	args := func(words ...string) (out []ojson.Value) {
-		for _, w := range words {
-			out = append(out, ojson.String(w))
-		}
-		return out
+func TestScriptOf(t *testing.T) {
+	for want, words := range map[string][]string{
+		"a && b": {"/bin/zsh", "-lc", "a && b"}, "ls": {"ls"}, "c": {"bash", "-c", "c"},
+	} {
+		eq(t, "script", scriptOf(jsonStrings(words...)), want)
 	}
-	eq(t, "script", commandOfArgs(args("/bin/zsh", "-lc", "a && b")), "a && b")
-	eq(t, "one", commandOfArgs(args("a && b")), "a && b")
-	eq(t, "list", commandOfArgs(args("git", "commit", "-m", "it's done", "")), `git commit -m 'it'\''s done' ''`)
+	for _, words := range [][]string{{}, {"python3", "-c", "print(1)"}, {"grep", "-c", "foo"}, {"bash", "-l", "-c", "x"}, {"git", "push"}} {
+		eq(t, strings.Join(words, " "), scriptOf(jsonStrings(words...)), "")
+	}
+}
+
+func jsonStrings(words ...string) (out []ojson.Value) {
+	for _, w := range words {
+		out = append(out, ojson.String(w))
+	}
+	return out
 }

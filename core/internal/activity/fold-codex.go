@@ -96,7 +96,7 @@ func codexItem(st *logState, item jv, at float64) {
 		if arr, ok := command.array(); ok {
 			if len(arr) > 0 {
 				cmd, hasCmd = present(arr[len(arr)-1]).str()
-				full = commandOfArgs(arr)
+				full = scriptOf(arr)
 			}
 		} else {
 			cmd, hasCmd = command.str()
