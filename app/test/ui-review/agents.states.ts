@@ -1,7 +1,8 @@
 // The Agents page (LB7) in every state a person can meet. Its approved mock is a picture, so no state names a mock file.
 import { expect } from '@playwright/test'
-import { rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { addProgram } from '../fixture'
 import type { PageStates } from './states'
 
 export const agentsStates: PageStates = {
@@ -16,7 +17,16 @@ export const agentsStates: PageStates = {
     { name: 'agents-small', about: 'the smallest window', size: [960, 600] },
     { name: 'agents-wide', about: 'a wide window', size: [1728, 1000] },
     { name: 'figure-hover', about: 'the pointer on a figure', pointer: true, go: (page) => page.getByRole('button', { name: /^Claude Code: .* hooks?$/ }).hover() },
-    { name: 'one-agent', about: 'Codex is not on this Mac', home: (home) => rmSync(join(home.dir, '.codex'), { recursive: true }) },
+    { name: 'one-agent', about: 'Codex is not on this Mac', home: (home) => [join('.local', 'bin', 'codex'), '.codex'].forEach((path) => rmSync(join(home.dir, path), { recursive: true })) },
+    {
+      name: 'found',
+      about: 'one agent Winch does not read yet, and two folders with no program',
+      home: (home) => {
+        rmSync(join(home.dir, '.local', 'bin', 'codex'))
+        mkdirSync(join(home.dir, '.qwen'))
+        addProgram(home.dir, 'opencode')
+      },
+    },
     { name: 'unreadable', about: 'the hooks of Claude Code cannot be read', home: (home) => writeFileSync(join(home.dir, '.claude', 'settings.json'), '{broken') },
     { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
     { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },

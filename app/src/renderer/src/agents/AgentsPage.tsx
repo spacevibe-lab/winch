@@ -9,7 +9,7 @@ import { compact, GROUP_TITLE, ROW } from '../equipment/cells'
 import { shortPath } from '../equipment/item-rows'
 import { Note, Notices, problemsOf } from '../equipment/page-parts'
 import type { Loadout } from '../loadout'
-import { agentRows, LATER, type AgentRow, type Figure, type FigureKey } from './agent-rows'
+import { agentRows, notRead, type AgentRow, type Figure, type FigureKey } from './agent-rows'
 
 const GRID = 'grid grid-cols-[minmax(0,1fr)_repeat(4,72px)] gap-2 @[760px]/list:grid-cols-[minmax(0,1fr)_repeat(4,96px)]'
 const FIGURES: { key: FigureKey; label: string; one: string; many: string; icon: typeof Zap }[] = [
@@ -48,16 +48,21 @@ function Group({ title, note, children }: { title: string; note?: string; childr
   )
 }
 
-// The Agents page (LB7) as far as the core goes: the agents Winch reads, and the ones it is built for next. Pinning,
-// switching an agent off and finding the others on this Mac are not drawn until the core can do them (EP-R1).
+// The Agents page (LB7) as far as the core goes: the agents found on this Mac, those Winch reads with their figures. Pinning
+// and switching an agent off are not drawn until the core can do them (EP-R1).
 export function AgentsPage({ loadout, home, onOpen }: { loadout: Loadout; home: string | null; onOpen: (page: FigureKey) => void }) {
-  const { rows, registry, usage, scanning } = loadout
-  const list = useMemo(() => (rows ? agentRows(rows, registry, usage, scanning) : []), [rows, registry, usage, scanning])
-  const here = list.filter((r) => r.onMac)
-  const absent = list.filter((r) => !r.onMac)
+  const { rows, registry, found, usage, scanning } = loadout
+  const list = useMemo(() => (rows ? agentRows(rows, registry, found, usage, scanning) : []), [rows, registry, found, usage, scanning])
+  const later = useMemo(() => notRead(found, registry), [found, registry])
+  const here = list.filter((r) => r.place === 'here')
+  const laterHere = later.filter((r) => r.place === 'here')
+  const folder = list.filter((r) => r.place === 'folder')
+  const laterFolder = later.filter((r) => r.place === 'folder')
+  const absent = [...list.filter((r) => r.place === 'absent').map((r) => r.agent), ...later.filter((r) => r.place === 'absent')]
+  const count = here.length + laterHere.length
 
-  const row = (r: AgentRow) => (
-    <div key={r.agent.id} className={cn(ROW, GRID, 'hover:bg-transparent')}>
+  const row = (r: Pick<AgentRow, 'path'> & { agent: { id: string; name: string }; figures?: AgentRow['figures'] }) => (
+    <div key={r.agent.id} role="group" aria-label={r.agent.name} className={cn(ROW, GRID, 'hover:bg-transparent')}>
       <span className="flex min-w-0 items-center gap-3">
         <AgentLogo id={r.agent.id} name={r.agent.name} />
         <span className="flex min-w-0 flex-col">
@@ -69,7 +74,7 @@ export function AgentsPage({ loadout, home, onOpen }: { loadout: Loadout; home: 
           )}
         </span>
       </span>
-      {r.onMac && FIGURES.map((spec) => <FigureCell key={spec.key} agent={r.agent.name} figure={r.figures[spec.key]} spec={spec} onOpen={() => onOpen(spec.key)} />)}
+      {FIGURES.map((spec) => r.figures && <FigureCell key={spec.key} agent={r.agent.name} figure={r.figures[spec.key]} spec={spec} onOpen={() => onOpen(spec.key)} />)}
     </div>
   )
 
@@ -85,7 +90,7 @@ export function AgentsPage({ loadout, home, onOpen }: { loadout: Loadout; home: 
               <div className="flex flex-col gap-1">
                 <h1 className="text-xl font-medium">Agents</h1>
                 <p className="text-muted-foreground">
-                  Winch reads {here.length} {here.length === 1 ? 'agent' : 'agents'} on this Mac
+                  {count === 0 ? 'No agent was found' : `${count} ${count === 1 ? 'agent' : 'agents'}`} on this Mac{laterHere.length > 0 && `, ${here.length} of them read by Winch`}
                 </p>
               </div>
               <Notices loadout={loadout} problems={problemsOf(loadout)} home={home} />
@@ -97,14 +102,26 @@ export function AgentsPage({ loadout, home, onOpen }: { loadout: Loadout; home: 
                   ))}
                 </div>
                 {here.length > 0 && <Group title="On this Mac">{here.map(row)}</Group>}
-                {absent.length > 0 && <Group title="Not on this Mac">{absent.map(row)}</Group>}
-                <Group title="Not read yet" note="Winch does not look for these">
-                  <ul className="flex flex-wrap gap-x-6 gap-y-3 px-3 pt-2 text-muted-foreground">
-                    {LATER.map((name) => (
-                      <li key={name}>{name}</li>
-                    ))}
-                  </ul>
-                </Group>
+                {laterHere.length > 0 && (
+                  <Group title="On this Mac, not read yet" note="Winch does not read the files of these agents">
+                    {laterHere.map((r) => row({ agent: r, path: r.path }))}
+                  </Group>
+                )}
+                {folder.length + laterFolder.length > 0 && (
+                  <Group title="Only a folder found" note="No program found: left over, or installed where Winch does not look">
+                    {folder.map(row)}
+                    {laterFolder.map((r) => row({ agent: r, path: r.path }))}
+                  </Group>
+                )}
+                {absent.length > 0 && (
+                  <Group title="Not found">
+                    <ul className="flex flex-wrap gap-x-6 gap-y-3 px-3 pt-2 text-muted-foreground">
+                      {absent.map((agent) => (
+                        <li key={agent.id}>{agent.name}</li>
+                      ))}
+                    </ul>
+                  </Group>
+                )}
               </div>
             </>
           )}

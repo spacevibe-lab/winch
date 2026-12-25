@@ -25,6 +25,8 @@ type CLIRoots struct {
 
 // Roots is where the config, the logs and Winch's own data live.
 type Roots struct {
+	// Home is the home folder the others are under when nothing overrides them.
+	Home   string
 	Claude CLIRoots
 	Codex  CLIRoots
 	// Data is Winch's own data: journal, trash, caches.
@@ -99,6 +101,7 @@ func Resolve(cfg config.Config, realHome string) (Roots, error) {
 		}
 	}
 	return Roots{
+		Home:         home,
 		Claude:       cli(claudeRoot, "settings.json", "projects"),
 		Codex:        cli(codexRoot, "hooks.json", "sessions"),
 		Data:         dataRoot,
