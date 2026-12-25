@@ -221,4 +221,15 @@ type Preview struct {
 	Resulting State         `json:"resulting"`
 	Replaces  []VerdictRule `json:"replaces"`
 	Writes    []VerdictRule `json:"writes"`
+	// AlsoChanges are the other capabilities whose cell state the write changes, in grid order; never null. Outside the
+	// golden projection.
+	AlsoChanges []CellChange `json:"alsoChanges"`
+}
+
+// CellChange is a grid cell that a write of another cell moves.
+type CellChange struct {
+	Capability Capability `json:"capability"`
+	Label      string     `json:"label"`
+	From       State      `json:"from"`
+	To         State      `json:"to"`
 }

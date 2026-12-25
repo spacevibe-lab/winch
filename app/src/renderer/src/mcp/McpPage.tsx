@@ -1,57 +1,22 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Lock, Search } from 'lucide-react'
+import { Clock, FileX, Power, Search, ShieldAlert } from 'lucide-react'
+import { cn } from 'cn'
 import { PageHeader } from '@/components/page-header'
 import { Chip } from '@/components/ui/chip'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
-import { AgentTile } from '../equipment/AgentTile'
+import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import type { Sort } from '../equipment/item-rows'
 import { dayText, NoMatch, Note, Notices } from '../equipment/page-parts'
 import type { Loadout } from '../loadout'
 import { McpList } from './McpList'
 import { McpPanel } from './McpPanel'
 import { RemoveMcpDialog } from './RemoveMcpDialog'
-import { buildMcpRows, countServers, countText, filterServers, headline, mayBeMore, PROJECT_SERVERS, sortServers, subtitle, type McpFilter, type McpRow, type McpSlot } from './mcp-rows'
+import { buildMcpRows, countServers, countText, figure, filterServers, mayBeMore, runsWhere, sortServers, subtitle, type McpFilter, type McpRow, type McpSlot } from './mcp-rows'
 import { useMcp } from './use-mcp'
 
-function Legend({ rows }: { rows: McpRow[] }) {
-  const slots = rows.flatMap((r) => r.slots)
-  const find = (test: (s: McpSlot) => boolean) => slots.find((s) => test(s) && s.toggle.does !== 'none') ?? slots.find(test)
-  const framed = (s: McpSlot) => s.toggle.does !== 'none'
-  // A missing logo has a frame only where a click copies the server, so each look has its own words.
-  const labels: [McpSlot | undefined, string][] = [
-    [find((s) => s.state === 'has' && !s.look), 'on'],
-    [find((s) => s.look === 'off'), 'off'],
-    [find((s) => s.look === 'waiting'), 'waiting for approval'],
-    [slots.find((s) => s.state === 'missing' && framed(s)), 'missing'],
-    [slots.find((s) => s.state === 'missing' && !framed(s)), 'missing, cannot be copied'],
-    [find((s) => s.state === 'unknown'), 'not known, files could not be read'],
-  ]
-  return (
-    <div className="-mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
-      {labels.map(
-        ([slot, text]) =>
-          slot && (
-            <span key={text} className="flex items-center gap-1.5">
-              <span aria-hidden>
-                <AgentTile slot={slot} className="size-4 rounded-sm [&>svg]:size-2.5" />
-              </span>
-              {text}
-            </span>
-          ),
-      )}
-      {slots.some((s) => s.state === 'notRead') && <span>no logo: {PROJECT_SERVERS}</span>}
-      {rows.some((r) => r.readOnly) && (
-        <span className="flex items-center gap-1.5">
-          <Lock className="size-3" strokeWidth={1.75} aria-hidden />
-          plugin or shared project: no Copy or Remove
-        </span>
-      )}
-    </div>
-  )
-}
-
-// The MCP servers page (MS1 to MS4): which server an agent has, which runs a tool without asking and which was never used.
+// The MCP servers page (MS1 to MS4): which server an agent has, which runs a tool without asking and which was never used,
+// laid out as the other lists are (LB1 to LB6).
 export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout; now: Date; home: string | null; onOpenRules: () => void }) {
   const mcp = useMcp(loadout)
   const [filter, setFilter] = useState<McpFilter>({ kind: 'all' })
@@ -85,22 +50,29 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
       : scanFailed ? 'usage not known: the session logs could not be scanned' : 'Scanning session logs…'
   const more = (f: McpFilter) => mcp.data !== null && mayBeMore(f, mcp.data)
   const agents = all[0]?.slots.map((s) => s.agent) ?? []
-  const missingAgent =
-    (filter.kind === 'missingIn' && agents.find((a) => a.id === filter.agent)) || agents.toSorted((a, b) => counts.missingIn[b.id] - counts.missingIn[a.id])[0]
 
-  // A chip with nothing behind it is not drawn; with a file unread it says "?", because the file could change that.
-  const chip = (kind: Exclude<McpFilter['kind'], 'all' | 'missingIn'>, label: string, dot = false) =>
-    (counts[kind] > 0 || more({ kind }) || filter.kind === kind) && (
-      <Chip
-        pressed={filter.kind === kind}
-        dot={dot}
-        count={countText(counts[kind], more({ kind }))}
-        title={more({ kind }) ? 'Not known in full: some files could not be read' : undefined}
-        onClick={() => setFilter({ kind })}
-      >
-        {label}
-      </Chip>
-    )
+  const icon = { runs: ShieldAlert, scriptMissing: FileX, off: Power, neverRan: Clock }
+  const metric = (key: keyof typeof icon, label: string, hint?: string, shortLabel?: string): Metric => {
+    const Icon = icon[key]
+    return { key, label, short: shortLabel, icon: <Icon className={cn('size-3.5 shrink-0', key !== 'off' && 'text-warn')} strokeWidth={1.75} aria-hidden />, hint, ...(mcp.data && figure(key, counts[key], all, mcp.data)) } as Metric
+  }
+  const metrics: Metric[] = [
+    { key: 'all', label: 'All servers', value: all.length, hint: `${all.filter((r) => r.server.source === 'user').length} global` },
+    metric('runs', 'Runs without asking', runsWhere(all, projects, short), 'No prompt'),
+    metric('scriptMissing', 'Script missing', undefined, 'Missing'),
+    metric('off', 'Turned off', undefined, 'Off'),
+    metric('neverRan', 'Never ran'),
+  ]
+  // The filters that are no figure of the strip.
+  const shows: { filter: McpFilter; label: string; count: number | string }[] = [
+    { filter: { kind: 'remote' }, label: 'Remote', count: countText(counts.remote, more({ kind: 'remote' })) },
+    { filter: { kind: 'local' }, label: 'Local', count: countText(counts.local, more({ kind: 'local' })) },
+    ...(agents.length > 1 ? agents : []).map((a) => {
+      const filter: McpFilter = { kind: 'missingIn', agent: a.id }
+      return { filter, label: `Missing in ${a.name}`, count: countText(counts.missingIn[a.id], more(filter)) }
+    }),
+  ]
+  const shown = shows.find((s) => JSON.stringify(s.filter) === JSON.stringify(filter))
 
   const remove = (r: McpRow, agentIds: string[]) => {
     setRemoving(null)
@@ -116,97 +88,91 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
 
   return (
     <>
-      <PageHeader page="mcp">
-        <InputGroup className="max-w-50 min-w-24">
-          <InputGroupAddon>
-            <Search strokeWidth={1.75} />
-          </InputGroupAddon>
-          <InputGroupInput aria-label="Filter servers" placeholder="Filter servers" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </InputGroup>
-      </PageHeader>
+      <PageHeader page="mcp" />
       <div className="@container relative flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 overflow-y-auto px-6 pt-6 pb-8">
-          {!mcp.data ? (
-            mcp.error ? (
-              <Note title="MCP servers could not be read" text={mcp.error} action={{ label: 'Try Again', run: () => void reload() }} />
-            ) : (
-              <Note title="Reading MCP servers…" />
-            )
-          ) : (
-            <div className="flex flex-col gap-5">
-              {all.length === 0 ? (
-                problems.length > 0 ? (
-                  <Note title="No MCP servers found" />
-                ) : (
-                  <Note
-                    title="No MCP servers yet"
-                    text="MCP servers give an agent more tools, from a program on this Mac or a service on the web. Winch looked in Claude Code's and Codex's settings, in your projects' .mcp.json files and in your Claude Code plugins."
-                  />
-                )
+          <div className="mx-auto w-full max-w-260">
+            {!mcp.data ? (
+              mcp.error ? (
+                <Note title="MCP servers could not be read" text={mcp.error} action={{ label: 'Try Again', run: () => void reload() }} />
               ) : (
-                <div className="flex flex-col gap-1 tabular-nums">
-                  <h1 className="text-xl font-medium">{headline(all, projects, short, mcp.data)}</h1>
-                  <p className="text-muted-foreground">{subtitle(all, usage)}</p>
-                </div>
-              )}
-              <Notices loadout={{ ...loadout, loadError: mcp.error ?? loadout.loadError, reload }} problems={problems} home={home} />
-              {all.length > 0 && (
-                <>
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filters">
-                    <Chip pressed={filter.kind === 'all'} onClick={() => setFilter({ kind: 'all' })}>All</Chip>
-                    {chip('runs', 'Runs without asking')}
-                    {chip('remote', 'Remote')}
-                    {chip('scriptMissing', 'Script missing', true)}
-                    {chip('off', 'Turned off somewhere')}
-                    {chip('neverRan', 'Never ran')}
-                    {agents.length > 1 && missingAgent && (more({ kind: 'missingIn', agent: missingAgent.id }) || filter.kind === 'missingIn' || counts.missingIn[missingAgent.id] > 0) && (
+                <Note title="Reading MCP servers…" />
+              )
+            ) : (
+              <div className="flex flex-col gap-5">
+                {all.length === 0 ? (
+                  problems.length > 0 ? (
+                    <Note title="No MCP servers found" />
+                  ) : (
+                    <Note
+                      title="No MCP servers yet"
+                      text="MCP servers give an agent more tools, from a program on this Mac or a service on the web. Winch looked in Claude Code's and Codex's settings, in your projects' .mcp.json files and in your Claude Code plugins."
+                    />
+                  )
+                ) : (
+                  <div className="flex flex-col gap-1 tabular-nums">
+                    <h1 className="text-xl font-medium">MCP servers</h1>
+                    <p className="text-muted-foreground">{subtitle(all, usage)}</p>
+                  </div>
+                )}
+                <Notices loadout={{ ...loadout, loadError: mcp.error ?? loadout.loadError, reload }} problems={problems} home={home} />
+                {all.length > 0 && (
+                  <>
+                    <MetricTabs metrics={metrics} selected={filter.kind} onSelect={(key) => setFilter({ kind: key as Exclude<McpFilter['kind'], 'missingIn'> })} />
+                    <div className="flex items-center gap-2">
+                      <InputGroup size="lg" className="w-auto flex-1">
+                        <InputGroupAddon>
+                          <Search strokeWidth={1.75} />
+                        </InputGroupAddon>
+                        <InputGroupInput aria-label="Filter servers" placeholder="Filter servers" value={query} onChange={(e) => setQuery(e.target.value)} />
+                      </InputGroup>
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           render={
-                            <Chip pressed={filter.kind === 'missingIn'}>
-                              Missing in {missingAgent.name} <span className="tabular-nums">{countText(counts.missingIn[missingAgent.id], more({ kind: 'missingIn', agent: missingAgent.id }))}</span>
-                              <ChevronDown strokeWidth={1.75} />
+                            <Chip size="lg" pressed={!!shown} menu>
+                              {shown?.label ?? 'Show'}
                             </Chip>
                           }
                         />
-                        <DropdownMenuContent className="w-auto min-w-44">
-                          {agents.map((a) => (
-                            <DropdownMenuItem key={a.id} onClick={() => setFilter({ kind: 'missingIn', agent: a.id })}>
-                              {a.name}
-                              <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{countText(counts.missingIn[a.id], more({ kind: 'missingIn', agent: a.id }))}</span>
+                        <DropdownMenuContent align="end" className="w-auto min-w-44">
+                          <DropdownMenuItem onClick={() => setFilter({ kind: 'all' })}>Any server</DropdownMenuItem>
+                          {shows.map(({ filter, label, count }) => (
+                            <DropdownMenuItem key={label} onClick={() => setFilter(filter)}>
+                              {label}
+                              <span className="ml-auto pl-4 text-muted-foreground tabular-nums">{count}</span>
                             </DropdownMenuItem>
                           ))}
                         </DropdownMenuContent>
                       </DropdownMenu>
+                    </div>
+                    {rows.length > 0 ? (
+                      <McpList
+                        rows={rows}
+                        projects={projects}
+                        selected={selected}
+                        sort={sort}
+                        now={now}
+                        busy={busy}
+                        short={short}
+                        onSort={setSort}
+                        onSelect={setSelected}
+                        onToggle={toggle}
+                        onRemove={(r) => setRemoving({ key: r.key, agents: [] })}
+                      />
+                    ) : (
+                      <NoMatch
+                        noun="server"
+                        onClear={() => {
+                          setFilter({ kind: 'all' })
+                          setQuery('')
+                        }}
+                      />
                     )}
-                  </div>
-                  <Legend rows={all} />
-                  {rows.length > 0 ? (
-                    <McpList
-                      rows={rows}
-                      projects={projects}
-                      selected={selected}
-                      sort={sort}
-                      now={now}
-                      busy={busy}
-                      short={short}
-                      onSort={setSort}
-                      onSelect={setSelected}
-                      onToggle={toggle}
-                    />
-                  ) : (
-                    <NoMatch
-                      noun="server"
-                      onClear={() => {
-                        setFilter({ kind: 'all' })
-                        setQuery('')
-                      }}
-                    />
-                  )}
-                </>
-              )}
-            </div>
-          )}
+                  </>
+                )}
+              </div>
+            )}
+          </div>
         </div>
         {row && (
           <>

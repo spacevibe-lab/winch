@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  buildMcpRows, countServers, countText, differsUnseen, mayBeMore, filterServers, headline, lastUsedOf, projectName, rowLastUsed, rowLine, runsIn, sortServers, subtitle,
+  buildMcpRows, countServers, countText, differsUnseen, figure, filterServers, groupServers, lastUsedOf, mayBeMore, projectName, rowLastUsed, rowLine, runsIn, runsWhere, sortServers, subtitle,
 } from '../../src/renderer/src/mcp/mcp-rows'
 import type { McpCell, McpDefinition, McpRows, McpRule, McpServer, RegistryAgent } from '../../src/shared/wire'
 
@@ -25,31 +25,36 @@ const READ = { rulesRead: true, claudeRead: true, codexRead: true }
 const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [], ...READ })
 const rowsOf = (...servers: McpServer[]) => buildMcpRows(data(servers), AGENTS)
 const runs = (...dirs: (string | null)[]) => ({ runsWithoutAsking: dirs.map((dir) => ({ rule: 'mcp__x', dir })) })
-const head = (...servers: McpServer[]) => headline(rowsOf(...servers), PROJECTS, short, READ)
+const where = (...servers: McpServer[]) => runsWhere(rowsOf(...servers), PROJECTS, short)
 
-describe('headline', () => {
+describe('figures', () => {
   it('names the project when every hit is in one', () => {
-    expect(head(server('a', has(), missing, runs(PROJECTS[0])), server('b', has()))).toBe('1 of 2 MCP servers runs a tool without asking in acme-api')
+    expect(where(server('a', has(), missing, runs(PROJECTS[0])), server('b', has()))).toBe('in acme-api')
   })
   it('says every project for a global rule', () => {
-    expect(head(server('a', has(), missing, runs(null, PROJECTS[0])))).toBe('1 of 1 MCP server runs a tool without asking in every project')
+    expect(where(server('a', has(), missing, runs(null, PROJECTS[0])))).toBe('in every project')
   })
-  it('counts the projects otherwise', () => {
-    expect(head(server('a', has(), missing, runs(PROJECTS[0])), server('b', has(), missing, runs(PROJECTS[1])))).toBe(
-      '2 of 2 MCP servers run a tool without asking in 2 projects',
-    )
-  })
-  it('says none, but claims nothing while a file is unread', () => {
-    expect(head(server('a', has()))).toBe('No MCP server runs a tool without asking in Claude Code')
-    expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, claudeRead: false })).toBe('1 MCP server found')
-    expect(headline(rowsOf(server('a', has())), PROJECTS, short, { ...READ, rulesRead: false })).toBe('1 MCP server found')
-  })
-  it('claims only what the read files say while a rule file is unread', () => {
-    const rows = rowsOf(server('a', has(), missing, runs(PROJECTS[0])))
-    expect(headline(rows, PROJECTS, short, { ...READ, rulesRead: false })).toBe('By the files Winch could read, 1 MCP server runs a tool without asking in acme-api')
+  it('counts the projects otherwise, and says nothing without a hit', () => {
+    expect(where(server('a', has(), missing, runs(PROJECTS[0])), server('b', has(), missing, runs(PROJECTS[1])))).toBe('in 2 projects')
+    expect(where(server('a', has()))).toBeUndefined()
   })
   it('does not say every project when the server is off in one', () => {
-    expect(head(server('a', has({ offIn: [PROJECTS[0]] }), missing, runs(null)))).toBe('1 of 1 MCP server runs a tool without asking in most projects')
+    expect(where(server('a', has({ offIn: [PROJECTS[0]] }), missing, runs(null)))).toBe('in most projects')
+  })
+  it('claims no zero and no exact number while a file is unread', () => {
+    const rows = rowsOf(server('a', has()))
+    const unread = { ...READ, rulesRead: false }
+    expect(figure('runs', 0, rows, READ)).toEqual({ value: 0 })
+    expect(figure('runs', 0, rows, unread)).toMatchObject({ value: null, hint: 'some files unreadable' })
+    const one = figure('runs', 1, rows, unread) // the unread file can also forbid it, so no "1+"
+    expect(one).toMatchObject({ value: 1, hint: 'some files unreadable' })
+    expect(one.text).toBeUndefined()
+    expect(figure('scriptMissing', 1, rows, { ...READ, codexRead: false })).toMatchObject({ value: 1, text: '1+' })
+  })
+  it('does not know who never ran before the logs are scanned', () => {
+    expect(figure('neverRan', 0, rowsOf(server('a', has({ use: 'scanning', last: undefined }))), READ).value).toBeNull()
+    expect(figure('neverRan', 0, rowsOf(server('a', has({ use: 'unmeasurable' }))), READ).value).toBeNull()
+    expect(figure('neverRan', 0, rowsOf(server('a', has())), READ)).toEqual({ value: 0 })
   })
   it('does not count exactly what an unread file can change', () => {
     const rows = rowsOf(server('a', has({ last: null }), { state: 'unknown', removable: false, switchable: false }), server('b', has()))
@@ -66,7 +71,7 @@ describe('headline', () => {
 
 it('counts remote and local in the subtitle', () => {
   const rows = rowsOf(server('a', has({ definition: def({ transport: 'sse' }) })), server('b', has()))
-  expect(subtitle(rows, 'usage since Nov 14')).toBe('Claude Code rules · 1 remote, 1 local · env and header values hidden · usage since Nov 14')
+  expect(subtitle(rows, 'usage since Nov 14')).toBe('1 remote, 1 local · env and header values hidden · usage since Nov 14')
 })
 
 describe('slots', () => {
@@ -172,7 +177,7 @@ describe('filters and sort', () => {
     server('a', has({ last: '2026-12-23', definition: def({ transport: 'http', url: 'https://x.dev/mcp' }) }), notRead, { source: 'local', project: PROJECTS[0] }),
   )
   it('counts each chip', () => {
-    expect(countServers(rows, NOW)).toEqual({ runs: 1, remote: 1, scriptMissing: 0, off: 2, neverRan: 1, missingIn: { claude: 0, codex: 1 } })
+    expect(countServers(rows, NOW)).toEqual({ runs: 1, remote: 1, local: 2, scriptMissing: 0, off: 2, neverRan: 1, missingIn: { claude: 0, codex: 1 } })
   })
   it('filters by chip and text', () => {
     expect(filterServers(rows, { kind: 'missingIn', agent: 'codex' }, '', NOW).map((r) => r.name)).toEqual(['b'])
@@ -182,4 +187,11 @@ describe('filters and sort', () => {
     expect(sortServers(rows, { by: 'name', dir: 'asc' }, NOW).map((r) => `${r.name}:${r.server.source}`)).toEqual(['a:local', 'a:user', 'b:user'])
     expect(sortServers(rows, { by: 'lastUsed', dir: 'desc' }, NOW).map((r) => r.server.source)).toEqual(['local', 'user', 'user'])
   })
+})
+
+it('groups by where a server is set, so an added logo moves no row', () => {
+  const plugin = server('p', has(), missing, { source: 'plugin', plugin: 'x' })
+  const rows = rowsOf(server('a', has()), plugin, server('b', has(), notRead, { source: 'local', project: PROJECTS[0] }), server('c', has(), has()))
+  expect(groupServers(rows).map((g) => [g.source, g.rows.map((r) => r.name)])).toEqual([['global', ['a', 'c']], ['project', ['b']], ['plugin', ['p']]])
+  expect(countServers(rows, NOW).missingIn).toEqual({ claude: 0, codex: 1 }) // a plugin's cannot be added
 })

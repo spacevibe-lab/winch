@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { cn } from 'cn'
-import { ChevronRight, Copy, Globe, KeyRound, SquareTerminal } from 'lucide-react'
+import { ChevronRight, Globe, KeyRound, Plus, SquareTerminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Switch } from '@/components/ui/switch'
 import type { McpDefinition, McpRule, McpServer } from '@shared/wire'
+import { coreText } from '../core-text'
 import { AgentToggle } from '../equipment/AgentTile'
 import { holds } from '../equipment/item-rows'
 import { PanelFrame } from '../equipment/PanelFrame'
@@ -164,13 +165,13 @@ function MissingLines({ row, slot, names }: { row: McpRow; slot: McpSlot; names:
   return (
     <>
       <span>
-        Missing{cell.file && <> · a copy goes to <span className="font-mono">{names.short(cell.file)}</span></>}
+        Missing{cell.file && <> · goes into <span className="font-mono">{names.short(cell.file)}</span></>}
       </span>
       <span>
         Keeps {keeps}
         {carried && '; hidden values are carried, never shown'}.
       </span>
-      {cell.copy.drops.length > 0 && <span>Drops {list.format(cell.copy.drops)}.</span>}
+      {cell.copy.drops.length > 0 && <span>Drops {list.format(cell.copy.drops.map(coreText))}.</span>}
       {cell.copy.signIn && <span>{agent.name} may ask you to sign in again.</span>}
     </>
   )
@@ -191,7 +192,7 @@ function AgentLine({ row, slot, projects, now, busy, names, onToggle, onEnabled 
   const last = holds(slot) ? lastUsedOf([cell])(now) : null
   return (
     <li className="flex min-h-13 items-start gap-3 border-b py-2.5 last:border-b-0" data-agent={agent.id}>
-      {/* A missing agent's line has its own Copy button, so the logo is not a second stop for the Tab key. */}
+      {/* A missing agent's line has its own Add button, so the logo is not a second stop for the Tab key. */}
       <span className="mt-0.5 flex">
         {slot.state === 'notRead' ? <span className="size-6" /> : <AgentToggle slot={slot} item={row.name} busy={busy} tabbable={!copy} onToggle={onToggle} />}
       </span>
@@ -200,9 +201,9 @@ function AgentLine({ row, slot, projects, now, busy, names, onToggle, onEnabled 
           <span className="font-medium">{agent.name}</span>
           {last && <span className="text-xs whitespace-nowrap text-muted-foreground" title={lastUsedWhy([cell], last)}>{last.label}</span>}
           {copy && (
-            <Button variant="outline" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Copy to ${agent.name}`}>
-              <Copy strokeWidth={1.75} />
-              Copy
+            <Button variant="outline" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Add to ${agent.name}`}>
+              <Plus strokeWidth={1.75} />
+              Add
             </Button>
           )}
         </span>
@@ -317,7 +318,7 @@ export function McpPanel({ row, projects, now, busy, short, onClose, onToggle, o
       )}
       {differsUnseen(row) && <p className="-mt-4 text-xs text-muted-foreground">They differ in a part that is not shown here.</p>}
       {defined.some((s) => s.cell.definition!.hidden.length > 0) && (
-        <p className="-mt-4 text-xs text-muted-foreground">Env and header values are never shown.{copies && ' A copy carries them.'}</p>
+        <p className="-mt-4 text-xs text-muted-foreground">Env and header values are never shown.{copies && ' Adding the server to an agent carries them.'}</p>
       )}
       <section className="flex flex-col gap-2" aria-label="Agents">
         <div className="flex items-baseline justify-between gap-3 text-muted-foreground">

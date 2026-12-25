@@ -1,0 +1,24 @@
+// The Agents page (LB7) in every state a person can meet. Its approved mock is a picture, so no state names a mock file.
+import { expect } from '@playwright/test'
+import { rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { PageStates } from './states'
+
+export const agentsStates: PageStates = {
+  label: 'Agents',
+  ready: async (page) => {
+    await expect(page.locator('main h1')).toHaveText('Agents', { timeout: 20_000 })
+    await expect(page.getByRole('button', { name: /sessions? in its logs/ }).first()).toBeVisible({ timeout: 20_000 })
+  },
+  moving: () => [],
+  states: [
+    { name: 'agents', about: 'both agents on this Mac' },
+    { name: 'agents-small', about: 'the smallest window', size: [960, 600] },
+    { name: 'agents-wide', about: 'a wide window', size: [1728, 1000] },
+    { name: 'figure-hover', about: 'the pointer on a figure', pointer: true, go: (page) => page.getByRole('button', { name: /^Claude Code: .* hooks?$/ }).hover() },
+    { name: 'one-agent', about: 'Codex is not on this Mac', home: (home) => rmSync(join(home.dir, '.codex'), { recursive: true }) },
+    { name: 'unreadable', about: 'the hooks of Claude Code cannot be read', home: (home) => writeFileSync(join(home.dir, '.claude', 'settings.json'), '{broken') },
+    { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
+    { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },
+  ],
+}

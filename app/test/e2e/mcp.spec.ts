@@ -60,18 +60,23 @@ test.afterEach(async () => {
 
 test('lists the servers, what runs without asking and when each was used', async () => {
   await open()
-  await expect(page.locator('main h1')).toHaveText('1 of 12 MCP servers runs a tool without asking in spacevibe-api')
-  await expect(page.getByText(/^Claude Code rules · 5 remote, 7 local · env and header values hidden · usage since /)).toBeVisible()
+  await expect(page.locator('main h1')).toHaveText('MCP servers')
+  await expect(page.getByText(/^5 remote, 7 local · env and header values hidden · usage since /)).toBeVisible()
   await expect(page.getByRole('option')).toHaveCount(12)
-  for (const chip of [/^Runs without asking\s*1$/, /^Remote\s*5$/, /^Script missing\s*1$/, /^Turned off somewhere\s*2$/, /^Never ran\s*2$/, /^Missing in Codex\s*4$/]) {
-    await expect(page.getByRole('button', { name: chip })).toBeVisible()
+  for (const name of ['All servers: 12, 9 global', 'Runs without asking: 1, in spacevibe-api', 'Script missing: 1', 'Turned off: 2', 'Never ran: 2']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
   }
+  await page.getByRole('button', { name: 'Show', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: /^Remote\s*5$/ })).toBeVisible()
+  await page.getByRole('menuitem', { name: /^Missing in Codex\s*3$/ }).click()
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await page.getByRole('button', { name: /^All servers/ }).click()
   await expect(row('asana')).toContainText('Remote · SSE · mcp.asana.com')
   await expect(row('jira')).toContainText('script missing · Local · node ~/tools/jira-mcp/dist/index.js · 1 hidden value')
   await expect(row('linear')).toContainText('off in spacevibe-academy')
   await expect(row('figma')).toContainText('figma plugin · Remote · mcp.figma.com')
   await expect(row('filesystem')).toContainText('spacevibe-academy · shared · waiting for approval')
-  await expect(row('memory')).toContainText('Never ran')
+  await expect(row('memory')).toContainText('Never')
   await expect(row('sentry')).toContainText('Added recently')
   await expect(row('figma').getByRole('button')).toHaveCount(0)
   await shot('list')
@@ -88,7 +93,7 @@ test('lists the servers, what runs without asking and when each was used', async
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('MCP servers', { exact: true }) }).click()
   await row('filesystem').click()
   await expect(panel('filesystem')).toContainText('Approve it in Claude Code')
-  await expect(panel('filesystem').getByRole('button', { name: /Remove|Copy|Approve$/ })).toHaveCount(0)
+  await expect(panel('filesystem').getByRole('button', { name: /Remove|Add|Approve$/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.getByRole('textbox', { name: 'Filter servers' }).fill('zzz')
   await expect(page.getByText('No server matches this filter.')).toBeVisible()
@@ -96,22 +101,22 @@ test('lists the servers, what runs without asking and when each was used', async
   expect(await page.content()).not.toContain('fixture-secret')
 })
 
-test('copies a server both ways, and Undo takes each copy away', async () => {
+test('adds a server both ways, and Undo takes each one away', async () => {
   await open()
   const before = contents()
   await row('linear').click()
-  await expect(agent('linear', 'codex')).toContainText('Missing · a copy goes to ~/.codex/config.toml')
-  await agent('linear', 'codex').getByRole('button', { name: 'Copy to Codex' }).click()
-  await expect(toast('Copied the MCP server linear to Codex')).toBeVisible()
+  await expect(agent('linear', 'codex')).toContainText('Missing · goes into ~/.codex/config.toml')
+  await agent('linear', 'codex').getByRole('button', { name: 'Add to Codex' }).click()
+  await expect(toast('Added the MCP server linear to Codex')).toBeVisible()
   expect(readFileSync(mcpPaths(home).codex, 'utf8')).toContain('[mcp_servers.linear]')
   expect(await page.content()).not.toContain('fixture-secret')
-  await undo('Copied the MCP server linear to Codex')
+  await undo('Added the MCP server linear to Codex')
   await expect.poll(contents).toEqual(before)
 
-  await row('exa').getByRole('button', { name: 'Copy exa to Claude Code' }).click()
+  await row('exa').getByRole('button', { name: 'Add exa to Claude Code' }).click()
   await expect(row('exa').getByRole('button', { name: 'Remove exa from Claude Code' })).toBeVisible()
   expect(claudeJson().mcpServers.exa.env.EXA_API_KEY).toBe('fixture-secret-exa')
-  await undo('Copied the MCP server exa to Claude Code')
+  await undo('Added the MCP server exa to Claude Code')
   await expect.poll(contents).toEqual(before)
 })
 
@@ -119,7 +124,7 @@ test('removes a server from one agent at once, and from both after asking', asyn
   await open()
   const before = contents()
   await row('github').getByRole('button', { name: 'Remove github from Codex' }).click()
-  await expect(row('github').getByRole('button', { name: 'Copy github to Codex' })).toBeVisible()
+  await expect(row('github').getByRole('button', { name: 'Add github to Codex' })).toBeVisible()
   await undo('Removed the MCP server github from Codex')
   await expect.poll(contents).toEqual(before)
 

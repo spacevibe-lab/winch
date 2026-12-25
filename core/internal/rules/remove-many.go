@@ -52,18 +52,26 @@ func (s *Store) RemoveRules(scope Scope, ids []string) (mutate.Entry, error) {
 			remove = append(remove, rule)
 		}
 	}
-	noun := " rules"
-	if len(remove) == 1 {
-		noun = " rule"
+	var resolved []VerdictRule
+	label := func() string {
+		noun := " rules"
+		if len(resolved) == 1 {
+			noun = " rule"
+		}
+		return "Removed " + strconv.Itoa(len(resolved)) + noun + " (" + scope.journalLabel() + ")"
 	}
-	label := "Removed " + strconv.Itoa(len(remove)) + noun + " (" + scope.journalLabel() + ")"
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
 		for _, r := range remove {
-			if err := requireRule(r.Rule, r.Verdict, doc, file); err != nil {
+			raw, err := resolveRule(r.Rule, r.Verdict, doc, file)
+			if err != nil {
 				return nil, err
 			}
+			// Two ids may name one rule, raw and masked.
+			if found := (VerdictRule{r.Verdict, raw}); !slices.Contains(resolved, found) {
+				resolved = append(resolved, found)
+			}
 		}
-		return editRules(doc, file, remove, nil)
+		return editRules(doc, file, resolved, nil)
 	}))
 }
 

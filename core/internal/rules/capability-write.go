@@ -51,6 +51,7 @@ func canonicalRules(c Capability) []string {
 type plan struct {
 	current, resulting State
 	replaces, writes   []VerdictRule
+	alsoChanges        []CellChange
 }
 
 // plan is the preview: validate, list the scope, plan on the listing. It reads without the write lock, so it only
@@ -83,7 +84,8 @@ func checkCapabilityWrite(capability Capability, verdict Verdict) error {
 
 // planOn is the pure part of a plan: what writing the cell would remove and write, given the rules of the one file.
 func planOn(rules []Rule, capability Capability, verdict Verdict) (plan, error) {
-	cell := cellOf(CapabilityGrid(rules), capability)
+	before := CapabilityGrid(rules)
+	cell := cellOf(before, capability)
 	if cell.State == StateMixed {
 		return plan{}, coreerr.NewStatus(capability.Label()+" has rules for specific paths or commands here, so it has no single value. Edit the individual rules instead.", coreerr.StatusConflict)
 	}
@@ -102,11 +104,19 @@ func planOn(rules []Rule, capability Capability, verdict Verdict) (plan, error) 
 		writes = append(writes, VerdictRule{Verdict: verdict, Rule: rule})
 		kept = append(kept, syntheticRule(verdict, rule))
 	}
-	resulting := cellOf(CapabilityGrid(kept), capability).State
+	after := CapabilityGrid(kept)
+	also := []CellChange{}
+	for _, was := range before {
+		now := cellOf(after, was.Capability)
+		if was.Capability != capability && now.State != was.State {
+			also = append(also, CellChange{Capability: was.Capability, Label: was.Label, From: was.State, To: now.State})
+		}
+	}
+	resulting := cellOf(after, capability).State
 	if replaces == nil {
 		replaces = []VerdictRule{}
 	}
-	return plan{current: cell.State, resulting: resulting, replaces: replaces, writes: writes}, nil
+	return plan{current: cell.State, resulting: resulting, replaces: replaces, writes: writes, alsoChanges: also}, nil
 }
 
 // docRules are the rules of the document, in listing order (allow, ask, deny). Only string items count, as in ListRules.
@@ -147,7 +157,7 @@ func (s *Store) PreviewSetCapability(scope Scope, capability Capability, verdict
 	}
 	return Preview{
 		Capability: capability, Verdict: verdict, ScopeLabel: scope.FileLabel(), Current: p.current, Resulting: p.resulting,
-		Replaces: p.replaces, Writes: p.writes,
+		Replaces: p.replaces, Writes: p.writes, AlsoChanges: p.alsoChanges,
 	}, nil
 }
 
@@ -159,7 +169,9 @@ func (s *Store) SetCapability(scope Scope, capability Capability, verdict Verdic
 	if err := checkCapabilityWrite(capability, verdict); err != nil {
 		return nil, err
 	}
-	label := "Set " + capability.Label() + " to " + verdict.title() + " (" + scope.journalLabel() + ")"
+	label := func() string {
+		return "Set " + capability.Label() + " to " + verdict.title() + " (" + scope.journalLabel() + ")"
+	}
 	return s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
 		rules, err := docRules(scope, file, doc)
 		if err != nil {

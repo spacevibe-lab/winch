@@ -15,7 +15,7 @@ const edit = (file: string, change: (json: any) => void) => {
   writeFileSync(file, JSON.stringify(json, null, 2))
 }
 const select = (name: string) => async (page: Page) => {
-  await row(page, name).click()
+  await row(page, name).click({ position: { x: 40, y: 20 } }) // its middle can be a logo, which is a switch
   await expect(page.getByRole('complementary', { name })).toBeVisible()
 }
 const missing = async (page: Page) => page.getByRole('button', { name: /^Script missing/ }).click()
@@ -51,9 +51,9 @@ export const hooksStates: PageStates = {
     { name: 'panel-small', about: 'the panel over the list in the smallest window', size: [960, 600], mock: 'hooks-b.html', home: addMockHooks, go: select('block-env-edit.sh') },
     { name: 'missing-small', about: 'the Script missing filter in the smallest window', size: [960, 600], mock: 'hooks-b-dead.html', home: addMockHooks, go: missing },
     { name: 'list-wide', about: 'the list in a wide window', size: [1728, 1000], home: addMockHooks },
-    { name: 'panel-copy', about: 'a Codex-only hook selected: Copy is offered', home: addMockHooks, go: select('codex-banner.sh') },
-    { name: 'panel-read-only', about: "a plugin's hook selected: no Copy, no Remove", home: addMockHooks, go: select('security_reminder.py') },
-    { name: 'panel-config', about: "a hook of Codex's config.toml selected: Copy, no Remove", home: withInline, go: select('save-notes.sh') },
+    { name: 'panel-copy', about: 'a Codex-only hook selected: Add is offered', home: addMockHooks, go: select('codex-banner.sh') },
+    { name: 'panel-read-only', about: "a plugin's hook selected: no Add, no Remove", home: addMockHooks, go: select('security_reminder.py') },
+    { name: 'panel-config', about: "a hook of Codex's config.toml selected: Add, no Remove", home: withInline, go: select('save-notes.sh') },
     { name: 'panel-both-files', about: 'a hook Codex has in hooks.json and in config.toml selected', home: withInline, go: select('notify-done.sh') },
     { name: 'panel-dead', about: 'a hook whose script is missing selected', home: addMockHooks, go: select('tsc-watch.sh') },
     {
@@ -62,17 +62,17 @@ export const hooksStates: PageStates = {
       pointer: true,
       home: addMockHooks,
       go: async (page) => {
-        await row(page, 'codex-banner.sh').getByRole('button', { name: /^Copy/ }).hover()
-        await expect(page.getByText(/^Copy to Claude Code/)).toBeVisible()
+        await row(page, 'codex-banner.sh').getByRole('button', { name: /^Add/ }).hover()
+        await expect(page.getByText(/^Add to Claude Code/)).toBeVisible()
       },
     },
     { name: 'row-hover', about: 'the pointer on a row', pointer: true, home: addMockHooks, go: (page) => row(page, 'guard-destructive.sh').hover({ position: { x: 300, y: 10 } }) },
     {
       name: 'focus-chip',
-      about: 'keyboard focus on the Errors chip',
+      about: 'keyboard focus on the Errors figure',
       home: addMockHooks,
       go: async (page) => {
-        await page.getByRole('button', { name: 'All', exact: true }).focus()
+        await page.getByRole('button', { name: /^All hooks/ }).focus()
         await page.keyboard.press('Tab')
       },
     },

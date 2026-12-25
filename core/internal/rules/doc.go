@@ -13,9 +13,10 @@
 //
 // # Writes
 //
-// Every write is one mutate.WithLock whose body calls tx.EditJSON, so it is guarded, journaled and undoable, keeps
-// every other key, the indent and the line endings, and takes the write lock exactly once (never nest a locking call).
-// The capability plan is computed before the lock, as in Swift.
+// Every write is one mutate.WithLock whose body prepares, applies and records one JSON edit (Store.edit), so it is
+// guarded, journaled and undoable, keeps every other key, the indent and the line endings, and takes the write lock
+// exactly once (never nest a locking call).
+// The capability plan and the journal label are made inside the lock, from the document the edit changes.
 //
 // # Not readable
 //

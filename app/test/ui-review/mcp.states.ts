@@ -8,7 +8,7 @@ import type { PageStates } from './states'
 
 const row = (page: Page, name: string) => page.locator(`[role="option"][data-name="${name}"]`)
 const select = (name: string) => async (page: Page) => {
-  await row(page, name).first().click()
+  await row(page, name).first().click({ position: { x: 40, y: 20 } }) // its middle can be a logo, which is a switch
   await expect(page.getByRole('complementary', { name })).toBeVisible()
 }
 const edit = (file: string, change: (json: any) => void) => {
@@ -67,17 +67,17 @@ export const mcpStates: PageStates = {
     await expect(page.locator('main h1')).toBeVisible()
     await expect(page.locator('main')).not.toContainText('Scanning', { timeout: 20_000 })
   },
-  moving: (page) => [page.getByText(/usage since/), page.getByRole('option').getByText(/^(Today|Yesterday|\d+ days ago)$/)],
+  moving: (page) => [page.getByText(/usage since/), page.getByRole('option').getByText(/^(Today|\d+(d|mo|y)|Last used .*)$/)],
   states: [
     { name: 'list', about: 'the list, nothing selected', mock: 'mcp-b-closed.html', home: addMockMcp },
     { name: 'panel', about: 'linear selected, its panel open', mock: 'mcp-b.html', home: addMockMcp, go: select('linear') },
     { name: 'list-small', about: 'the list in the smallest window', size: [960, 600], mock: 'mcp-b-closed.html', home: addMockMcp },
     { name: 'panel-small', about: 'the panel over the list in the smallest window', size: [960, 600], mock: 'mcp-b.html', home: addMockMcp, go: select('linear') },
     { name: 'list-wide', about: 'the list in a wide window', size: [1728, 1000], home: addMockMcp },
-    { name: 'panel-shared', about: 'a shared server waiting for approval: no Copy, no Remove', home: addMockMcp, go: select('filesystem') },
+    { name: 'panel-shared', about: 'a shared server waiting for approval: no Add, no Remove', home: addMockMcp, go: select('filesystem') },
     { name: 'panel-plugin', about: "a plugin's server selected", home: addMockMcp, go: select('figma') },
     { name: 'panel-codex-off', about: 'a server Codex has turned off', home: addMockMcp, go: select('playwright') },
-    { name: 'panel-codex-only', about: 'a Codex-only server: Claude Code offers Copy', home: addMockMcp, go: select('exa') },
+    { name: 'panel-codex-only', about: 'a Codex-only server: Claude Code offers Add', home: addMockMcp, go: select('exa') },
     { name: 'panel-dead', about: 'a server whose script is missing', home: addMockMcp, go: select('jira') },
     { name: 'panel-sse', about: 'an SSE server Codex cannot get', home: addMockMcp, go: select('asana') },
     {
@@ -96,11 +96,11 @@ export const mcpStates: PageStates = {
       pointer: true,
       home: addMockMcp,
       go: async (page) => {
-        await row(page, 'exa').getByRole('button', { name: /^Copy/ }).hover()
-        await expect(page.getByText(/^Copy to Claude Code/)).toBeVisible()
+        await row(page, 'exa').getByRole('button', { name: /^Add/ }).hover()
+        await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toBeVisible()
       },
     },
-    { name: 'missing-menu', about: 'the Missing in menu open', home: addMockMcp, go: (page) => page.getByRole('button', { name: /^Missing in/ }).click() },
+    { name: 'missing-menu', about: 'the Show menu open', home: addMockMcp, go: (page) => page.getByRole('button', { name: 'Show', exact: true }).click() },
     { name: 'no-match', about: 'a filter nothing matches', home: addMockMcp, go: (page) => page.getByRole('textbox', { name: 'Filter servers' }).fill('zzz') },
     {
       name: 'focus-list',

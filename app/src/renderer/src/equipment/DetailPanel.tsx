@@ -1,19 +1,21 @@
-import { Copy } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { AgentToggle } from './AgentTile'
 import { PanelFrame, readOnlyText } from './PanelFrame'
-import { holds, type ItemRow, type Slot } from './item-rows'
+import { holds, lastUsed, type ItemRow, type Slot } from './item-rows'
 
 function Folder({ path }: { path: string }) {
-  return <span className="font-mono text-xs">{path}</span>
+  // It breaks after a slash first.
+  return <span className="font-mono text-xs">{path.split(/(?<=\/)/).map((part, i) => <span key={i} className="inline-block max-w-full">{part}</span>)}</span>
 }
 
-function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
+function SlotLine({ slot, item, copyFrom, max, compares, busy, short, onToggle }: {
   slot: Slot
   item: string
   copyFrom: string | null
   max: number
+  compares: boolean // more than one agent has a figure, so a bar says something
   busy: boolean
   short: (p: string) => string
   onToggle: (slot: Slot) => void
@@ -21,7 +23,7 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
   const { agent, cell } = slot
   return (
     <li className={cn('flex min-h-13 items-center gap-3 border-b py-2 last:border-b-0', slot.copyDrops && 'items-start')} data-agent={agent.id}>
-      {/* A missing agent's line has its own Copy button, so the logo is not a second stop for the Tab key. */}
+      {/* A missing agent's line has its own Add button, so the logo is not a second stop for the Tab key. */}
       <AgentToggle slot={slot} item={item} busy={busy} tabbable={!slot.copyTo} onToggle={onToggle} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="font-medium">{agent.name}</span>
@@ -29,7 +31,7 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
           {slot.state === 'via' && 'Reads '}
           {slot.folders.map((path) => <span key={path} className="block"><Folder path={short(path)} /></span>)}
           {slot.state === 'missing' && (slot.copyTo ? (
-              <>Missing · a copy{copyFrom && <> of <Folder path={short(copyFrom)} /></>} goes to <Folder path={short(slot.copyTo)} /></>
+              <>Missing · {copyFrom ? <>the one in <Folder path={short(copyFrom)} /> goes into</> : 'goes into'} <Folder path={short(slot.copyTo)} /></>
             ) : slot.copyBlocked ? `Missing · ${slot.copyBlocked}` : 'Missing')}
           {slot.copyDrops && <span className="mt-0.5 block">Keeps the name, description and instructions. Other fields, such as {slot.copyDrops}, are dropped.</span>}
           {slot.state === 'unknown' && 'Not known: some of its files could not be read'}
@@ -37,16 +39,18 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
         </span>
       </span>
       {slot.copyTo && (
-        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Copy to ${agent.name}`}>
-          <Copy strokeWidth={1.75} />
-          Copy
+        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Add to ${agent.name}`}>
+          <Plus strokeWidth={1.75} />
+          Add
         </Button>
       )}
       {holds(slot) && cell.state === 'counted' && (
         <span className="flex items-center gap-2">
-          <span className="h-1 w-14 overflow-hidden rounded-full bg-meter-track" aria-hidden>
-            <span className="block h-full rounded-full bg-meter" style={{ width: `${max ? (cell.sessions / max) * 100 : 0}%` }} />
-          </span>
+          {compares && (
+            <span className="h-1 w-14 overflow-hidden rounded-full bg-meter-track" aria-hidden>
+              <span className="block h-full rounded-full bg-meter" style={{ width: `${max ? (cell.sessions / max) * 100 : 0}%` }} />
+            </span>
+          )}
           <span className="min-w-6 text-right tabular-nums">{cell.sessions}</span>
         </span>
       )}
@@ -56,18 +60,20 @@ function SlotLine({ slot, item, copyFrom, max, busy, short, onToggle }: {
   )
 }
 
-export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onClose, onToggle, onRemove }: {
+export function DetailPanel({ row, removeBlocked, noun, since, now, busy, short, onClose, onToggle, onRemove }: {
   row: ItemRow
   removeBlocked: string | null // why Remove is not offered; null when it is
   noun: string
   since: string | null
+  now: Date
   busy: boolean
   short: (path: string) => string
   onClose: () => void
   onToggle: (slot: Slot) => void
   onRemove: () => void
 }) {
-  const max = Math.max(0, ...row.slots.map((s) => (s.cell.state === 'counted' ? s.cell.sessions : 0)))
+  const figures = row.slots.flatMap((s) => (holds(s) && s.cell.state === 'counted' ? [s.cell.sessions] : []))
+  const used = lastUsed(row, now)
   const origin = row.readOnly === 'plugin' ? `From the ${row.owner} plugin` : row.project ? `Project ${noun} · ${short(row.project)}` : `Global ${noun}`
   return (
     <PanelFrame
@@ -78,8 +84,8 @@ export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onCl
       onClose={onClose}
     >
       <div className="flex flex-col gap-1">
-        <p className="break-words">{row.description || 'No description'}</p>
-        <p className="text-xs break-words text-muted-foreground">{origin}</p>
+        <p className="break-words text-muted-foreground">{row.description || 'No description'}</p>
+        <p className="text-xs break-words text-muted-foreground">{origin}{used.day ? ` · Last used ${used.label.toLowerCase()}` : used.state === 'neverRan' || used.state === 'addedRecently' ? ` · ${used.label}` : ''}</p>
       </div>
       <section className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3 text-muted-foreground">
@@ -88,7 +94,7 @@ export function DetailPanel({ row, removeBlocked, noun, since, busy, short, onCl
         </div>
         <ul className="flex flex-col">
           {row.slots.map((slot) => (
-            <SlotLine key={slot.agent.id} slot={slot} item={row.name} copyFrom={row.copyFrom} max={max} busy={busy} short={short} onToggle={onToggle} />
+            <SlotLine key={slot.agent.id} slot={slot} item={row.name} copyFrom={row.copyFrom} max={Math.max(0, ...figures)} compares={figures.length > 1} busy={busy} short={short} onToggle={onToggle} />
           ))}
         </ul>
       </section>

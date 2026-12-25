@@ -51,19 +51,33 @@ export interface ItemRow {
   project: string | null
   owner: string
   readOnly: 'plugin' | 'project' | null
-  writeId: string | null // the member a write names; Copy takes this one
+  writeId: string | null // the member a write names; Add takes this one
   copyFrom: string | null // its path, when the row holds more than one copy
   members: Member[]
   slots: Slot[]
 }
 
-export type Filter =
-  | { kind: 'all' | 'notInEvery' | 'neverRan' | 'ran' | 'addedRecently' }
-  | { kind: 'missingIn'; agent: string }
+export type Source = 'global' | 'project' | 'plugin'
 
-export interface Sort {
-  by: 'name' | 'lastUsed'
-  dir: 'asc' | 'desc'
+export type Filter =
+  | { kind: 'all' | 'neverRan' | 'addedRecently' }
+  | { kind: 'missingIn'; agent: string }
+  | { kind: 'from'; source: Source }
+
+export type Sort = { dir: 'asc' | 'desc' } & ({ by: 'name' | 'lastUsed' } | { by: 'sessions'; agent: string })
+
+// How many of the global items one agent lacks.
+export interface AgentCount {
+  agent: RegistryAgent
+  missing: number
+  copyable: number // of the missing ones, those a click can copy to it
+  unknown: number // those it may have, because some of its files could not be read
+}
+
+export interface Group {
+  id: 'missing' | 'unknown' | 'every' | 'readOnly'
+  title: string
+  rows: ItemRow[]
 }
 
 export interface LastUsed {
@@ -72,8 +86,11 @@ export interface LastUsed {
   label: string
 }
 
-// The core's rule for a name it can write (`validName`, core/internal/mutate/items.go).
-const WRITABLE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/
+// The core's rule for a name it can write (`validName`, core/internal/mutate/items.go): why it would refuse this one.
+function nameBlocked(name: string): string | null {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) return 'its name may hold only lowercase letters, numbers and dashes, and not start with a dash'
+  return name.length > 64 ? 'its name is longer than 64 characters' : null
+}
 
 // A copied subagent is written anew in the format of the agent that gets it, with its name, description and instructions
 // only (SA1; `agentText`, core/internal/mutate/text.go). `drops` names fields the other agent's format has besides those.
@@ -175,16 +192,15 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       if (first.scope === 'project') return { ...base, state: 'notRead' }
       const target = folders.find((f) => f.ownedBy === agent.id && f.copyTarget)
       if (readOnly || !target) return { ...base, state: 'missing' }
-      if (!WRITABLE_NAME.test(copyName)) {
-        return { ...base, state: 'missing', copyBlocked: 'cannot be copied: its name may hold only lowercase letters, numbers and dashes' }
-      }
+      const refused = nameBlocked(copyName)
+      if (refused) return { ...base, state: 'missing', copyBlocked: `cannot be added: ${refused}` }
       const format = kind === 'agent' ? SUBAGENT_FILE[agent.id] : undefined
       // Codex ignores a subagent file with a blank description, and the core would write one (codex-rs/agent-roles).
-      if (format && !first.description.trim()) return { ...base, state: 'missing', copyBlocked: 'cannot be copied: it has no description' }
+      if (format && !first.description.trim()) return { ...base, state: 'missing', copyBlocked: 'cannot be added: it has no description' }
       const entry = format ? `${copyName}.${format.ext}` : copyName
       const taken = [...items.values()].find((i) => i.folder === target.path && i.entry.toLowerCase() === entry)
-      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be copied: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` }
-      if (format && target.ignored?.some((name) => name.toLowerCase() === entry)) return { ...base, state: 'missing', copyBlocked: `cannot be copied: ${agent.name} ignores the file ${entry} that is already there` }
+      if (taken) return { ...base, state: 'missing', copyBlocked: `cannot be added: a ${format ? 'file' : 'folder'} named ${entry} already holds ${taken.name}` }
+      if (format && target.ignored?.some((name) => name.toLowerCase() === entry)) return { ...base, state: 'missing', copyBlocked: `cannot be added: ${agent.name} ignores the file ${entry} that is already there` }
       const alsoReads = agents.filter((a) => a.id !== agent.id && target.readBy.includes(a.id) && lacks(a.id)).map((a) => a.name)
       return { ...base, state: 'missing', copyTo: target.path, alsoReads, copyDrops: format?.drops ?? null }
     })
@@ -210,7 +226,7 @@ type PlainRow = Omit<ItemRow, 'slots'> & { slots: PlainSlot[] }
 function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   if (row.readOnly) return { does: 'none', why: `Read-only: it belongs to a ${row.readOnly}` }
   if (slot.state === 'unknown' || slot.state === 'notRead') return { does: 'none', why: 'Some of its files could not be read' }
-  if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: slot.copyBlocked ?? 'cannot be copied' }
+  if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: slot.copyBlocked ?? 'cannot be added' }
   const plan = planRemoval(row, copies, [slot.agent.id])
   if (plan.blocked) return { does: 'none', why: `Cannot be removed: ${plan.blocked}` }
   const ask = (why: string): Toggle => ({ does: 'ask', agents: plan.agents, why })
@@ -224,7 +240,7 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   if (row.members[0].kind === 'skill') return { does: 'remove' }
   // The two agents' files of a subagent differ, and a copy is made of the one that is left.
   const left = row.slots.filter((s) => holds(s) && s.agent.id !== slot.agent.id).map((s) => s.agent.name)
-  return { does: 'remove', why: `only Undo brings this version back, a new copy is made from ${left.length === 1 ? left[0] : 'another agent'}'s` }
+  return { does: 'remove', why: `only Undo brings this version back, adding it again uses ${left.length === 1 ? left[0] : 'another agent'}'s` }
 }
 
 const names = new Intl.ListFormat('en', { type: 'conjunction' })
@@ -238,13 +254,21 @@ export function lastUsed(row: ItemRow, now: Date): LastUsed {
   return lastSeen(row.slots.filter(holds).map((s) => s.cell), now)
 }
 
+const ageInDays = (day: string, now: Date) => Math.round((Date.parse(now.toISOString().slice(0, 10)) - Date.parse(day.slice(0, 10))) / DAY_MS)
+
+// "3d", "2mo", "1y": short enough to stand beside an icon on every row (LB4). The words are in the hint.
+export function shortAge(day: string, now: Date): string {
+  const age = ageInDays(day, now)
+  return age <= 0 ? 'Today' : age < 30 ? `${age}d` : age < 365 ? `${Math.floor(age / 30)}mo` : `${Math.floor(age / 365)}y`
+}
+
 export function lastSeen(cells: ItemCell[], now: Date): LastUsed {
   if (cells.some((c) => c.state === 'scanning')) return { state: 'scanning', day: null, label: 'Scanning…' }
   const counted = cells.filter((c) => c.state === 'counted')
   if (counted.length === 0) return { state: 'unmeasurable', day: null, label: 'Unmeasurable' }
   const day = counted.map((c) => c.last).filter((d) => d !== null).sort().at(-1)
   if (day) {
-    const age = Math.round((Date.parse(now.toISOString().slice(0, 10)) - Date.parse(day.slice(0, 10))) / DAY_MS)
+    const age = ageInDays(day, now)
     return { state: 'ran', day, label: age <= 0 ? 'Today' : age === 1 ? 'Yesterday' : `${age} days ago` }
   }
   if (counted.some((c) => c.sessions > 0)) return { state: 'ran', day: null, label: 'Ran' }
@@ -252,14 +276,20 @@ export function lastSeen(cells: ItemCell[], now: Date): LastUsed {
   return { state: 'neverRan', day: null, label: 'Never ran' }
 }
 
+// Whether some agent's copy can go; the reason when none can is the panel's to say.
+export const canRemove = (row: ItemRow) => row.slots.some((s) => holds(s) && s.toggle.does !== 'none')
+
+export const sourceOf = (row: ItemRow): Source => (row.project ? 'project' : row.readOnly === 'plugin' ? 'plugin' : 'global')
+
 const matches = (row: ItemRow, filter: Filter, now: Date): boolean => {
   switch (filter.kind) {
     case 'all':
       return true
-    case 'notInEvery':
-      return row.slots.some((s) => s.state === 'missing')
     case 'missingIn':
-      return row.slots.some((s) => s.state === 'missing' && s.agent.id === filter.agent)
+      // The rows of the group with that name: what a plugin or a project owns cannot be added, and has its own group.
+      return !row.readOnly && row.slots.some((s) => s.state === 'missing' && s.agent.id === filter.agent)
+    case 'from':
+      return sourceOf(row) === filter.source
     default:
       return lastUsed(row, now).state === filter.kind
   }
@@ -267,16 +297,23 @@ const matches = (row: ItemRow, filter: Filter, now: Date): boolean => {
 
 export function countFilters(rows: ItemRow[], now: Date) {
   const count = (filter: Filter) => rows.filter((r) => matches(r, filter, now)).length
+  // A project's item belongs to that project's agent alone, so it says nothing about how alike the agents are; nor does a
+  // plugin's, which no other agent can be given.
+  const comparable = rows.filter((r) => !r.project && !r.readOnly)
   return {
-    all: rows.length,
-    // A project's item belongs to that project's agent alone, so it says nothing about how alike the agents are.
-    comparable: rows.filter((r) => !r.project).length,
-    inEvery: rows.filter((r) => !r.project && r.slots.every(holds)).length,
-    notInEvery: count({ kind: 'notInEvery' }),
     neverRan: count({ kind: 'neverRan' }),
-    ran: count({ kind: 'ran' }),
     addedRecently: count({ kind: 'addedRecently' }),
-    missingIn: Object.fromEntries((rows[0]?.slots ?? []).map(({ agent }) => [agent.id, count({ kind: 'missingIn', agent: agent.id })])),
+    from: { global: count({ kind: 'from', source: 'global' }), project: count({ kind: 'from', source: 'project' }), plugin: count({ kind: 'from', source: 'plugin' }) },
+    agents: (rows[0]?.slots ?? []).map(({ agent }, i): AgentCount => {
+      const slots = comparable.map((r) => r.slots[i])
+      const missing = slots.filter((s) => s.state === 'missing')
+      return {
+        agent,
+        missing: missing.length,
+        copyable: missing.filter((s) => s.toggle.does === 'copy').length,
+        unknown: slots.filter((s) => s.state === 'unknown').length,
+      }
+    }),
   }
 }
 
@@ -291,8 +328,49 @@ export function sortRows(rows: ItemRow[], sort: Sort, now: Date): ItemRow[] {
   const byName = (a: ItemRow, b: ItemRow) => a.name.localeCompare(b.name, 'en') || a.key.localeCompare(b.key, 'en')
   const sign = sort.dir === 'asc' ? 1 : -1
   if (sort.by === 'name') return rows.toSorted((a, b) => sign * byName(a, b))
+  if (sort.by === 'sessions') {
+    const sessions = new Map(rows.map((r) => [r.key, sessionsOf(r.slots.find((s) => s.agent.id === sort.agent))]))
+    return rows.toSorted((a, b) => sign * (sessions.get(a.key)! - sessions.get(b.key)!) || byName(a, b))
+  }
   const day = new Map(rows.map((r) => [r.key, lastUsed(r, now).day ?? '']))
   return rows.toSorted((a, b) => sign * day.get(a.key)!.localeCompare(day.get(b.key)!) || byName(a, b))
+}
+
+// The sessions that used it; -1 where there is no number, so such a row sorts under one that never ran.
+export const sessionsOf = (slot: Slot | undefined): number => (slot && holds(slot) && slot.cell.state === 'counted' ? slot.cell.sessions : -1)
+
+// The list in the order of what there is to do: what an agent lacks comes first, what cannot be changed here comes last.
+// Each group keeps the order of `rows`.
+export function groupRows(rows: ItemRow[]): Group[] {
+  const lacks = (r: ItemRow) => r.slots.filter((s) => s.state === 'missing')
+  const groupOf = (r: ItemRow) => (r.readOnly ? 'readOnly' : lacks(r).length > 0 ? 'missing' : r.slots.every(holds) ? 'every' : 'unknown')
+  const by = Map.groupBy(rows, groupOf)
+  const lacking = new Set((by.get('missing') ?? []).flatMap(lacks).map((s) => s.agent.name))
+  const only = rows[0]?.slots.length === 1 ? rows[0].slots[0].agent.name : null
+  const titles = {
+    missing: `Missing in ${lacking.size === 1 ? [...lacking][0] : 'an agent'}`,
+    unknown: 'Not known for every agent',
+    every: only ? `In ${only}` : 'In every agent',
+    readOnly: 'From a project or plugin',
+  }
+  return (['missing', 'unknown', 'every', 'readOnly'] as const).flatMap((g) => (by.has(g) ? [{ id: g, title: titles[g], rows: by.get(g)! }] : []))
+}
+
+// The groups as they stand on the page while the pointer is on them: every row keeps its place, whatever a scan or a write
+// changed, because a click would land on another row than the one aimed at. `all` has the rows as they are now; one that is
+// gone leaves, and a new one waits until the pointer does, because it would push down the rows after it.
+export function holdGroups(shown: Group[], now: Group[], all: ItemRow[]): Group[] {
+  const byKey = new Map(all.map((r) => [r.key, r]))
+  return shown
+    .map((g) => ({ id: g.id, title: now.find((n) => n.id === g.id)?.title ?? g.title, rows: g.rows.flatMap((r) => byKey.get(r.key) ?? []) }))
+    .filter((g) => g.rows.length > 0)
+}
+
+// A figure of the logs. Null, not 0, when nothing behind it was measured: the scan is running or failed, or an agent's
+// files could not be read.
+export function measuredCount(count: number, cells: { state: string }[], unread = false): number | null {
+  if (cells.some((c) => c.state === 'scanning')) return null
+  return count === 0 && (unread || !cells.some((c) => c.state === 'counted')) ? null : count
 }
 
 export interface RemovalPlan {

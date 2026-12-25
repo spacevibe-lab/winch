@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Copy } from 'lucide-react'
+import { Plus } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import type { HookDay } from '@shared/wire'
@@ -60,7 +60,7 @@ function SlotLine({ slot, item, busy, short, onToggle }: { slot: HookSlot; item:
   const path = (p: string) => <span className="font-mono">{short(p)}</span>
   return (
     <li className="flex min-h-13 items-start gap-3 border-b py-2.5 last:border-b-0" data-agent={agent.id}>
-      {/* A missing agent's line has its own Copy button, so the logo is not a second stop for the Tab key. */}
+      {/* A missing agent's line has its own Add button, so the logo is not a second stop for the Tab key. */}
       <span className="mt-0.5 flex">
         <AgentToggle slot={slot} item={item} busy={busy} tabbable={!slot.copyTo} onToggle={onToggle} />
       </span>
@@ -70,16 +70,16 @@ function SlotLine({ slot, item, busy, short, onToggle }: { slot: HookSlot; item:
           {slot.file && path(slot.file)}
           {slot.removable && slot.keeps && <span className="block">Also in config.toml, which Winch does not change</span>}
           {slot.copies > 1 && <span className="block">Written {slot.copies} times in this file</span>}
-          {slot.state === 'missing' && (slot.copyTo ? <>Missing · a copy goes to {path(slot.copyTo)}</> : slot.toggle.does === 'none' && agent.id !== 'claude' ? `Missing · Winch does not copy hooks into ${agent.name}` : 'Missing')}
+          {slot.state === 'missing' && (slot.copyTo ? <>Missing · goes into {path(slot.copyTo)}</> : slot.toggle.does === 'none' && agent.id !== 'claude' ? `Missing · Winch does not add hooks to ${agent.name}` : 'Missing')}
           {slot.copyTo && <span className="mt-0.5 block">Keeps the matcher, command and timeout. Other fields{slot.copyDrops && `, such as ${slot.copyDrops},`} are dropped.</span>}
           {slot.state === 'unknown' && 'Not known: some of its hook files could not be read'}
           {slot.state === 'notRead' && slot.title && slot.title[0].toUpperCase() + slot.title.slice(1)}
         </span>
       </span>
       {slot.copyTo && (
-        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Copy to ${agent.name}`}>
-          <Copy strokeWidth={1.75} />
-          Copy
+        <Button variant="outline" className="self-center" disabled={busy} onClick={() => onToggle(slot)} aria-label={`Add to ${agent.name}`}>
+          <Plus strokeWidth={1.75} />
+          Add
         </Button>
       )}
       {holds(slot) && (
