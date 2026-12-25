@@ -297,7 +297,7 @@ test('does not move the rows while the arrow keys go through them', async () => 
   expect(await names()).toEqual(before)
   await page.keyboard.press('ArrowDown') // the row that was next when the person looked
   await expect(row(before[1]!)).toHaveAttribute('aria-selected', 'true')
-  await page.keyboard.press('Escape')
+  await page.getByRole('textbox', { name: 'Filter skills' }).focus()
   await expect(page.getByRole('option').first()).toHaveAttribute('data-name', 'ponytail')
   expect(await names()).not.toEqual(before)
 })

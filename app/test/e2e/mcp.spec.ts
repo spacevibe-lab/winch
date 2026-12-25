@@ -1,9 +1,9 @@
 // The MCP servers page of the built app on a synthetic home (MS4): what it shows, and that every write reaches the config
 // file and Undo takes it back byte for byte (EP-R3). WINCH_SHOT_DIR also writes a picture of each state.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { coreBinary, makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
 import { addMockMcp, addSentry, mcpPaths } from '../mcp-home'
 
@@ -194,4 +194,35 @@ test('keeps the rows in place under a still pointer, and the panel on a row that
   await panel('linear').getByRole('switch', { name: 'linear in spacevibe-academy' }).click()
   await expect(panel('linear')).toContainText('On in every project.')
   await expect(row('linear')).toHaveCount(0)
+})
+
+test('keeps the rows in place while the arrow keys go through them', async () => {
+  // A core that starts the scan of the logs late and answers everything else at once: the page waits for its own read.
+  const late = join(home.dir, 'late-core')
+  writeFileSync(late, `#!${process.execPath}
+const core = require('node:child_process').spawn(${JSON.stringify(coreBinary())}, process.argv.slice(2), { stdio: ['pipe', 'pipe', 'inherit'] })
+require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+  setTimeout(() => core.stdin.write(line + '\\n'), JSON.parse(line).method === 'usage.scan' ? 6000 : 0)
+}).on('close', () => core.stdin.end())
+core.stdout.pipe(process.stdout)
+core.on('exit', (code) => process.exit(code ?? 1))
+`)
+  chmodSync(late, 0o755)
+  app = await launchApp(home.env, { core: late })
+  page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 1024 })
+  await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('MCP servers', { exact: true }) }).click()
+  const order = () => page.getByRole('option').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name!))
+  await page.getByRole('button', { name: /^Sort by Last used/ }).click()
+  await page.getByRole('listbox').focus()
+  await page.keyboard.press('Home')
+  const before = await order()
+  await expect(page.getByText('Scanning logs…')).toBeVisible()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('main')).not.toContainText('Scanning')
+  expect(await order()).toEqual(before)
+  await page.keyboard.press('ArrowDown') // the row that was next when the person looked
+  await expect(row(before[1])).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Escape')
+  await expect.poll(order).not.toEqual(before)
 })
