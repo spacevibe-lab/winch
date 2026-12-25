@@ -1,8 +1,9 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
-import { ACTIONS, AgentsCell, agentsColumn, COLUMN, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from './cells'
-import { canRemove, lastUsed, sourceOf, type Group, type ItemRow, type Slot, type Sort } from './item-rows'
+import { AgentStrip } from './AgentTile'
+import { ACTIONS, COLUMN, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction, SessionsCell, useOf } from './cells'
+import { canRemove, lastUsed, logoPlaces, sourceOf, type Group, type ItemRow, type Slot, type Sort } from './item-rows'
 import { SourceIcon } from './SourceIcon'
 import type { KindWords } from './kind-words'
 
@@ -64,8 +65,9 @@ export function ItemList({ words, groups, sizes, selected, sort, now, busy, onSo
         <span className="min-w-0 flex-1">
           <SortHeader label={words.column} to={{ by: 'name', dir: 'asc' }} sort={sort} onSort={onSort} />
         </span>
-        <span className={agentsColumn(rows[0]?.slots.length ?? 0)}>
-          <SortHeader label="Agents" title="Sessions of all agents together" to={{ by: 'sessions', dir: 'desc' }} sort={sort} onSort={onSort} />
+        <span className="shrink-0" style={{ width: logoPlaces(rows[0]?.slots.length ?? 0).width }}>Agents</span>
+        <span className={COLUMN.sessions}>
+          <SortHeader label="Sessions" title="Sessions of all agents together" to={{ by: 'sessions', dir: 'desc' }} sort={sort} onSort={onSort} />
         </span>
         <span className={COLUMN.used}>
           <SortHeader label="Last used" to={{ by: 'lastUsed', dir: 'desc' }} sort={sort} onSort={onSort} />
@@ -112,7 +114,8 @@ export function ItemList({ words, groups, sizes, selected, sort, now, busy, onSo
                       <span className="truncate" title={row.description}>{[from, row.description].filter(Boolean).join(' · ')}</span>
                     </span>
                   </span>
-                  <AgentsCell row={row} busy={busy} onToggle={(s) => onToggle(row, s)} />
+                  <AgentStrip slots={row.slots} item={row.name} busy={busy} stateOf={useOf} onToggle={(s) => onToggle(row, s)} />
+                  <SessionsCell row={row} />
                   <LastUsedCell used={used} verb="used" now={now} />
                   <span className={cn(ACTIONS, 'w-14', ROW_ACTIONS)}>
                     {canRemove(row) && <RowAction label={`Remove ${row.name}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(row)} />}

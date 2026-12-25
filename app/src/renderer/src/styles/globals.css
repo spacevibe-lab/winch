@@ -56,9 +56,12 @@
   --hint-foreground: #111111;
   --hint-muted: #5c5c5c;
   --scrim: rgb(0 0 0 / 60%); /* over the page, under a dialog or an overlaid panel */
-  --tile: rgb(255 255 255 / 10%); /* an agent that has the item */
+  --tile: rgb(255 255 255 / 10%); /* a small filled square behind an icon or a figure */
   --tile-hover: rgb(255 255 255 / 16%);
-  --tile-line: rgb(255 255 255 / 38%); /* the dashed edge of an agent without it */
+  --tile-line: rgb(255 255 255 / 38%); /* the edge of a selected row, and of a server that is off */
+  --logo: #2c2c2c; /* behind the logo of an agent that has the item; opaque, because the logos of a row overlap (LB9) */
+  --logo-missing: #181818; /* behind one that lacks it */
+  --logo-missing-hover: #222222; /* the same while the pointer is on its row */
   --agent-claude: #d97757; /* each agent's own colour, for its mark only, never a state (Resources/Brand) */
   --agent-codex: #ffffff;
   --primary-hover: #2f60d9;
@@ -111,6 +114,9 @@
   --color-tile: var(--tile);
   --color-tile-hover: var(--tile-hover);
   --color-tile-line: var(--tile-line);
+  --color-logo: var(--logo);
+  --color-logo-missing: var(--logo-missing);
+  --color-logo-missing-hover: var(--logo-missing-hover);
   --color-agent-claude: var(--agent-claude);
   --color-agent-codex: var(--agent-codex);
   --color-primary-hover: var(--primary-hover);

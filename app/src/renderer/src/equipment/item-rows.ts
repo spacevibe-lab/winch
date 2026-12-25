@@ -55,15 +55,6 @@ export interface ItemRow {
   copyFrom: string | null // its path, when the row holds more than one copy
   members: Member[]
   slots: Slot[] // in the registry's order, the same in every row
-  places: Place[]
-}
-
-// Where a list draws an agent in its one Agents column: the most used first, then the agents without the item.
-export interface Place {
-  agent: string
-  figure: boolean // it has room for a figure beside its logo
-  narrow: boolean // drawn also where the list is narrow
-  wide: boolean // drawn where it is wide; an agent drawn in neither is behind the "+N"
 }
 
 export type Source = 'global' | 'project' | 'plugin'
@@ -214,7 +205,7 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       return { ...base, state: 'missing', copyTo: target.path, alsoReads, copyDrops: format?.drops ?? null }
     })
 
-    const row: Omit<ItemRow, 'slots' | 'places'> = {
+    const row: Omit<ItemRow, 'slots'> = {
       key,
       name: first.name,
       description: first.description,
@@ -225,12 +216,12 @@ export function buildItemRows(loadout: LoadoutRows, registry: RegistryAgent[], k
       copyFrom: writable.length > 1 ? source.path : null,
       members,
     }
-    return { ...row, slots: slots.map((slot) => ({ ...slot, toggle: toggleOf({ ...row, slots }, slot, copies) })), places: placesOf(slots) }
+    return { ...row, slots: slots.map((slot) => ({ ...slot, toggle: toggleOf({ ...row, slots }, slot, copies) })) }
   })
 }
 
 type PlainSlot = Omit<Slot, 'toggle'>
-type PlainRow = Omit<ItemRow, 'slots' | 'places'> & { slots: PlainSlot[] }
+type PlainRow = Omit<ItemRow, 'slots'> & { slots: PlainSlot[] }
 
 function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   if (row.readOnly) return { does: 'none', why: `Read-only: it belongs to a ${row.readOnly}` }
@@ -252,25 +243,14 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   return { does: 'remove', why: `only Undo brings this version back, adding it again uses ${left.length === 1 ? left[0] : 'another agent'}'s` }
 }
 
-// The Agents column in pixels, as `agentsColumn` and `AgentsCell` in cells.tsx draw it: what fits in it, and how many agents show a figure. A
-// figure's place and a logo alone each count the gap after them; "+N" takes as much as a logo.
-const LOGO = 32
-const WIDE = { room: 312, figure: 80, figures: 3 }
-const NARROW = { room: 208, figure: 72, figures: 2 }
-
-// An agent whose project folders Winch does not read has no place: there is nothing to draw, and the panel says so.
-export function placesOf(slots: Pick<Slot, 'agent' | 'state' | 'cell' | 'copyTo'>[]): Place[] {
-  const having = slots.filter(holds).sort((a, b) => sessionsOf(b) - sessionsOf(a))
-  // Who can be given it comes first, so that a logo with nothing to click never takes the last place from it.
-  const lacking = slots.filter((s) => s.state === 'missing' || s.state === 'unknown').sort((a, b) => Number(b.copyTo !== null) - Number(a.copyTo !== null))
-  const shown = ({ room, figure, figures }: typeof WIDE) => {
-    const first = having.slice(0, figures)
-    const left = Math.floor((room - first.length * figure) / LOGO)
-    const more = having.length > figures || lacking.length > left // then "+N" takes a place too
-    return new Set([...first, ...lacking.slice(0, more ? left - 1 : left)])
-  }
-  const [narrow, wide] = [shown(NARROW), shown(WIDE)]
-  return [...having, ...lacking].map((s) => ({ agent: s.agent.id, figure: holds(s), narrow: narrow.has(s), wide: wide.has(s) }))
+// Where the logos of a row stand, in pixels: `tucked` from one to the next at rest, where they overlap by 4, and `step`
+// under the pointer. Up to six stand 6 apart; more of them share that width, or the one they take at rest. The width is
+// never under the word "Agents" of the header.
+export function logoPlaces(count: number): { width: number; step: number; tucked: number } {
+  const [logo, tucked, apart] = [24, 20, 30]
+  const reach = (n: number, step: number) => logo + (n - 1) * step
+  const width = Math.max(reach(Math.min(count, 6), apart), reach(count, tucked), 56)
+  return { width, step: count > 1 ? Math.min(apart, (width - logo) / (count - 1)) : 0, tucked }
 }
 
 const names = new Intl.ListFormat('en', { type: 'conjunction' })
@@ -359,19 +339,17 @@ export function sortRows(rows: ItemRow[], sort: Sort, now: Date): ItemRow[] {
   const sign = sort.dir === 'asc' ? 1 : -1
   if (sort.by === 'name') return rows.toSorted((a, b) => sign * byName(a, b))
   if (sort.by === 'sessions') {
-    const sessions = new Map(rows.map((r) => [r.key, allSessions(r)]))
+    const sessions = new Map(rows.map((r) => [r.key, measuredSessions(r) ?? -1]))
     return rows.toSorted((a, b) => sign * (sessions.get(a.key)! - sessions.get(b.key)!) || byName(a, b))
   }
   const day = new Map(rows.map((r) => [r.key, lastUsed(r, now).day ?? '']))
   return rows.toSorted((a, b) => sign * day.get(a.key)!.localeCompare(day.get(b.key)!) || byName(a, b))
 }
 
-// The sessions that used it; -1 where there is no number, so that it sorts under one that never ran.
-const sessionsOf = (slot: Pick<Slot, 'state' | 'cell'>): number => (holds(slot) && slot.cell.state === 'counted' ? slot.cell.sessions : -1)
-
-const allSessions = (row: ItemRow): number => {
-  const counted = row.slots.map(sessionsOf).filter((n) => n >= 0)
-  return counted.length > 0 ? counted.reduce((a, b) => a + b) : -1
+// The sessions that used it, over the agents that have it; null where no agent has a number.
+export function measuredSessions(row: Pick<ItemRow, 'slots'>): number | null {
+  const counted = row.slots.flatMap((s) => (holds(s) && s.cell.state === 'counted' ? s.cell.sessions : []))
+  return counted.length > 0 ? counted.reduce((a, b) => a + b) : null
 }
 
 // The list in the order of what there is to do: what an agent lacks comes first, what cannot be changed here comes last.
@@ -393,18 +371,11 @@ export function groupRows(rows: ItemRow[]): Group[] {
 
 // The groups as they stand on the page while a hand is on them (`useHands`): every row keeps its place, whatever a scan or a write
 // changed, because a click would land on another row than the one aimed at. `all` has the rows as they are now; one that is
-// gone leaves, and a new one waits until the hand does, because it would push down the rows after it. The logos in a row
-// keep their places for the same reason: a removal would otherwise bring another agent's logo under the pointer.
+// gone leaves, and a new one waits until the hand does, because it would push down the rows after it.
 export function holdGroups(shown: Group[], now: Group[], all: ItemRow[]): Group[] {
   const byKey = new Map(all.map((r) => [r.key, r]))
-  const held = (old: ItemRow): ItemRow[] => {
-    const row = byKey.get(old.key)
-    if (!row) return []
-    const same = row.places.length === old.places.length && row.places.every((p) => old.places.some((o) => o.agent === p.agent))
-    return [same ? { ...row, places: old.places } : row]
-  }
   return shown
-    .map((g) => ({ id: g.id, title: now.find((n) => n.id === g.id)?.title ?? g.title, rows: g.rows.flatMap(held) }))
+    .map((g) => ({ id: g.id, title: now.find((n) => n.id === g.id)?.title ?? g.title, rows: g.rows.flatMap((r) => byKey.get(r.key) ?? []) }))
     .filter((g) => g.rows.length > 0)
 }
 
