@@ -25,7 +25,7 @@ const (
 )
 
 // secretName ends a header, member, parameter or variable name that holds a credential. A bare "key" is not one.
-const secretName = `(?:(?:api|access|secret|auth|client|signing|routing|subscription|functions)[_-]?key|token|secret|password|passwd|passphrase|credentials?)`
+const secretName = `(?:(?:api|access|secret|auth|client|signing|routing|subscription|functions|account)[_-]?key|token|secret|password|passwd|passphrase|credentials?)`
 
 // headerName also takes the names that mean a credential only in a header. "Authorization" has a rule of its own.
 const headerName = `(?:[a-z0-9_-]*(?:` + secretName + `|key|auth|signature|cookie|session-id))`
@@ -39,8 +39,13 @@ const (
 	inSingle = `[^'\s][^']*`
 )
 
+// sqlString is a string in a SQL statement, also spelled inside a single-quoted shell argument.
+const sqlString = `'\\''[^']+'\\''|'"'"'[^']+'"'"'|'[^'\s][^']*'`
+
 const (
-	headerFlag = `(?:^|\s)(?:-[a-z]*H|--header)[=\s\\]*?`
+	headerFlag = `(?:(?:^|\s)(?:-[a-z]*H|--header)|\.extraheader)[=\s\\]*?`
+	pairFlag   = `(?:^|\s)(?:-e|--env|--build-arg|-var|--set|--set-string|--from-literal)(?:=|\s+)`
+	pairName   = `[a-z0-9_.-]*(?:` + secretName + `(?:_[a-z0-9_]+|\d+)?|[_.-]key|[_.-]auth|pass|_pwd)`
 	memberName = `(?:` + secretName + `|private[_-]?key|(?:\b|_)pass|(?:x-[a-z0-9-]*|\b)auth)`
 	urlPath    = `[a-z0-9/_@%.~-]+`
 )
@@ -52,14 +57,22 @@ var rules = []rule{
 	// Authorization: <scheme> <value>, also as a JSON or shell assignment.
 	{re: regexp.MustCompile(`(?i)(\bauthorization["']?\s*[:=]\s*["']?(?:[a-z][a-z0-9._-]*\s+)?)([^\s"'` + "`" + `]+)()`)},
 	// A bare Bearer <value>.
-	{re: regexp.MustCompile(`(\b[Bb]earer\s+)([A-Za-z0-9._~+/=-]{6,})()`)},
+	{re: regexp.MustCompile(`(\b[Bb]earer\s+)([A-Za-z0-9._~+/=-]{6,})()`), keep: longFlag},
 	// --token x, --password=x and the like; a value that starts with - is the next flag. Some programs take the long name
 	// after a single dash.
-	{re: regexp.MustCompile(`(?i)((?:^|\s)(?:--(?:token|password|passwd|passphrase|pass|secret|api-key|apikey|access-token|auth|oauth2-bearer)|-(?:token|password|passwd|passphrase|storepass|keypass))(?:=|(?:\\?\s)+))(` + quotedValue + `|[^\s"'` + "`" + `-](?:\\ |[^\s"'` + "`" + `])*)()`)},
+	{re: regexp.MustCompile(`(?i)((?:^|\s)(?:--(?:token|password|passwd|passphrase|pass|secret|api-key|apikey|access-token|auth|oauth2-bearer|bearer|authtoken|auth-?key|account-key|secret_key|secret-string|requirepass|masterauth|password[12])|-(?:token|password|passwd|passphrase|storepass|keypass|newPassword|oldPassword|adminPassword))(?:=|(?:\\?\s)+))(` + quotedValue + `|[^\s"'` + "`" + `-](?:\\ |[^\s"'` + "`" + `])*)()`)},
+	// A whole NAME=value in quotes behind a flag that takes one: docker run -e "DB_PASSWORD=a b".
+	{re: regexp.MustCompile(`(?i)(` + pairFlag + `"` + pairName + `=)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + pairFlag + `'` + pairName + `=)(` + inSingle + `)()`)},
 	// NAME=value where the environment-style NAME holds a secret word.
 	{re: regexp.MustCompile(`((?:^|[^A-Za-z0-9_])[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*=)(` + value + `)()`)},
 	// scheme://user:password@host
 	{re: regexp.MustCompile(userinfo)},
+	// https://token@host: a user name this long, with a digit, is a token.
+	{re: regexp.MustCompile(`(\bhttps?://)([A-Za-z0-9_-]{20,})(@)`), need: digit},
+	// SQL: IDENTIFIED BY 'x', PASSWORD 'x', PASSWORD = 'x', PASSWORD('x') and SQLCipher's PRAGMA key = 'x'.
+	{re: regexp.MustCompile(`(?i)(\bidentified\s+(?:with\s+\S+\s+)?by\s+(?:password\s+)?)(` + quoted + `)()`)},
+	{re: regexp.MustCompile(`(?i)((?:\b(?:alter|create)\s+(?:user|role|login|group|server|master\s+key|database)\s[^\n]*?\bpassword|\bpragma\s+(?:re)?key)\s*[\s=(]\s*|\bset\s+password\b[^\n=;"]*=\s*(?:(?:old_)?password\s*\(\s*)?|\bpassword\s*=\s*(?:old_)?password\s*\(\s*)(` + sqlString + `)()`)},
 	// The short names, PWD only behind another word: PWD and OLDPWD are folders.
 	{re: regexp.MustCompile(`((?:^|[^A-Za-z0-9_])(?:(?:[A-Z0-9_]*_)?[A-Z0-9]*PASS|[A-Z0-9_]*PASSPHRASE|[A-Z0-9_]+_PWD)=)(` + value + `)()`), keep: count},
 	{re: regexp.MustCompile(`(?i)((?:\b|_)pass=)(` + quotedValue + `|[^\s"'` + "`" + `&=][^\s"'` + "`" + `&]*)()`), keep: count},
@@ -92,7 +105,8 @@ var rules = []rule{
 	// a page.
 	{re: regexp.MustCompile(`(?i)(\bhttps?://[^\s"'/]+/(?:[^\s"'?#]*/)?(?:web)?hooks?(?:-test)?/)((?:[a-z0-9_-]{1,15}/)*[a-z0-9_-]{16,}(?:/[a-z0-9_-]+)*)([^a-z0-9_.-]|$)`), need: digit},
 	// Token prefixes, so a pasted key is masked wherever it sits.
-	{re: regexp.MustCompile(`()(\bsk-[A-Za-z0-9_-]{16,}|\bgh[oprsu]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[a-z]-[A-Za-z0-9-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bglpat-[A-Za-z0-9_-]{16,}|\bnpm_[A-Za-z0-9]{36}\b|\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}|\bAIza[A-Za-z0-9_-]{35}|\bAKIA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})()`)},
+	{re: regexp.MustCompile(`()(\bsk-[A-Za-z0-9_-]{16,}|\bgh[oprsu]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[a-z]-[A-Za-z0-9-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bglpat-[A-Za-z0-9_-]{16,}|\bnpm_[A-Za-z0-9]{36}\b|\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}|\bAIza[A-Za-z0-9_-]{35}|\bA[KS]IA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})()`)},
+	{re: regexp.MustCompile(`()(\bhf_[A-Za-z0-9]{30,}|\bdop_v1_[a-f0-9]{40,}|\bshp(?:at|ca|pa|ss)_[a-fA-F0-9]{32}|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{30,}|\bpypi-AgE[A-Za-z0-9_-]{20,}|\blin_api_[A-Za-z0-9]{30,}|\bntn_[A-Za-z0-9]{30,}|\bxai-[A-Za-z0-9]{20,}|\bgsk_[A-Za-z0-9]{20,}|\bwhsec_[A-Za-z0-9+/=]{20,}|\brubygems_[a-f0-9]{30,}|\bGOCSPX-[A-Za-z0-9_-]{20,}|\bya29\.[A-Za-z0-9_-]{20,}|\bsbp_[a-f0-9]{40}|\bdckr_pat_[A-Za-z0-9_-]{20,}|\btskey-[a-z]+-[A-Za-z0-9-]{10,}|\bAGE-SECRET-KEY-1[A-Z0-9]{20,}|\bPMAK-[A-Za-z0-9-]{20,})()`)},
 }
 
 // The user name can be empty, as in redis://:password@host.
@@ -100,8 +114,9 @@ const userinfo = `(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/@:"']*:)([^\s/"']+)(@)`
 
 var (
 	// count is what PASS and pass hold when they are a number or a switch, and a folder a command finds.
-	count = regexp.MustCompile(`^(?:\d{1,3}|true|false|yes|no|"\$\(pwd\)");?$`)
-	digit = regexp.MustCompile(`\d`)
+	count    = regexp.MustCompile(`^(?:\d{1,3}|true|false|yes|no|"\$\(pwd\)");?$`)
+	longFlag = regexp.MustCompile(`^--[a-z-]+$`)
+	digit    = regexp.MustCompile(`\d`)
 )
 
 var userinfoRule = rule{re: regexp.MustCompile(userinfo)}
