@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { editProcesses, noSessions } from '../activity-home'
 import type { FixtureHome } from '../fixture'
-import { addStorage, freeStorage } from '../storage-home'
+import { addStorage, freeStorage, interruptMove } from '../storage-home'
 import type { PageStates } from './states'
 
 const tick = (page: Page, name: string) => page.getByRole('checkbox', { name, exact: true }).click()
@@ -47,6 +47,8 @@ export const storageStates: PageStates = {
       await page.keyboard.press('Tab')
     } },
     { name: 'moved-toast', about: 'just after a move', home: freeStorage, go: move },
+    { name: 'interrupted', about: 'a move was cut short and its file waits', home: (home) => void interruptMove(home) },
+    { name: 'interrupted-small', about: 'the same in the smallest window', size: [960, 600], home: (home) => void interruptMove(home) },
     { name: 'unreadable', about: 'the logs folder of Codex cannot be read', home: (home) => {
       freeStorage(home)
       // A file in the folder's place fails to list for every user, and the home can still be removed.
