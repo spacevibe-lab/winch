@@ -139,7 +139,13 @@ func (s *Service) Scan(ctx context.Context) (ScanResult, error) {
 	}
 	result.Items = items
 	result.Problems = append(result.Problems, mutate.StrandedStaging(s.roots)...)
+	result.Interrupted = mutate.InterruptedStaging(s.roots)
 	return result, nil
+}
+
+// PutBack is clean.putBack: every file an interrupted move or Undo left staged goes back to its place.
+func (s *Service) PutBack(ctx context.Context) (mutate.PutBackResult, error) {
+	return mutate.PutBackStaged(ctx, s.roots)
 }
 
 // itemSizes is the allocated bytes of the removable Skill and Subagent members of every row: each real path once, a
@@ -227,10 +233,10 @@ func (s *Service) plan(ctx context.Context, p MoveParams, live map[string]map[st
 		}
 		g := &group{id: id, cli: pick.CLI, isLog: true, twins: map[string]bool{}}
 		for _, f := range olderThan(files, pick.OlderThanDays, now) {
-			g.files = append(g.files, mutate.TrashFile{Group: id, CLI: pick.CLI, Rel: f.rel, Log: true})
+			g.files = append(g.files, mutate.TrashFile{Group: id, CLI: pick.CLI, Rel: f.rel, Log: true, Stamp: f.stamp})
 			// M3: a .jsonl.zst twin goes with its rollout, so it never shows up as a log of its own.
 			for _, tw := range f.twins {
-				g.files = append(g.files, mutate.TrashFile{Group: id, CLI: pick.CLI, Rel: tw.rel, Log: true})
+				g.files = append(g.files, mutate.TrashFile{Group: id, CLI: pick.CLI, Rel: tw.rel, Log: true, Twin: true, Stamp: tw.stamp})
 				g.twins[tw.rel] = true
 			}
 		}
@@ -291,6 +297,8 @@ func (s *Service) Move(ctx context.Context, p MoveParams, progress func(Progress
 		s.moving = false
 		s.mu.Unlock()
 	}()
+	// What a dead core left staged goes back first, so the plan sees every file.
+	mutate.PutBackInterrupted(s.roots)
 	state, err := s.locks(ctx)
 	if err != nil {
 		return MoveResult{}, err

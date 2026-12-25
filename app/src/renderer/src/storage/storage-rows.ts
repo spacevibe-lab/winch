@@ -1,5 +1,5 @@
 // What the Storage page lists, from one `clean.scan`: the session logs of each agent by age, and the caches (LB7).
-import type { CleanLock, CleanMoveResult, CleanProgress, CleanScan, LogAge } from '@shared/wire'
+import type { CleanLock, CleanMoveResult, CleanProgress, CleanPutBackResult, CleanScan, LogAge } from '@shared/wire'
 
 export const AGES: LogAge[] = [30, 90, 180]
 const DEFAULT_AGE: LogAge = 90
@@ -147,6 +147,16 @@ export const moveParams = (picks: Picks) => ({
 
 export function progressText({ phase, done, total }: CleanProgress): string {
   return `${phase === 'reading' ? 'Saving usage' : 'Moving'} ${total > 0 ? Math.floor((100 * done) / total) : 0}%`
+}
+
+// What the put-back of an interrupted move did, for its toast.
+export function putBackText({ files, trashed, left }: CleanPutBackResult): { done: string; partial: string | null } {
+  const partial = [
+    trashed > 0 && `${fileText(trashed)} could not go back and went to the Trash.`,
+    left > 0 && `${fileText(left)} could not go back and ${left === 1 ? 'stays' : 'stay'} in Winch's folder.`,
+  ].filter(Boolean)
+  const nothing = files + trashed + left === 0
+  return { done: nothing ? 'The files are already back' : `Put back ${fileText(files)}`, partial: partial.join(' ') || null }
 }
 
 // What of the picks was not moved and why, a sentence per pick; null when everything has moved. The core leaves a log

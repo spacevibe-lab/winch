@@ -373,7 +373,7 @@ func TestCancelStopsBeforeNextFile(t *testing.T) {
 	err = mutate.WithLockContext(context.Background(), r, func(tx *mutate.Tx) error {
 		files := []mutate.TrashFile{}
 		for i := 0; i < 5; i++ {
-			files = append(files, mutate.TrashFile{Group: "logs:claude", CLI: "claude", Rel: "projects/p/s" + strconv.Itoa(i) + ".jsonl", Log: true})
+			files = append(files, mutate.TrashFile{Group: "logs:claude", CLI: "claude", Rel: "projects/p/s" + strconv.Itoa(i) + ".jsonl", Log: true, Stamp: h.stamp("projects/p/s" + strconv.Itoa(i) + ".jsonl")})
 		}
 		out, err := mutate.MoveToSystemTrash(ctx, tx, mutate.TrashPlan{Files: files, Label: label}, func(mutate.TrashProgress) { cancel() })
 		moved = out.Moved["logs:claude"].Files

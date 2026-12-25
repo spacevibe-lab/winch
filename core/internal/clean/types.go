@@ -39,6 +39,9 @@ type ScanResult struct {
 	// Problems are fixed sentences about what Clean could not settle, such as a staging folder of an interrupted move
 	// whose list is refused (mutate.StrandedStaging). Omitted when empty.
 	Problems []string `json:"problems,omitempty"`
+	// Interrupted are the staging folders a core that died during a move or its Undo left with files in them, which
+	// clean.putBack puts back. Omitted when empty, and while a write runs.
+	Interrupted []mutate.StagedFolder `json:"interrupted,omitempty"`
 }
 
 // CLIScan is what one CLI leaves behind.

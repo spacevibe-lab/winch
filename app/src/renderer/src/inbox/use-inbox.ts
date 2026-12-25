@@ -167,7 +167,7 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
       control: noLogs || loadError !== null || rules.error !== null || !rules.snapshots || files.some((f) => !f.known) || unread('hook'),
       balance: !rows || items,
       watch: !limits.data || limits.error !== null || limits.data.some((l) => l.state === 'unreadable') || !activity.data || activity.error !== null || Boolean(unseen) || Boolean(maybeWaits),
-      clean: noLogs || items || !storage.data || storage.error !== null || (storage.data.problems ?? []).length > 0 || Boolean(lockUnknown),
+      clean: noLogs || items || !storage.data || storage.error !== null || (storage.data.problems ?? []).length > 0 || (storage.data.interrupted ?? []).length > 0 || Boolean(lockUnknown),
     },
     reload: () => {
       void loadout.reload()

@@ -12,6 +12,7 @@ import {
   pickCache,
   pickedSize,
   progressText,
+  putBackText,
   stayedText,
   tickAge,
   validPicks,
@@ -122,5 +123,14 @@ describe('the move', () => {
     // A log whose session has opened since the scan is left out with no word from the core.
     expect(say(group('logs:claude', 1, 0, null))).toBe('1 log of Claude Code not moved. Something changed or was opened after the last scan.')
     expect(say(group('codex:cache', 0, 0, null))).toBe('App and plugin catalogs of Codex was not moved. It changed after the last scan.')
+  })
+
+  it('says what a put-back did, and what could not go back', () => {
+    expect(putBackText({ files: 3, trashed: 0, left: 0 })).toEqual({ done: 'Put back 3 files', partial: null })
+    expect(putBackText({ files: 0, trashed: 1, left: 2 })).toEqual({
+      done: 'Put back 0 files',
+      partial: "1 file could not go back and went to the Trash. 2 files could not go back and stay in Winch's folder.",
+    })
+    expect(putBackText({ files: 0, trashed: 0, left: 0 }).done).toBe('The files are already back')
   })
 })

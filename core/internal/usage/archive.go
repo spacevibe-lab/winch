@@ -123,7 +123,12 @@ func StampOf(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixMilli(), 10), true
+	return StampFrom(info), true
+}
+
+// StampFrom is StampOf for a file already statted.
+func StampFrom(info fs.FileInfo) string {
+	return strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixMilli(), 10)
 }
 
 // loadArchive reads the archive. A missing file is empty; anything else that cannot be read whole is an error.

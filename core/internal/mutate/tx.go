@@ -11,6 +11,8 @@ import (
 // is held and never take it, so a body cannot nest a locking call (fsx.WithWriteLock is not re-entrant).
 type Tx struct {
 	r roots.Roots
+	// putBack is what recoverClean did when the lock was taken.
+	putBack PutBackResult
 }
 
 // WithLock runs fn under the one write lock (in-process mutex plus the flock on <data>/write.lock) with a

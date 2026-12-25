@@ -71,6 +71,31 @@ func WithWriteLockValueContext[T any](ctx context.Context, dataDir string, fn fu
 	return withWriteLock(ctx, dataDir, lockWaitLimit, fn)
 }
 
+// TryWithWriteLock runs fn under the write lock only when nobody holds it, and says whether it ran. It never waits, so a
+// read can use it to tell a write in progress from what a dead one left behind.
+func TryWithWriteLock(dataDir string, fn func()) bool {
+	if checkWrite(dataDir) != nil {
+		return false
+	}
+	select {
+	case processLock <- struct{}{}:
+	default:
+		return false
+	}
+	defer func() { <-processLock }()
+	f, err := os.OpenFile(filepath.Join(dataDir, LockFileName), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	if locked, err := tryLockFile(f); err != nil || !locked {
+		return false
+	}
+	defer unlockFile(f)
+	fn()
+	return true
+}
+
 // withWriteLock is the lock with the wait limit as a parameter (tests shorten it).
 func withWriteLock[T any](ctx context.Context, dataDir string, limit time.Duration, fn func() (T, error)) (T, error) {
 	var zero T
