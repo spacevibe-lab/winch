@@ -175,6 +175,9 @@ func TestMoveFallsBackOnCrossDevice(t *testing.T) {
 	if len(synced) == 0 {
 		t.Error("no folder was fsynced")
 	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
+		t.Errorf("left beside it: %v", entries)
+	}
 }
 
 func TestMoveOtherRenameErrorIs500(t *testing.T) {

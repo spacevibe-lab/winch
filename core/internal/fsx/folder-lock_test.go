@@ -32,7 +32,7 @@ func TestFolderLock(t *testing.T) {
 		t.Helper()
 		err := WithFolderLock(lock, func() error { t.Error("ran without the lock"); return nil })
 		ce, ok := coreerr.As(err)
-		if !ok || ce.Status != coreerr.StatusConflict || !strings.Contains(ce.Message, "state.json, ") {
+		if !ok || ce.Status != coreerr.StatusConflict || !strings.Contains(ce.Message, "state.json was left alone") {
 			t.Errorf("%s: %v", what, err)
 		}
 		if !present() {

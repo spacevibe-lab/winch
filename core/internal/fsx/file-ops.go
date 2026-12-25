@@ -175,8 +175,22 @@ func moveWith(from, to string, rename func(oldpath, newpath string) error) error
 }
 
 func copyThenRemove(from, to string) error {
-	if err := copyTree(from, to); err != nil {
-		_ = os.RemoveAll(to) // to did not exist before this call
+	// Whatever stands at to is whole: a core killed during the copy leaves only the temporary name beside it.
+	part, err := os.MkdirTemp(filepath.Dir(to), "."+filepath.Base(to)+".spacevibe-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(part)
+	if err := os.Remove(part); err != nil { // only the name was wanted; copyTree makes a file, folder or link there
+		return err
+	}
+	if err := copyTree(from, part); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(to); err == nil {
+		return coreerr.NewStatus("Could not move "+from+" (the destination already exists).", coreerr.StatusConflict)
+	}
+	if err := os.Rename(part, to); err != nil {
 		return err
 	}
 	syncDir(filepath.Dir(to))

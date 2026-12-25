@@ -45,7 +45,7 @@ func WithFolderLock(path string, fn func() error) error {
 			continue
 		}
 		if time.Now().After(deadline) {
-			return coreerr.NewStatus("Another program is writing "+trimLock(path)+", so it was left alone. Try again.", coreerr.StatusConflict)
+			return coreerr.NewStatus("Another program holds "+path+", so "+trimLock(path)+" was left alone. Try again.", coreerr.StatusConflict)
 		}
 		time.Sleep(delay)
 	}

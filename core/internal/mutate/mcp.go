@@ -376,7 +376,7 @@ func (tx *Tx) undoMCP(op Op) (putBack, error) {
 		return nil, fail(unknownEntryMessage, coreerr.StatusBadRequest)
 	}
 	back, err := tx.undoFileEdit(restore)
-	if err == nil || statusOf(err) != coreerr.StatusConflict {
+	if err == nil || statusOf(err) != coreerr.StatusConflict || tx.stateBusy {
 		return back, err
 	}
 	pathValue, _ := op.JSON.Member("path")

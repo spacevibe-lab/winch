@@ -268,16 +268,16 @@ func (tx *Tx) removeFile(item inventory.Item) (Entry, error) {
 		return Entry{}, outside
 	}
 	text := "Removed " + string(item.Kind) + " " + item.Name + " from " + label(item.CLI)
+	tx.named(text)
+	ops, err := tx.removePaths([]string{item.Path})
+	if err != nil {
+		return Entry{}, err
+	}
 	// RB-E2 finding F4: the v5 fields leave ~/.agents/skills out, so the v5 list shows Codex without the skill once
 	// its own copy is gone. Codex still reads the shared copy; the label (the Undo toast) says so. That copy stays:
 	// removing it is loadout.removeFrom's, which names its readers.
 	if item.CLI == inventory.Codex && item.Kind == inventory.KindSkill && tx.sharedSkillExists(item.Entry) {
 		text += "; Codex still reads it from ~/.agents/skills"
-	}
-	tx.named(text)
-	ops, err := tx.removePaths([]string{item.Path})
-	if err != nil {
-		return Entry{}, err
 	}
 	return tx.RecordMutation(text, ops)
 }

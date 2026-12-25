@@ -20,6 +20,7 @@ type Tx struct {
 	intended         []Op
 	pending          bool // the note is on disk
 	broken           bool // a rollback failed, so the note stays
+	stateBusy        bool // another program kept the lock of ~/.claude.json
 	stuck            bool // a dead core's note could not be recorded yet
 }
 

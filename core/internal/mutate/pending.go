@@ -3,6 +3,7 @@ package mutate
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"winch.spacevibe.dev/core/internal/coreerr"
 	"winch.spacevibe.dev/core/internal/fsx"
@@ -97,6 +98,10 @@ func (tx *Tx) recoverPending() {
 		return
 	}
 	data, err := readRegular(path, maxJournalBytes)
+	if info, serr := os.Lstat(path); err != nil && serr == nil && info.Mode().IsRegular() && info.Size() <= maxJournalBytes {
+		tx.stuck = true // it may be readable next time
+		return
+	}
 	doc, perr := ojson.Parse(data)
 	if err != nil || perr != nil || !knownNote(doc.Root()) {
 		// Never made by an interrupted write, which is atomic. Out of the way, but kept.
@@ -122,18 +127,17 @@ func (tx *Tx) recoverPending() {
 func knownNote(note ojson.Value) bool {
 	v, _ := note.Member("v")
 	n, _ := v.NumberText()
-	return n == itoa(pendingVersion)
+	_, isUndo := note.StringMember("undo")
+	_, isChange := entryFromValue(note)
+	return n == itoa(pendingVersion) && (isUndo || isChange)
 }
 
 // recovered is the journal with the interrupted change or Undo in it, and whether that differs from entries.
 func (tx *Tx) recovered(entries []Entry, note ojson.Value) ([]Entry, bool) {
 	undo, isUndo := note.StringMember("undo")
 	id := undo
-	e, isChange := entryFromValue(note)
+	e, _ := entryFromValue(note)
 	if !isUndo {
-		if !isChange {
-			return nil, false
-		}
 		id = e.ID
 	}
 	at := -1
@@ -148,6 +152,7 @@ func (tx *Tx) recovered(entries []Entry, note ojson.Value) ([]Entry, bool) {
 			return nil, false
 		}
 		e.Label += interruptedSuffix
+		e.At = timestamp() // now, or an old note would leave the history as it enters it, its saved copies too
 		return append([]Entry{e}, entries...), true
 	}
 	if at < 0 || entries[at].Undone {
@@ -158,6 +163,15 @@ func (tx *Tx) recovered(entries []Entry, note ojson.Value) ([]Entry, bool) {
 		return nil, false
 	}
 	next := append([]Entry{}, entries...)
+	if len(left) == 0 {
+		// Nothing left, except what is in neither place: that was not put back, so the entry is not undone.
+		for _, op := range entries[at].Ops {
+			from, moved := op.str("from")
+			if moved && !pathExists(from) {
+				left = append(left, op)
+			}
+		}
+	}
 	if len(left) == 0 {
 		next[at] = next[at].markedUndone()
 	} else {
@@ -184,9 +198,8 @@ func (tx *Tx) stands(op Op) bool {
 		path, _ := op.str("path")
 		return pathExists(path)
 	case "moved":
-		from, _ := op.str("from")
 		to, _ := op.str("to")
-		return pathExists(to) || !pathExists(from) // both gone: nothing was put back, so it is not undone
+		return pathExists(to)
 	case "link-removed":
 		path, _ := op.str("path")
 		target, _ := op.str("target")
@@ -220,7 +233,18 @@ func (tx *Tx) stands(op Op) bool {
 		matcher, _ := op.str("matcher")
 		hook, _ := op.JSON.Member("hook")
 		command, _ := commandOf(hook)
-		return hasHook(doc, event, matcher, command) == (op.Type() == "hook-added")
+		// Counted against the file before the edit, because the same hook can stand in it twice.
+		now, before := countHooks(doc, event, matcher, command), 0
+		if backup, ok := restore.str("backup"); ok {
+			old, err := readRegular(backup, -1)
+			if err != nil {
+				return true
+			}
+			if doc, err := ojson.Parse(old); err == nil {
+				before = countHooks(doc, event, matcher, command)
+			}
+		}
+		return (now > before) == (op.Type() == "hook-added") && (now != before)
 	}
 	return true
 }
@@ -260,7 +284,7 @@ func mcpStands(op Op, data []byte) bool {
 		if change == mcpSwitch {
 			now, _ := op.JSON.Member("now")
 			wrote, _ := now.BoolValue()
-			v, ok := toml.Read(string(data)).Value(path, "enabled")
+			v, ok := toml.Read(strings.TrimPrefix(string(data), "\ufeff")).Value(path, "enabled")
 			return ok && v.Kind == toml.KindBool && v.Bool == wrote
 		}
 		_, err := toml.ExtractTable(data, path)
@@ -303,5 +327,8 @@ func (tx *Tx) withFileLock(file string, fn func() error) error {
 	if file != tx.r.ClaudeState && roots.ResolvedPath(file) != roots.ResolvedPath(tx.r.ClaudeState) {
 		return fn()
 	}
-	return fsx.WithFolderLock(claudeStateLock(tx.r), fn)
+	ran := false
+	err := fsx.WithFolderLock(claudeStateLock(tx.r), func() error { ran = true; return fn() })
+	tx.stateBusy = !ran
+	return err
 }

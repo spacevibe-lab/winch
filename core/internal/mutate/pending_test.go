@@ -234,14 +234,14 @@ func TestNoteAfterARollback(t *testing.T) {
 func TestNoteThatCannotBeUsed(t *testing.T) {
 	h, r := mixedHome(t)
 	id := memberID(t, r, h.path(".claude/skills/foo"))
-	for _, text := range []string{"{", "[]", `{"v":2,"id":"x"}`} {
+	for _, text := range []string{"{", "[]", `{"v":2,"id":"x"}`, `{"v":1}`, `{"v":1,"undo":5}`} {
 		h.write(".spacevibe/pending.json", text)
 		if got := historyOf(t, r); len(got) != 0 {
 			t.Errorf("%s: history %+v", text, got)
 		}
 		noNote(t, r)
 	}
-	if left, _ := filepath.Glob(pendingPath(r) + ".*"); len(left) != 3 {
+	if left, _ := filepath.Glob(pendingPath(r) + ".*"); len(left) != 5 {
 		t.Errorf("kept %v", left)
 	}
 
@@ -286,5 +286,38 @@ func TestClaudeStateLock(t *testing.T) {
 	must(Undo(h.roots(), historyOf(t, h.roots())[0].ID))
 	if !strings.Contains(h.read(claudeState), "linear") || exists(lock) {
 		t.Error("undo, or the lock left behind")
+	}
+}
+
+// What the person did between the crash and the next start does not block the rest of the entry.
+func TestInterruptedRemovalSkipsWhatNeverMoved(t *testing.T) {
+	h, r := mixedHome(t)
+	ids := []string{memberID(t, r, h.path(".claude/skills/foo")), memberID(t, r, h.path(".claude/skills/keep"))}
+	dieAtMove(t, 2, func() { _, _ = NewService(r).RemoveMany(context.Background(), IDsParams{IDs: ids}) })
+	left := ".claude/skills/keep"
+	if !exists(h.path(left)) {
+		left = ".claude/skills/foo"
+	}
+	if err := os.Rename(h.path(left), h.path(".claude/skills/renamed")); err != nil {
+		t.Fatal(err)
+	}
+	got := historyOf(t, r)
+	if len(got) != 1 || got[0].Count != 1 {
+		t.Fatalf("history %+v", got)
+	}
+	must(Undo(r, got[0].ID))
+}
+
+// One of two equal hooks is gone: that is a removal, although the hook still stands in the file.
+func TestInterruptedRemovalOfADoubleHook(t *testing.T) {
+	h := newHome(t)
+	r := h.roots()
+	one := `{ "hooks": [ { "type": "command", "command": "echo one" } ] }`
+	h.write(".claude/settings.json", `{ "hooks": { "Stop": [ `+one+`, `+one+` ] } }`)
+	must(RemoveItem(r, hookID(t, r, inventory.Claude, "echo one")))
+	loseEntry(t, h, r)
+	h.write(".claude/settings.json", h.read(".claude/settings.json")+"\n")
+	if got := historyOf(t, r); len(got) != 1 || got[0].Count != 1 {
+		t.Errorf("history %+v", got)
 	}
 }
