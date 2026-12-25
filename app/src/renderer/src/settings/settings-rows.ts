@@ -9,7 +9,7 @@ export interface ChangeRow {
   text: string
   age: string
   undone: boolean
-  asks: boolean // its Undo takes a whole file or folder away as it is now; the core checks every other change for later edits
+  asks: boolean // its Undo takes away what was added as it is now; the core checks every other change for later edits
 }
 
 const KINDS: [RegExp, ChangeKind][] = [
@@ -29,7 +29,7 @@ export function changeRows(entries: JournalEntryRef[], now: Date): ChangeRow[] {
       text,
       age: shortSpan(now.getTime() - Date.parse(entry.at)),
       undone: entry.undone,
-      asks: /^Added (skill|subagent) /.test(text),
+      asks: /^Added (skill |subagent |\w+ hook to )/.test(text),
     }
   })
 }
