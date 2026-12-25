@@ -275,10 +275,10 @@ export function buildFindings({ rows, registry, scanFailed, files, limits, sessi
 
 export const storedId = ({ keep }: Finding) => (keep.mark === null ? keep.as : `${keep.as}@${keep.mark}`)
 
-// The id a finding is kept under, or null.
-export function keptAs({ keep }: Finding, kept: string[]): string | null {
-  if (keep.mark === null) return kept.includes(keep.as) ? keep.as : null
-  return kept.find((k) => k.startsWith(`${keep.as}@`) && keep.covers(k.slice(keep.as.length + 1))) ?? null
+// The ids a finding is kept under: more than one when it was kept again after it had grown.
+export function keptAs({ keep }: Finding, kept: string[]): string[] {
+  if (keep.mark === null) return kept.filter((k) => k === keep.as)
+  return kept.filter((k) => k.startsWith(`${keep.as}@`) && keep.covers(k.slice(keep.as.length + 1)))
 }
 
 export const countJobs = (findings: Finding[]): Record<Job, number> =>

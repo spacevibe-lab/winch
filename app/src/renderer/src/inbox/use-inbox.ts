@@ -17,7 +17,7 @@ const SCAN_OLD_MS = 5 * 60_000
 
 interface Source<T> {
   data: T | null
-  at: number // when it was read
+  at: number // when it was asked for: a slow answer must not move the moment a wait began
   error: string | null
 }
 const NOTHING = { data: null, at: 0, error: null }
@@ -42,9 +42,10 @@ function useSource<T>(read: () => Promise<T>): [Source<T>, () => Promise<void>, 
   const ask = useRef(read)
   const run = useCallback(async () => {
     const turn = ++latest.current
+    const at = Date.now()
     try {
       const data = await ask.current()
-      if (turn === latest.current) setSource({ data, at: Date.now(), error: null })
+      if (turn === latest.current) setSource({ data, at, error: null })
     } catch (failure) {
       const error = coreText((failure as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
       if (turn === latest.current) setSource((s) => ({ ...s, error }))
@@ -125,7 +126,7 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
   )
 
   const keptIds = kept.data ?? []
-  const isKept = (f: Finding) => keptAs(f, keptIds) !== null
+  const isKept = (f: Finding) => keptAs(f, keptIds).length > 0
   const logs = !scanFailed && (scanning || rows?.usage === 'scanning')
   const waits = (source: { error: string | null; data: unknown }) => source.data === null && source.error === null
   const reading = [
@@ -148,7 +149,8 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
   const noLogs = logs || scanFailed
   const items = loadError !== null || unread('skill') || unread('agent')
   // Claude Code at a permission prompt looks like a long tool run, so a session the core cannot place may be waiting.
-  const maybeWaits = activity.data?.sessions.some((s) => s.state === 'unmeasurable')
+  // A Codex session with no prompt yet is not.
+  const maybeWaits = activity.data?.sessions.some((s) => s.state === 'unmeasurable' && s.reasonCode !== 'codex-no-rollout')
   const lockUnknown = storage.data?.clis.some(({ locks }) => [locks.logs, locks.caches].some((lock) => lock?.reason === 'processUnknown'))
 
   return {
@@ -174,7 +176,7 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
       void readLimits()
       void readActivity()
       scannedAt.current = 0
-      scanStorage()
+      if (!busy) scanStorage() // else when the write ends
     },
   }
 }

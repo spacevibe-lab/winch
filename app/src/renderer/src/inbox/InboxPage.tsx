@@ -53,10 +53,11 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
   }, [inbox.busy])
   const hold = (f: Finding) => (place.current = content.current?.contains(document.activeElement) ? rows.indexOf(f) : null)
 
-  const keep = (f: Finding) => {
-    const id = keptAs(f, inbox.keptIds)
+  const keep = async (f: Finding) => {
+    const ids = keptAs(f, inbox.keptIds)
     hold(f)
-    void loadout.write(id === null ? 'findings.keep' : 'findings.unkeep', { id: id ?? storedId(f) }, f.name)
+    if (ids.length === 0) return void (await loadout.write('findings.keep', { id: storedId(f) }, f.name))
+    for (const id of ids) if (!(await loadout.write('findings.unkeep', { id }, f.name))) return
   }
   const remove = (hook: NonNullable<Finding['hook']>, agents: string[]) => {
     setRemoving(null)
@@ -74,7 +75,7 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
   ]
   const nothing =
     view === 'kept' && !inbox.canKeep ? 'What you kept is not known.'
-    : view === 'kept' && inbox.keptIds.length > 0 ? (reading.length > 0 || anyUnknown ? 'Nothing you kept was found so far.' : 'What you kept no longer needs a decision.')
+    : view === 'kept' && inbox.keptIds.length > 0 ? (reading.length > 0 || anyUnknown ? 'Nothing you kept was found so far.' : 'Nothing you kept is on the list now.')
     : view === 'kept' ? 'Nothing is kept. Keep takes a finding off the open list without changing anything else.'
     : reading.length > 0 ? 'Nothing found so far.'
     : anyUnknown ? 'Nothing found in what Winch could read.'
@@ -127,7 +128,7 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
                   busy={inbox.busy}
                   canKeep={inbox.canKeep}
                   onOpen={(f) => onOpen(f.target)}
-                  onKeep={keep}
+                  onKeep={(f) => void keep(f)}
                   onRemove={(f) => {
                     hold(f)
                     setRemoving(f.id)
