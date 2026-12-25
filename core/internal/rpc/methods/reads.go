@@ -80,7 +80,7 @@ func (s *Services) mcpRows(ctx context.Context, _ none) (mcp.Rows, error) {
 	if err != nil {
 		return mcp.Rows{}, err
 	}
-	in := mcp.Input{Now: s.now()}
+	in := mcp.Input{Now: s.now(), ShowRule: rules.MaskRule}
 	seen := map[string]bool{}
 	add := func(r rules.Rule, dir *string) {
 		key := string(r.Verdict) + "\x00" + string(r.Scope) + "\x00" + r.Rule

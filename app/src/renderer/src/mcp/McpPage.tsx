@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Clock, FileX, Power, Search, ShieldAlert } from 'lucide-react'
 import { cn } from 'cn'
 import { PageHeader } from '@/components/page-header'
@@ -13,6 +13,7 @@ import { McpList } from './McpList'
 import { McpPanel } from './McpPanel'
 import { RemoveMcpDialog } from './RemoveMcpDialog'
 import { buildMcpRows, countServers, countText, figure, filterServers, mayBeMore, runsWhere, sortServers, subtitle, type McpFilter, type McpRow, type McpSlot } from './mcp-rows'
+import { useHeldRows } from './use-held-rows'
 import { useMcp } from './use-mcp'
 
 // The MCP servers page (MS1 to MS4): which server an agent has, which runs a tool without asking and which was never used,
@@ -29,11 +30,20 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
   const short = (text: string) => (home ? text.replaceAll(`${home}/`, '~/') : text)
   const all = useMemo(() => (mcp.data ? buildMcpRows(mcp.data, loadout.registry, scanFailed) : []), [mcp.data, loadout.registry, scanFailed])
   const counts = useMemo(() => countServers(all, now), [all, now])
-  const rows = useMemo(() => sortServers(filterServers(all, filter, query, now), sort, now), [all, filter, query, sort, now])
+  const matching = useMemo(() => sortServers(filterServers(all, filter, query, now), sort, now), [all, filter, query, sort, now])
   const projects = mcp.data?.projects ?? []
-  const row = rows.find((r) => r.key === selected) ?? null
-  // The row can leave the list under an open dialog; the dialog must not come back later, or for another server.
-  const dialogRow = rows.find((r) => r.key === removing?.key) ?? null
+  const filtered = JSON.stringify([filter, query])
+  const { rows, track } = useHeldRows(matching, all, JSON.stringify([filter, query, sort]))
+  // The panel stays on a row that a write took out of the filter; a filter picked later that hides the row closes it.
+  const seenIn = useRef<string | null>(null)
+  const listed = rows.some((r) => r.key === selected)
+  useEffect(() => {
+    if (listed) seenIn.current = filtered
+    else if (seenIn.current !== filtered) seenIn.current = null // back in the first filter, it must not open by itself
+  }, [listed, filtered])
+  const row = (listed || seenIn.current === filtered ? all.find((r) => r.key === selected) : null) ?? null
+  // The server can go away under an open dialog; the dialog must not come back later, or for another server.
+  const dialogRow = all.find((r) => r.key === removing?.key) ?? null
   useEffect(() => {
     if (removing && !dialogRow) setRemoving(null)
   }, [removing, dialogRow])
@@ -56,8 +66,9 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
     const Icon = icon[key]
     return { key, label, short: shortLabel, icon: <Icon className={cn('size-3.5 shrink-0', key !== 'off' && 'text-warn')} strokeWidth={1.75} aria-hidden />, hint, ...(mcp.data && figure(key, counts[key], all, mcp.data)) } as Metric
   }
+  const whole = mcp.data?.claudeRead && mcp.data.codexRead
   const metrics: Metric[] = [
-    { key: 'all', label: 'All servers', value: all.length, hint: `${all.filter((r) => r.server.source === 'user').length} global` },
+    { key: 'all', label: 'All servers', value: all.length, ...(whole ? { hint: `${all.filter((r) => r.server.source === 'user').length} global` } : { text: `${all.length}+`, hint: 'some files unreadable' }) },
     metric('runs', 'Runs without asking', runsWhere(all, projects, short), 'No prompt'),
     metric('scriptMissing', 'Script missing', undefined, 'Missing'),
     metric('off', 'Turned off', undefined, 'Off'),
@@ -112,7 +123,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                 ) : (
                   <div className="flex flex-col gap-1 tabular-nums">
                     <h1 className="text-xl font-medium">MCP servers</h1>
-                    <p className="text-muted-foreground">{subtitle(all, usage)}</p>
+                    <p className="text-muted-foreground">{subtitle(all, mcp.data.agents, usage)}</p>
                   </div>
                 )}
                 <Notices loadout={{ ...loadout, loadError: mcp.error ?? loadout.loadError, reload }} problems={problems} home={home} />
@@ -146,19 +157,21 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                       </DropdownMenu>
                     </div>
                     {rows.length > 0 ? (
-                      <McpList
-                        rows={rows}
-                        projects={projects}
-                        selected={selected}
-                        sort={sort}
-                        now={now}
-                        busy={busy}
-                        short={short}
-                        onSort={setSort}
-                        onSelect={setSelected}
-                        onToggle={toggle}
-                        onRemove={(r) => setRemoving({ key: r.key, agents: [] })}
-                      />
+                      <div ref={track}>
+                        <McpList
+                          rows={rows}
+                          projects={projects}
+                          selected={selected}
+                          sort={sort}
+                          now={now}
+                          busy={busy}
+                          short={short}
+                          onSort={setSort}
+                          onSelect={setSelected}
+                          onToggle={toggle}
+                          onRemove={(r) => setRemoving({ key: r.key, agents: [] })}
+                        />
+                      </div>
                     ) : (
                       <NoMatch
                         noun="server"

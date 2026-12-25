@@ -21,8 +21,8 @@ const notRead: McpCell = { state: 'notRead', removable: false, switchable: false
 function server(name: string, claude: McpCell, codex: McpCell = missing, more: Partial<McpServer> = {}): McpServer {
   return { id: `${more.source ?? 'user'}:${more.project ?? ''}:${name}`, name, source: 'user', cells: { claude, codex }, rules: [], runsWithoutAsking: [], differs: false, ...more }
 }
-const READ = { rulesRead: true, claudeRead: true, codexRead: true }
-const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', agents, servers, projects: PROJECTS, problems: [], ...READ })
+const READ: Pick<McpRows, 'agents' | 'rulesRead' | 'claudeRead' | 'codexRead'> = { agents: ['claude', 'codex'], rulesRead: true, claudeRead: true, codexRead: true }
+const data = (servers: McpServer[], agents: McpRows['agents'] = ['claude', 'codex']): McpRows => ({ usage: 'ready', servers, projects: PROJECTS, problems: [], ...READ, agents })
 const rowsOf = (...servers: McpServer[]) => buildMcpRows(data(servers), AGENTS)
 const runs = (...dirs: (string | null)[]) => ({ runsWithoutAsking: dirs.map((dir) => ({ rule: 'mcp__x', dir })) })
 const where = (...servers: McpServer[]) => runsWhere(rowsOf(...servers), PROJECTS, short)
@@ -51,6 +51,9 @@ describe('figures', () => {
     expect(one.text).toBeUndefined()
     expect(figure('scriptMissing', 1, rows, { ...READ, codexRead: false })).toMatchObject({ value: 1, text: '1+' })
   })
+  it('does not say that nothing runs without asking where no rule was checked', () => {
+    expect(figure('runs', 0, [], { ...READ, agents: ['codex'] })).toEqual({ value: null, hint: 'Codex is not checked' })
+  })
   it('does not know who never ran before the logs are scanned', () => {
     expect(figure('neverRan', 0, rowsOf(server('a', has({ use: 'scanning', last: undefined }))), READ).value).toBeNull()
     expect(figure('neverRan', 0, rowsOf(server('a', has({ use: 'unmeasurable' }))), READ).value).toBeNull()
@@ -71,10 +74,16 @@ describe('figures', () => {
 
 it('counts remote and local in the subtitle', () => {
   const rows = rowsOf(server('a', has({ definition: def({ transport: 'sse' }) })), server('b', has()))
-  expect(subtitle(rows, 'usage since Nov 14')).toBe('1 remote, 1 local · env and header values hidden · usage since Nov 14')
+  expect(subtitle(rows, ['claude', 'codex'], 'usage since Nov 14')).toBe('1 remote, 1 local · prompts checked in Claude Code only · env and header values hidden · usage since Nov 14')
 })
 
 describe('slots', () => {
+  it('shows the definition of an agent that is not on this Mac, and says the state of a read-only logo', () => {
+    const waiting = has({ state: 'waiting', removable: false })
+    const shared = server('fs', waiting, notRead, { source: 'shared', project: PROJECTS[0] })
+    expect(buildMcpRows(data([shared], ['codex']), AGENTS)[0].definition?.command).toBe('npx -y thing')
+    expect(rowsOf(shared)[0].slots[0].toggle).toMatchObject({ does: 'none', why: expect.stringMatching(/^waiting for approval · Add and Remove are off/) })
+  })
   it('draws only the agents on this Mac', () => {
     const [row] = buildMcpRows(data([server('a', has())], ['claude']), AGENTS)
     expect(row.slots.map((s) => s.agent.id)).toEqual(['claude'])

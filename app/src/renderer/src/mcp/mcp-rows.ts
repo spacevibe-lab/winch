@@ -84,9 +84,9 @@ function toggleOf(slot: Omit<McpSlot, 'toggle'>, slots: Omit<McpSlot, 'toggle'>[
     if (cell.copy?.ok) return { does: 'copy' }
     return { does: 'none', why: cell.copy ? coreText(cell.copy.reason) : readOnly ? 'Winch does not add plugin or shared project servers to another agent' : 'Winch cannot add it' }
   }
-  if (!cell.removable) return { does: 'none', why: readOnly ? readOnlyWhy(readOnly) : 'Winch cannot remove it' }
   // A click takes the server away also when it is off, so the words under the pointer say that it is.
   const why = (text = '') => [slot.look && slot.title, text].filter(Boolean).join(' · ')
+  if (!cell.removable) return { does: 'none', why: why(readOnly ? readOnlyWhy(readOnly) : 'Winch cannot remove it') }
   // AT3: the last agent that has it asks first.
   if (slots.filter(holds).length === 1) {
     return { does: 'ask', agents: [slot.agent.id], why: why(slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it') }
@@ -99,7 +99,7 @@ export function buildMcpRows(data: McpRows, registry: RegistryAgent[], scanFaile
   const agents = data.agents.map((id) => registry.find((a) => a.id === id) ?? { id, name: NAMES[id], supports: NO_SUPPORT })
   return data.servers.map((server): McpRow => {
     const readOnly = server.source === 'plugin' || server.source === 'shared' ? server.source : null
-    const definitions = data.agents.flatMap((id) => server.cells[id].definition ?? [])
+    const definitions = (['claude', 'codex'] as const).flatMap((id) => server.cells[id].definition ?? []) // also of an agent not on this Mac
     const { differs } = server
     const bare = agents.map((agent): Omit<McpSlot, 'toggle'> => {
       const reported = server.cells[agent.id as McpAgent]
@@ -203,11 +203,14 @@ export function runsWhere(rows: McpRow[], known: string[], short: (path: string)
 export type FigureKind = 'runs' | 'scriptMissing' | 'off' | 'neverRan'
 
 // A figure over the list. Null, not 0, when an unread file or a scan that has not ended could change it.
-export function figure(kind: FigureKind, count: number, rows: McpRow[], read: ReadState): { value: number | null; text?: string; hint?: string } {
+export function figure(kind: FigureKind, count: number, rows: McpRow[], read: ReadState & Pick<McpRows, 'agents'>): { value: number | null; text?: string; hint?: string } {
+  // Winch reads only Claude Code's rules, so without it nothing was checked.
+  if (kind === 'runs' && !read.agents.includes('claude')) return { value: null, hint: 'Codex is not checked' }
   const more = mayBeMore({ kind }, read)
   if (kind === 'neverRan') {
     const value = measuredCount(count, rows.flatMap((r) => usedCells(r).map((c) => ({ state: c.use ?? 'unmeasurable' }))), more)
-    if (!value || !more) return { value }
+    if (!more) return { value }
+    if (!value) return { value, hint: 'some files unreadable' }
   }
   if (!more) return { value: count }
   if (count === 0) return { value: null, hint: 'some files unreadable' }
@@ -229,11 +232,11 @@ export function runsIn(server: McpServer, rule: McpRule): string[] | null {
 export const differsUnseen = (row: McpRow): boolean =>
   row.differs && new Set(row.slots.flatMap((s) => (s.cell.definition ? JSON.stringify(s.cell.definition) : []))).size === 1
 
-export function subtitle(rows: McpRow[], usage: string): string {
+export function subtitle(rows: McpRow[], agents: McpAgent[], usage: string): string {
   const remote = rows.filter((r) => isRemote(r.definition)).length
   const local = rows.filter((r) => r.definition?.transport === 'stdio').length
   const other = rows.length - remote - local
-  return [`${remote} remote, ${local} local${other > 0 ? `, ${other} not known` : ''}`, 'env and header values hidden', usage].join(' · ')
+  return [`${remote} remote, ${local} local${other > 0 ? `, ${other} not known` : ''}`, ...(agents.includes('claude') ? ['prompts checked in Claude Code only'] : []), 'env and header values hidden', usage].join(' · ')
 }
 
 export function matches(row: McpRow, filter: McpFilter, now: Date): boolean {

@@ -212,8 +212,12 @@ func (rd *reader) replaced() {
 				}
 			}
 		}
+		where := "where that one is off"
+		if twins > 1 {
+			s.Skipped, where = "Claude Code uses your own servers with the same address or command", "where all of those are off"
+		}
 		if len(s.loadsIn) > 0 {
-			s.Skipped += ", except in the projects where that one is off"
+			s.Skipped += ", except in the projects " + where
 		}
 	}
 }

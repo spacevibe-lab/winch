@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"winch.spacevibe.dev/core/internal/inventory"
+	"winch.spacevibe.dev/core/internal/redact"
 	"winch.spacevibe.dev/core/internal/roots"
 	"winch.spacevibe.dev/core/internal/textjs"
 	"winch.spacevibe.dev/core/internal/usage"
@@ -87,7 +88,9 @@ type Input struct {
 	FirstSeen map[string]float64
 	Rules     []Rule // Whole is set here
 	RulesRead bool
-	Now       time.Time
+	// ShowRule is the text of a rule the shell may see: rules can hold credentials, and matching needs the raw text.
+	ShowRule func(raw string) string
+	Now      time.Time
 }
 
 // Build is the masked projection of a snapshot.
@@ -136,7 +139,7 @@ func Build(r roots.Roots, snap Snapshot, in Input) Rows {
 		} else if codex.State == Missing {
 			codex.Copy = &Copy{Reason: "Winch does not copy a plugin's servers"}
 		}
-		rules, free := rulesOf(s, in.Rules, snap.Trusted)
+		rules, free := shownRules(in, s, snap.Trusted)
 		out.Servers = append(out.Servers, Row{
 			ID: s.ID(), Name: s.Name, Source: s.Source, Plugin: s.Plugin, Project: s.Project,
 			Cells: map[string]Cell{string(usage.Claude): claude, string(usage.Codex): codex}, Rules: rules, RunsWithoutAsking: free,
@@ -144,6 +147,37 @@ func Build(r roots.Roots, snap Snapshot, in Input) Rows {
 		})
 	}
 	return out
+}
+
+// shownRules are the rules of a server as the shell sees them. Rules that differ only in a hidden part are one there.
+func shownRules(in Input, s Server, trusted func(dir string) bool) (rules []Rule, free []Free) {
+	show := in.ShowRule
+	if show == nil {
+		show = redact.Command
+	}
+	dirOf := func(dir *string) string {
+		if dir == nil {
+			return ""
+		}
+		return *dir
+	}
+	rules, free = []Rule{}, []Free{}
+	allRules, allFree := rulesOf(s, in.Rules, trusted)
+	for _, r := range allRules {
+		r.Rule = show(r.Rule)
+		if !slices.ContainsFunc(rules, func(o Rule) bool {
+			return o.Rule == r.Rule && o.Verdict == r.Verdict && o.Scope == r.Scope && dirOf(o.Dir) == dirOf(r.Dir)
+		}) {
+			rules = append(rules, r)
+		}
+	}
+	for _, f := range allFree {
+		f.Rule = show(f.Rule)
+		if !slices.ContainsFunc(free, func(o Free) bool { return o.Rule == f.Rule && dirOf(o.Dir) == dirOf(f.Dir) }) {
+			free = append(free, f)
+		}
+	}
+	return rules, free
 }
 
 // seenID names one agent's side of the server in the first-seen store, so that a fresh copy is new there.
@@ -333,6 +367,7 @@ func rulesOf(s Server, all []Rule, trusted func(dir string) bool) (rules []Rule,
 		if len(s.loadsIn) > 0 {
 			dirs = nil
 			for _, dir := range s.loadsIn {
+				dir = textjs.Normalize(dir) // spelled as the rules spell it
 				if r.Dir == nil || textjs.Normalize(*r.Dir) == textjs.Normalize(dir) {
 					dirs = append(dirs, &dir)
 				}

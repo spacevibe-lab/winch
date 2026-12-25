@@ -61,7 +61,7 @@ test.afterEach(async () => {
 test('lists the servers, what runs without asking and when each was used', async () => {
   await open()
   await expect(page.locator('main h1')).toHaveText('MCP servers')
-  await expect(page.getByText(/^5 remote, 7 local · env and header values hidden · usage since /)).toBeVisible()
+  await expect(page.getByText(/^5 remote, 7 local · prompts checked in Claude Code only · env and header values hidden · usage since /)).toBeVisible()
   await expect(page.getByRole('option')).toHaveCount(12)
   for (const name of ['All servers: 12, 9 global', 'Runs without asking: 1, in spacevibe-api', 'Script missing: 1', 'Turned off: 2', 'Never ran: 2']) {
     await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
@@ -175,4 +175,23 @@ test("turns Codex's server on, and Undo turns it off again", async () => {
   await undo('Turned on the MCP server playwright in Codex')
   await expect(toggle).not.toBeChecked()
   await expect.poll(contents).toEqual(before)
+})
+
+test('keeps the rows in place under a still pointer, and the panel on a row that left the filter', async () => {
+  await open()
+  await page.getByRole('button', { name: 'Show', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Missing in Codex/ }).click()
+  const order = () => page.getByRole('option').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name))
+  const before = await order()
+  await row('jira').getByRole('button', { name: 'Add jira to Codex' }).click()
+  await expect(row('jira').getByRole('button', { name: 'Remove jira from Codex' })).toBeVisible()
+  expect(await order()).toEqual(before) // the next click at this place still means jira
+  await page.locator('main h1').hover()
+  await expect(row('jira')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Turned off/ }).click()
+  await row('linear').click({ position: { x: 40, y: 20 } })
+  await panel('linear').getByRole('switch', { name: 'linear in spacevibe-academy' }).click()
+  await expect(panel('linear')).toContainText('On in every project.')
+  await expect(row('linear')).toHaveCount(0)
 })

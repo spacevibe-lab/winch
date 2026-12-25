@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
-import { AgentToggle } from '../equipment/AgentTile'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { AgentTile, AgentToggle } from '../equipment/AgentTile'
 import { ACTIONS, COLUMN, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from '../equipment/cells'
 import { SortHeader } from '../equipment/ItemList'
 import type { Sort } from '../equipment/item-rows'
@@ -109,9 +110,18 @@ export function McpList({ rows: sorted, projects, selected, sort, now, busy, sho
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-2" style={strip}>
-                    {row.slots.map((slot) => (
-                      <AgentToggle key={slot.agent.id} slot={slot} item={row.name} busy={busy} state={stateText(slot)} invites onToggle={(s) => onToggle(row, s)} />
-                    ))}
+                    {row.slots.map((slot) =>
+                      slot.state === 'notRead' ? (
+                        <Tooltip key={slot.agent.id}>
+                          <TooltipTrigger render={<span className="flex size-6" />}>
+                            <AgentTile slot={slot} />
+                          </TooltipTrigger>
+                          <TooltipContent>{slot.title}</TooltipContent>
+                        </Tooltip>
+                      ) : (
+                        <AgentToggle key={slot.agent.id} slot={slot} item={row.name} busy={busy} state={stateText(slot)} invites onToggle={(s) => onToggle(row, s)} />
+                      ),
+                    )}
                   </span>
                   <LastUsedCell used={rowLastUsed(row, now)} verb="used" now={now} />
                   <span className={cn(ACTIONS, 'w-14', ROW_ACTIONS)}>

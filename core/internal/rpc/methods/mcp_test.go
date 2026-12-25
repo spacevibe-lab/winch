@@ -2,6 +2,7 @@ package methods
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,5 +85,43 @@ func TestMCPRowsNamesAnUnreadApprovalFile(t *testing.T) {
 	}
 	if rows.ClaudeRead || len(rows.Problems) != 1 || !strings.Contains(rows.Problems[0], "settings.local.json") {
 		t.Fatalf("%+v", rows)
+	}
+}
+
+// A credential in a rule stays in the core (S-R3), while the raw text still finds the server.
+func TestMCPRowsMasksCredentialsInRules(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		".claude/settings.json": `{"permissions":{"allow":["mcp__db__query(password=hunter2one)","mcp__db__query(password=hunter2two)"],"deny":["mcp__*(--password hunter2deny)"]}}`,
+		".claude.json":          `{"mcpServers":{"db":{"command":"x"}}}`,
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config.Config{Test: true, UserHome: dir}
+	r, err := roots.Resolve(cfg, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg, r, proc.NewFixture(nil, nil, nil, 0), nil)
+	defer s.Close()
+	rows, err := s.mcpRows(context.Background(), none{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "hunter2") {
+		t.Fatalf("a credential is on the wire: %s", data)
+	}
+	if db := rows.Servers[0]; len(db.Rules) != 2 || len(db.RunsWithoutAsking) != 1 {
+		t.Fatalf("%+v", db)
 	}
 }
