@@ -43,7 +43,7 @@ Inbox is [`InboxPage.tsx`](../../app/src/renderer/src/inbox/InboxPage.tsx), the 
 
 MCP servers is a page of its own too, [`McpPage.tsx`](../../app/src/renderer/src/mcp/McpPage.tsx), on `mcp.rows` instead of `loadout.rows`. [`use-mcp.ts`](../../app/src/renderer/src/mcp/use-mcp.ts) reads it again each time the loadout's rows are (after a write, a scan, on window focus) and holds further writes while its list is the older one. [`mcp-rows.ts`](../../app/src/renderer/src/mcp/mcp-rows.ts) says what each logo, chip and line shows. [`use-held-rows.ts`](../../app/src/renderer/src/mcp/use-held-rows.ts) keeps every row in place while the pointer is on the list. Its writes are the `mcp.*` methods, through the same `loadout.write` and toast.
 
-The overlays, the glance widget and the update check are not rebuilt yet. Every write a page makes goes through the core and, except `clean.putBack`, its journal; the renderer never edits a file.
+The glance widget and the update check are not built yet. Every write a page makes goes through the core and, except `clean.putBack`, its journal; the renderer never edits a file.
 
 ## Verification
 
