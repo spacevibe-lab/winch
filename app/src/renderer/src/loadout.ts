@@ -21,14 +21,15 @@ export interface LoadoutState {
   moves: number // goes up when logs and caches may have moved to the Trash or back
 }
 
-type ReadResult = (result: unknown) => { about?: string; partial?: string | null }
+type ReadResult = (result: unknown) => { about?: string; partial?: string | null; done?: string }
 
 export interface Loadout extends LoadoutState {
   busy: boolean // a write or an Undo is running
   reload(): Promise<void>
   rescan(): Promise<void>
   // `about` names what is written, for the toast, where the core's sentence does not.
-  // `read` says from the core's answer what the toast adds: `about`, and `partial` when only a part was written.
+  // `read` says from the core's answer what the toast adds: `about`, and `partial` when only a part was written. `done` is
+  // the whole toast of a write the journal does not hold, so it has no Undo.
   write(method: CoreMethod, params: Record<string, unknown>, about?: string, read?: ReadResult): Promise<boolean>
   undo(entry: JournalEntryRef): Promise<void>
 }
@@ -211,12 +212,17 @@ export function useLoadout(): Loadout {
     async (method: CoreMethod, params: Record<string, unknown>, about?: string, readResult?: ReadResult) => {
       if (writing.current) return false
       return exclusive(async () => {
-        if (method === 'clean.move') moved() // also when it fails: a part can have moved
-        const result = await window.winch.call<{ entry: JournalEntryRef | null }>(method, params)
+        if (method === 'clean.move' || method === 'clean.putBack') moved() // also when it fails: a part can have moved
+        const result = await window.winch.call<{ entry?: JournalEntryRef | null }>(method, params)
         const { entry } = result
+        const said = readResult?.(result)
+        if (said?.done) {
+          const say = said.partial ? toast.warning : toast
+          say(said.done, { description: said.partial ?? undefined })
+          return
+        }
         if (!entry) throw { message: 'Nothing to change: the file already holds that.' }
         const label = coreText(entry.label)
-        const said = readResult?.(result)
         offerUndo({ ...entry, label }, label, said?.about ?? about, undefined, said?.partial)
       })
     },

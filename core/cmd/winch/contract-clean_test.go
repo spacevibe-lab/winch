@@ -159,6 +159,42 @@ func cleanCases(t *testing.T) {
 		wantHomeTree(t, before, after)
 	})
 
+	t.Run("clean_putBack", func(t *testing.T) {
+		home := aged(t)
+		const rel = "projects/-work-spacevibe-api/session-010.jsonl"
+		live := filepath.Join(home, ".claude", rel)
+		staging := filepath.Join(home, ".spacevibe/clean/1700000000000-0a1b2c3d")
+		staged := filepath.Join(staging, "claude", rel)
+		if err := os.MkdirAll(filepath.Dir(staged), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(live, staged); err != nil {
+			t.Fatal(err)
+		}
+		c := startOn(t, shippedBin, home)
+		c.initialize()
+		var scan struct {
+			Interrupted []struct {
+				Path  string
+				Files int
+			}
+		}
+		decodeInto(t, c.ok(c.call("1", "clean.scan", `{}`)), &scan)
+		if len(scan.Interrupted) != 1 || scan.Interrupted[0].Path != staging || scan.Interrupted[0].Files != 1 {
+			t.Fatalf("scan %+v", scan)
+		}
+		var res struct{ Files, Trashed, Left int }
+		decodeInto(t, c.ok(c.call("2", "clean.putBack", `{}`)), &res)
+		if res.Files != 1 || res.Trashed != 0 || res.Left != 0 {
+			t.Fatalf("put back %+v", res)
+		}
+		if _, err := os.Lstat(live); err != nil {
+			t.Fatal(err)
+		}
+		c.wantError(c.call("3", "clean.putBack", `{"path":"/x"}`), -32602)
+		c.finish("clean_putBack")
+	})
+
 	t.Run("clean_move_locked", func(t *testing.T) {
 		home := aged(t)
 		c := startOn(t, shippedBin, home, "SPACEVIBE_PROC_FIXTURE="+filepath.Join(home, ".spacevibe", "activity-proc.json"))

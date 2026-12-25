@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Archive, Lock, MessagesSquare, RefreshCw, Trash2 } from 'lucide-react'
+import { Archive, Lock, MessagesSquare, RefreshCw, Trash2, Undo2 } from 'lucide-react'
 import { cn } from 'cn'
-import type { CleanMoveResult } from '@shared/wire'
+import type { CleanMoveResult, CleanPutBackResult } from '@shared/wire'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { Note, Problems, sentence } from '../equipment/page-parts'
+import { shortPath } from '../equipment/item-rows'
 import type { Loadout } from '../loadout'
 import { CacheList, LogList } from './StorageLists'
 import {
@@ -22,6 +23,7 @@ import {
   pickCache,
   pickedSize,
   progressText,
+  putBackText,
   stayedText,
   validPicks,
   withoutPicks,
@@ -38,6 +40,7 @@ const icon = (Icon: typeof Lock) => <Icon className="size-3.5 shrink-0" strokeWi
 export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadout; home: string | null; onOpenActivity: () => void }) {
   const { scan, scanning, error, progress, rescan, clearProgress } = useStorage(loadout.busy)
   const [filter, setFilter] = useState<StorageFilter>('all')
+  const [tried, setTried] = useState<string[]>([]) // the interrupted folders a put-back has answered for
   const [picked, setPicked] = useState<Picks>(NO_PICKS)
 
   const roots = loadout.rows?.roots ?? NO_ROOTS
@@ -66,6 +69,13 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
     if (moved) setPicked((p) => withoutPicks(p, picks))
   }
 
+  // Files a dead core left on their way to the Trash are in no figure here, so a move waits until the person has tried to
+  // put them back. One that cannot go back must not hold up the others.
+  const interrupted = scan?.interrupted ?? []
+  const putBack = async () => {
+    if (await loadout.write('clean.putBack', {}, undefined, (answer) => putBackText(answer as CleanPutBackResult))) setTried(interrupted.map((i) => i.path))
+  }
+
   const rowsIn = (key: StorageFilter) => {
     const { logs: l, caches: c } = filterStorage(logs, caches, key)
     return l.length + c.length
@@ -79,7 +89,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
     text: byteText(count[key].bytes),
   })
   const filesHint = (n: number) => (n > 0 ? fileText(n) : undefined)
-  const unread = logs.some((r) => r.state === 'unreadable') || (scan?.problems ?? []).length > 0
+  const unread = interrupted.length > 0 || logs.some((r) => r.state === 'unreadable') || (scan?.problems ?? []).length > 0
   const metrics = [
     metric('all', 'Can be moved', unread ? 'not all is counted' : undefined),
     metric('logs', 'Session logs', filesHint(count.logs.files), icon(MessagesSquare)),
@@ -109,7 +119,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
                     {scanning ? 'Scanning…' : 'Scan Again'}
                   </Button>
                   {!nothing && (
-                    <Button size="lg" disabled={!anyPicked || busy} onClick={(e) => e.detail < 2 && void move()}>
+                    <Button size="lg" disabled={!anyPicked || busy || interrupted.some((i) => !tried.includes(i.path))} onClick={(e) => e.detail < 2 && void move()}>
                       <Trash2 strokeWidth={1.75} />
                       {loadout.busy ? (progress ? progressText(progress) : 'Working…') : anyPicked ? `Move ${byteText(size.bytes)} to Trash` : 'Move to Trash'}
                     </Button>
@@ -117,6 +127,23 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
                 </div>
               </div>
               {error && <p className="text-destructive-text">These sizes may be out of date. {error}</p>}
+              {interrupted.length > 0 && (
+                <section className="flex items-center justify-between gap-4 rounded-xl border bg-card px-4 py-3" aria-label="Interrupted move">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <h2 className="font-medium">A move was cut short</h2>
+                    {interrupted.map(({ path, files }) => (
+                      <p key={path} className="text-xs break-words text-muted-foreground">
+                        {fileText(files)} {files === 1 ? 'is' : 'are'} held in <span className="font-mono text-2xs">{shortPath(path, home)}</span>
+                      </p>
+                    ))}
+                    <p className="text-xs text-muted-foreground">Put everything back before the next move. None of it is counted below.</p>
+                  </div>
+                  <Button variant="outline" className="shrink-0" disabled={busy} onClick={(e) => e.detail < 2 && void putBack()}>
+                    <Undo2 strokeWidth={1.75} />
+                    Put Files Back
+                  </Button>
+                </section>
+              )}
               <Problems problems={scan.problems ?? []} home={home} />
               {nothing ? (
                 <p className="text-muted-foreground">{unread ? 'Winch found nothing it can move.' : 'Nothing to move. Session logs older than 30 days and caches show here.'}</p>

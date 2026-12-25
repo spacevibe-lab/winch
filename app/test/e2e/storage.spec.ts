@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { editProcesses, editStatus } from '../activity-home'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
-import { addStorage, freeStorage, OLD_CLAUDE_LOG, trashed } from '../storage-home'
+import { addStorage, freeStorage, interruptMove, OLD_CLAUDE_LOG, trashed } from '../storage-home'
 
 let home: FixtureHome
 let app: ElectronApplication
@@ -138,4 +138,22 @@ test('names a folder it could not read instead of showing it as empty', async ()
   await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.claude/debug could not be read')
   await expect(metric(/^Can be moved/)).toHaveAccessibleName(/not all is counted/)
   for (const dir of closed) chmodSync(dir, 0o755) // so that the home can be removed
+})
+
+test('names the files of a move that was cut short, and puts them back', async () => {
+  const staging = interruptMove(home)
+  const log = join(home.dir, OLD_CLAUDE_LOG)
+  await open()
+  const notice = page.getByRole('region', { name: 'Interrupted move' })
+  await expect(notice).toContainText('1 file is held in ~/.spacevibe/clean/')
+  await tick('Session logs of Codex').click()
+  await expect(moveButton()).toBeDisabled()
+  expect(existsSync(log)).toBe(false) // the page only reads until it is asked
+  await notice.getByRole('button', { name: 'Put Files Back' }).click()
+  await expect(toast('Put back 1 file')).toBeVisible()
+  await expect(notice).toHaveCount(0)
+  expect(existsSync(log)).toBe(true)
+  expect(existsSync(staging)).toBe(false)
+  expect(trashed(home)).toEqual([])
+  await expect(moveButton()).toBeEnabled()
 })

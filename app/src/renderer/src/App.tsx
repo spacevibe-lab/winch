@@ -13,6 +13,7 @@ import { InboxPage } from './inbox/InboxPage'
 import { useInbox } from './inbox/use-inbox'
 import { LimitsPage } from './limits/LimitsPage'
 import { useLoadout } from './loadout'
+import { McpPage } from './mcp/McpPage'
 import { ALL_PAGES, type PageKey } from './pages'
 import { RulesPage } from './rules/RulesPage'
 import { SettingsPage } from './settings/SettingsPage'
@@ -81,6 +82,8 @@ export function App() {
             <ItemPage key={page} start={target?.page === page ? target.filter : undefined} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'hooks' ? (
             <HooksPage start={target?.page === 'hooks' ? target.selected : undefined} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'mcp' ? (
+            <McpPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} onOpenRules={() => setPage('rules')} />
           ) : page === 'limits' ? (
             <LimitsPage start={target?.page === 'limits' ? target.filter : undefined} />
           ) : page === 'usage' ? (

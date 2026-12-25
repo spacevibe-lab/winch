@@ -123,7 +123,12 @@ func StampOf(path string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixMilli(), 10), true
+	return StampFrom(info), true
+}
+
+// StampFrom is StampOf for a file already statted.
+func StampFrom(info fs.FileInfo) string {
+	return strconv.FormatInt(info.Size(), 10) + ":" + strconv.FormatInt(info.ModTime().UnixMilli(), 10)
 }
 
 // loadArchive reads the archive. A missing file is empty; anything else that cannot be read whole is an error.
@@ -167,6 +172,10 @@ func loadArchive(dataDir string) (map[string]ArchivedLog, error) {
 		}
 		if rec.HookDays == nil {
 			rec.HookDays = map[string]HookDays{}
+		}
+		// A record archived before ScanVersion 5 has no MCP use, and its log can no longer be read.
+		if rec.MCP == nil {
+			rec.MCP = map[string][]string{}
 		}
 		out[key] = ArchivedLog{file: cachedFile{V: a.V, Stamp: a.Stamp, CLI: a.CLI, Session: a.Session, First: a.First, Rec: rec}, Tokens: a.Tokens}
 	}
