@@ -13,14 +13,19 @@ import (
 // Mark replaces a masked value.
 const Mark = "•••"
 
-// rule is a pattern with three groups: the text kept before the value, the value, and the text kept after it.
-type rule struct{ re *regexp.Regexp }
+// rule is a pattern with three groups: the text kept before the value, the value, and the text kept after it. A value
+// that matches keep, or does not match need, is not a credential and stays.
+type rule struct{ re, keep, need *regexp.Regexp }
 
-// A value is quoted (the quotes go with it) or a run that stops at white space and quotes.
-const value = `"[^"]*"|'[^']*'|[^\s"'` + "`" + `]+`
+// quotedValue is a quoted value (the quotes go with it) and what is joined to it, as in 'a'b or "a"'b'. value is that or
+// a run that stops at white space and quotes; a backslash carries it over a space.
+const (
+	quotedValue = `(?:` + quoted + `|"[^"]*")` + wordTail
+	value       = quotedValue + `|(?:\\ |[^\s"'` + "`" + `])+`
+)
 
 // secretName ends a header, member, parameter or variable name that holds a credential. A bare "key" is not one.
-const secretName = `(?:(?:api|access|secret|auth|client|signing|routing|subscription|functions)[_-]?key|token|secret|password|passwd|credentials?)`
+const secretName = `(?:(?:api|access|secret|auth|client|signing|routing|subscription|functions)[_-]?key|token|secret|password|passwd|passphrase|credentials?)`
 
 // headerName also takes the names that mean a credential only in a header. "Authorization" has a rule of its own.
 const headerName = `(?:[a-z0-9_-]*(?:` + secretName + `|key|auth|signature|cookie|session-id))`
@@ -36,58 +41,74 @@ const (
 
 const (
 	headerFlag = `(?:^|\s)(?:-[a-z]*H|--header)[=\s\\]*?`
-	memberName = `(?:` + secretName + `|private[_-]?key|(?:x-[a-z0-9-]*|\b)auth)`
+	memberName = `(?:` + secretName + `|private[_-]?key|(?:\b|_)pass|(?:x-[a-z0-9-]*|\b)auth)`
 	urlPath    = `[a-z0-9/_@%.~-]+`
 )
 
 var rules = []rule{
 	// A quoted Authorization header, to its closing quote: some schemes take several parts (Token token="value").
-	{regexp.MustCompile(`(?i)(` + headerFlag + `\\?"(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inDouble + `)()`)},
-	{regexp.MustCompile(`(?i)(` + headerFlag + `'(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inSingle + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `\\?"(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `'(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inSingle + `)()`)},
 	// Authorization: <scheme> <value>, also as a JSON or shell assignment.
-	{regexp.MustCompile(`(?i)(\bauthorization["']?\s*[:=]\s*["']?(?:[a-z][a-z0-9._-]*\s+)?)([^\s"'` + "`" + `]+)()`)},
+	{re: regexp.MustCompile(`(?i)(\bauthorization["']?\s*[:=]\s*["']?(?:[a-z][a-z0-9._-]*\s+)?)([^\s"'` + "`" + `]+)()`)},
 	// A bare Bearer <value>.
-	{regexp.MustCompile(`(\b[Bb]earer\s+)([A-Za-z0-9._~+/=-]{6,})()`)},
-	// --token x, --password=x and the like; a value that starts with - is the next flag.
-	{regexp.MustCompile(`(?i)((?:^|\s)--(?:token|password|passwd|secret|api-key|apikey|access-token|auth)(?:=|\s+))("[^"]*"|'[^']*'|[^\s"'` + "`" + `-][^\s"'` + "`" + `]*)()`)},
-	// curl -u user:pass and --user user:pass; the user name stays.
-	{regexp.MustCompile(`(\bcurl\b[^|;&\n]*?\s(?:-u|--user)(?:=|\s+)["']?[^\s"':]*:)([^\s"']+)()`)},
+	{re: regexp.MustCompile(`(\b[Bb]earer\s+)([A-Za-z0-9._~+/=-]{6,})()`)},
+	// --token x, --password=x and the like; a value that starts with - is the next flag. Some programs take the long name
+	// after a single dash.
+	{re: regexp.MustCompile(`(?i)((?:^|\s)(?:--(?:token|password|passwd|passphrase|pass|secret|api-key|apikey|access-token|auth|oauth2-bearer)|-(?:token|password|passwd|passphrase|storepass|keypass))(?:=|(?:\\?\s)+))(` + quotedValue + `|[^\s"'` + "`" + `-](?:\\ |[^\s"'` + "`" + `])*)()`)},
 	// NAME=value where the environment-style NAME holds a secret word.
-	{regexp.MustCompile(`((?:^|[^A-Za-z0-9_])[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*=)(` + value + `)()`)},
+	{re: regexp.MustCompile(`((?:^|[^A-Za-z0-9_])[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*=)(` + value + `)()`)},
 	// scheme://user:password@host
-	{regexp.MustCompile(userinfo)},
+	{re: regexp.MustCompile(userinfo)},
+	// The short names, PWD only behind another word: PWD and OLDPWD are folders.
+	{re: regexp.MustCompile(`((?:^|[^A-Za-z0-9_])(?:(?:[A-Z0-9_]*_)?[A-Z0-9]*PASS|[A-Z0-9_]*PASSPHRASE|[A-Z0-9_]+_PWD)=)(` + value + `)()`), keep: count},
+	{re: regexp.MustCompile(`(?i)((?:\b|_)pass=)(` + quotedValue + `|[^\s"'` + "`" + `&=][^\s"'` + "`" + `&]*)()`), keep: count},
+	{re: regexp.MustCompile(`(?i)([;?&]\s*pwd=)([^\s"'` + "`" + `&;/~.][^\s"'` + "`" + `&;]*)()`)},
 	// curl -H "X-API-Key: value", --header and joined short flags (-sSH); then the same without quotes.
-	{regexp.MustCompile(`(?i)(` + headerFlag + `\\?"` + headerName + `:\s*` + scheme + `)(` + inDouble + `)()`)},
-	{regexp.MustCompile(`(?i)(` + headerFlag + `'` + headerName + `:\s*` + scheme + `)(` + inSingle + `)()`)},
-	{regexp.MustCompile(`(?i)(` + headerFlag + headerName + `:)([^\s"'` + "`" + `]+)()`)},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `\\?"` + headerName + `:\s*` + scheme + `)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `'` + headerName + `:\s*` + scheme + `)(` + inSingle + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + headerName + `:)([^\s"'` + "`" + `]+)()`)},
 	// X-API-Key:value as an argument of its own, as HTTPie takes it.
-	{regexp.MustCompile(`(?i)((?:^|[\s"'])x-` + headerName + `:\s*` + scheme + `)([^\s"'` + "`" + `]+)()`)},
+	{re: regexp.MustCompile(`(?i)((?:^|[\s"'])x-` + headerName + `:\s*` + scheme + `)([^\s"'` + "`" + `]+)()`)},
 	// "api_key": "value", also with the quotes escaped inside a double-quoted argument.
-	{regexp.MustCompile(`(?i)("[a-z0-9_.-]*` + memberName + `\\?"\s*:\s*\\?"` + scheme + `)(` + inDouble + `)()`)},
-	{regexp.MustCompile(`(?i)('[a-z0-9_.-]*` + memberName + `'\s*:\s*')(` + inSingle + `)()`)},
+	{re: regexp.MustCompile(`(?i)("[a-z0-9_.-]*` + memberName + `\\?"\s*:\s*\\?"` + scheme + `)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)('[a-z0-9_.-]*` + memberName + `'\s*:\s*')(` + inSingle + `)()`)},
 	// api_key=value in any case: a query parameter, a form field, a setting or a flag such as --client-secret=value.
-	{regexp.MustCompile(`(?i)(` + secretName + `=)("[^"]*"|'[^']*'|[^\s"'` + "`" + `&=][^\s"'` + "`" + `&]*)()`)},
+	{re: regexp.MustCompile(`(?i)(` + secretName + `=)(` + quotedValue + `|[^\s"'` + "`" + `&=][^\s"'` + "`" + `&]*)()`)},
 	// --client-secret value; a value that starts with - is the next flag.
-	{regexp.MustCompile(`(?i)((?:^|\s)--[a-z0-9-]*-` + secretName + `\s+)("[^"]*"|'[^']*'|[^\s"'` + "`" + `-][^\s"'` + "`" + `]*)()`)},
+	{re: regexp.MustCompile(`(?i)((?:^|\s)--[a-z0-9-]*-` + secretName + `(?:\\?\s)+)(` + quotedValue + `|[^\s"'` + "`" + `-](?:\\ |[^\s"'` + "`" + `])*)()`)},
 	// Names that mean a credential only in a query string.
-	{regexp.MustCompile(`(?i)([?&](?:key|sig|signature|auth)=)([^\s"'` + "`" + `&]+)()`)},
+	{re: regexp.MustCompile(`(?i)([?&](?:key|sig|signature|auth)=)([^\s"'` + "`" + `&]+)()`)},
 	// Webhook addresses, where the path is the credential.
-	{regexp.MustCompile(`(?i)(\bhooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/)(` + urlPath + `)()`)},
-	{regexp.MustCompile(`(?i)(\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/[^\s/"']+/)(` + urlPath + `)()`)},
-	{regexp.MustCompile(`(?i)(\bapi\.telegram\.org/(?:file/)?bot)(\d+:[a-z0-9_-]+)()`)},
-	{regexp.MustCompile(`(?i)(\bwebhook\.office\.com/webhookb2/)(` + urlPath + `)()`)},
-	{regexp.MustCompile(`(?i)(\bhooks\.zapier\.com/hooks/catch/)(` + urlPath + `)()`)},
-	{regexp.MustCompile(`(?i)(\bmaker\.ifttt\.com/trigger/[^\s"']+/with/key/)(` + urlPath + `)()`)},
+	{re: regexp.MustCompile(`(?i)(\bhooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/)(` + urlPath + `)()`)},
+	{re: regexp.MustCompile(`(?i)(\bdiscord(?:app)?\.com/api/(?:v\d+/)?webhooks/[^\s/"']+/)(` + urlPath + `)()`)},
+	{re: regexp.MustCompile(`(?i)(\bapi\.telegram\.org/(?:file/)?bot)(\d+:[a-z0-9_-]+)()`)},
+	{re: regexp.MustCompile(`(?i)(\bwebhook\.office\.com/webhookb2/)(` + urlPath + `)()`)},
+	{re: regexp.MustCompile(`(?i)(\bhooks\.zapier\.com/hooks/catch/)(` + urlPath + `)()`)},
+	{re: regexp.MustCompile(`(?i)(\bmaker\.ifttt\.com/trigger/[^\s"']+/with/key/)(` + urlPath + `)()`)},
+	{re: regexp.MustCompile(`(?i)(\bhook\.[a-z0-9-]+\.make\.com/)(` + urlPath + `)()`)},
+	// A webhook address on any other host (Mattermost, Rocket.Chat, n8n, Home Assistant, Lark): what follows a hook,
+	// hooks, webhook or webhooks folder, when it holds an id of 16 characters or more, with a digit. A name with an extension is a file, one without a digit
+	// a page.
+	{re: regexp.MustCompile(`(?i)(\bhttps?://[^\s"'/]+/(?:[^\s"'?#]*/)?(?:web)?hooks?(?:-test)?/)((?:[a-z0-9_-]{1,15}/)*[a-z0-9_-]{16,}(?:/[a-z0-9_-]+)*)([^a-z0-9_.-]|$)`), need: digit},
 	// Token prefixes, so a pasted key is masked wherever it sits.
-	{regexp.MustCompile(`()(\bsk-[A-Za-z0-9_-]{16,}|\bgh[oprsu]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[a-z]-[A-Za-z0-9-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bglpat-[A-Za-z0-9_-]{16,}|\bnpm_[A-Za-z0-9]{36}\b|\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}|\bAIza[A-Za-z0-9_-]{35}|\bAKIA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})()`)},
+	{re: regexp.MustCompile(`()(\bsk-[A-Za-z0-9_-]{16,}|\bgh[oprsu]_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[a-z]-[A-Za-z0-9-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bglpat-[A-Za-z0-9_-]{16,}|\bnpm_[A-Za-z0-9]{36}\b|\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}|\bAIza[A-Za-z0-9_-]{35}|\bAKIA[0-9A-Z]{16}\b|\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})()`)},
 }
 
-const userinfo = `(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/@:"']+:)([^\s/"']+)(@)`
+// The user name can be empty, as in redis://:password@host.
+const userinfo = `(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/@:"']*:)([^\s/"']+)(@)`
 
-var userinfoRule = rule{regexp.MustCompile(userinfo)}
+var (
+	// count is what PASS and pass hold when they are a number or a switch, and a folder a command finds.
+	count = regexp.MustCompile(`^(?:\d{1,3}|true|false|yes|no|"\$\(pwd\)");?$`)
+	digit = regexp.MustCompile(`\d`)
+)
+
+var userinfoRule = rule{re: regexp.MustCompile(userinfo)}
 
 // Command masks the credentials in a command line or a line of error output.
 func Command(text string) string {
+	text = maskTools(text)
 	for _, r := range rules {
 		text = r.apply(text)
 	}
@@ -109,9 +130,7 @@ func (r rule) apply(text string) string {
 	last := 0
 	for _, m := range matches {
 		v := text[m[4]:m[5]]
-		// A shell variable reference holds no secret, nor does a value that is only the wildcard of a permission rule, and
-		// a mark is already masked.
-		if v == "*" || strings.HasPrefix(v, "$") || strings.HasPrefix(v, Mark) {
+		if holdsNoSecret(v) || r.keep != nil && r.keep.MatchString(v) || r.need != nil && !r.need.MatchString(v) {
 			continue
 		}
 		b.WriteString(text[last:m[4]])
@@ -120,4 +139,20 @@ func (r rule) apply(text string) string {
 	}
 	b.WriteString(text[last:])
 	return b.String()
+}
+
+// quotedVariable is a value that is one shell variable in double quotes; defaultValue a variable with a literal to use
+// when it is not set.
+var (
+	quotedVariable = regexp.MustCompile(`^\\?"\$(?:\w+|\{\w+\})\\?"$`)
+	defaultValue   = regexp.MustCompile(`^\$\{\w+:?[-=][^$}]`)
+)
+
+// holdsNoSecret: a shell variable reference ($'x' is a string), an empty string, the wildcard of a permission rule, or a mark already set.
+func holdsNoSecret(v string) bool {
+	switch {
+	case v == "*", v == `""`, v == `''`, strings.HasPrefix(v, Mark), quotedVariable.MatchString(v):
+		return true
+	}
+	return strings.HasPrefix(v, "$") && !strings.HasPrefix(v, "$'") && !defaultValue.MatchString(v)
 }

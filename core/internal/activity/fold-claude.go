@@ -107,21 +107,24 @@ func claudeAssistant(st *logState, r jv) {
 			CacheWriteLong: tokenCount(u.field("cache_creation").field("ephemeral_1h_input_tokens")),
 			CacheRead:      tokenCount(u.field("cache_read_input_tokens")),
 		}
-		messageID, ok := m.field("id").str()
+		id, ok := m.field("id").str()
 		if !ok {
-			if messageID, ok = r.field("uuid").str(); !ok {
-				messageID = "undefined"
-			}
+			id, ok = r.field("uuid").str()
+		}
+		messageID := id
+		if !ok {
+			messageID = "undefined"
 		}
 		key := st.model + ":" + messageID
 		prev := st.claudeUsageSeen[key]
 		metric, _ := st.metrics.Get(st.model)
-		metric.Input += math.Max(0, values.Input-prev.Input)
-		metric.Output += math.Max(0, values.Output-prev.Output)
-		metric.CacheWrite += math.Max(0, values.CacheWrite-prev.CacheWrite)
-		metric.CacheWriteLong += math.Max(0, values.CacheWriteLong-prev.CacheWriteLong)
-		metric.CacheRead += math.Max(0, values.CacheRead-prev.CacheRead)
-		st.metrics.Set(st.model, metric)
+		added := usage{
+			Input: math.Max(0, values.Input-prev.Input), Output: math.Max(0, values.Output-prev.Output),
+			CacheWrite: math.Max(0, values.CacheWrite-prev.CacheWrite), CacheWriteLong: math.Max(0, values.CacheWriteLong-prev.CacheWriteLong),
+			CacheRead: math.Max(0, values.CacheRead-prev.CacheRead),
+		}
+		st.metrics.Set(st.model, addUsage(metric, added))
+		st.used(st.model, id, at, added)
 		st.claudeUsageSeen[key] = usage{
 			Input: math.Max(values.Input, prev.Input), Output: math.Max(values.Output, prev.Output),
 			CacheWrite: math.Max(values.CacheWrite, prev.CacheWrite), CacheWriteLong: math.Max(values.CacheWriteLong, prev.CacheWriteLong),

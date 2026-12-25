@@ -17,6 +17,7 @@ import (
 	"winch.spacevibe.dev/core/internal/roots"
 	"winch.spacevibe.dev/core/internal/rpc"
 	"winch.spacevibe.dev/core/internal/rules"
+	"winch.spacevibe.dev/core/internal/tokens"
 	"winch.spacevibe.dev/core/internal/usage"
 )
 
@@ -27,6 +28,7 @@ type Services struct {
 	roots     roots.Roots
 	inventory *inventory.Service
 	usage     *usage.Scanner
+	tokens    *tokens.Service
 	activity  *activity.Service
 	mutate    *mutate.Service
 	rules     *rules.Service
@@ -55,7 +57,7 @@ func New(cfg config.Config, r roots.Roots, adapter proc.Adapter, log io.Writer) 
 	rs.Discover = inv.RefreshProjects
 	act := activity.NewService(r, adapter, activity.DefaultOptions(), nil)
 	s := &Services{
-		cfg: cfg, roots: r, inventory: inv, usage: scanner, activity: act,
+		cfg: cfg, roots: r, inventory: inv, usage: scanner, tokens: tokens.NewService(r), activity: act,
 		mutate: mutate.NewService(r), rules: rs, findings: findings.NewService(r),
 		clean: clean.NewService(r, scanner, act.Read, processLister(adapter), adapter.Measurable()), now: time.Now, log: log,
 	}

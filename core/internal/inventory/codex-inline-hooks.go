@@ -16,36 +16,56 @@ import (
 // Codex loads the hooks of both hooks.json and the [hooks] tables of config.toml (codex-rs/hooks/src/engine/discovery.rs).
 // Winch never writes config.toml, so the hooks found there are not removable.
 
-// codexInlineHooks are the hooks of config.toml. complete is false when some could not be read; a problem line says so.
-func codexInlineHooks(root string, problems *[]string, otherTypes *int) (hooks []Hook, complete bool) {
-	file := filepath.Join(root, "config.toml")
-	data, ok := readData(file, maxJSONBytes+1)
-	if !ok {
-		if fsx.PathPresence(file) == fsx.Missing {
-			return nil, true
-		}
-		*problems = append(*problems, file+" cannot be read, so the hooks in it cannot be shown.")
+// codexConfig is a config.toml of Codex: the global one or a project's.
+type codexConfig struct {
+	file, text string
+	doc        toml.Document
+	// reason finishes the sentence about a file that is there but was not read; "" when it is missing or was read.
+	reason string
+}
+
+func readCodexConfig(root string) codexConfig {
+	c := codexConfig{file: filepath.Join(root, "config.toml")}
+	data, ok := readData(c.file, maxJSONBytes+1)
+	switch {
+	case !ok && fsx.PathPresence(c.file) != fsx.Missing:
+		c.reason = "cannot be read"
+	case len(data) > maxJSONBytes:
+		c.reason = "is too large to read"
+	case ok:
+		c.text = strings.TrimPrefix(textjs.Repair(string(data)), "\ufeff")
+		c.doc = toml.Read(c.text)
+	}
+	return c
+}
+
+// codexInlineHooks are the hooks of a config.toml. project is nil for the global one. complete is false when some could not be
+// read; a problem line says so.
+func codexInlineHooks(c codexConfig, project *string, problems *[]string, otherTypes *int) (hooks []Hook, complete bool) {
+	if c.reason != "" {
+		*problems = append(*problems, c.file+" "+c.reason+", so the hooks in it cannot be shown.")
 		return nil, false
 	}
-	if len(data) > maxJSONBytes {
-		*problems = append(*problems, file+" is too large to read, so the hooks in it cannot be shown.")
-		return nil, false
-	}
-	text := strings.TrimPrefix(textjs.Repair(string(data)), "\ufeff")
-	doc := toml.Read(text)
-	config, complete := hooksOfTOML(doc)
+	config, complete := tableOfTOML(c.doc, "hooks")
 	// A line the reader skipped can be the header of a hook.
-	complete = complete && (doc.SkippedLines == 0 || !strings.Contains(text, "hooks"))
+	complete = complete && (c.doc.SkippedLines == 0 || !strings.Contains(c.text, "hooks"))
 	if !complete {
-		*problems = append(*problems, file+" could not be understood completely, so some hooks in it may not be shown.")
+		*problems = append(*problems, c.file+" could not be understood completely, so some hooks in it may not be shown.")
 	}
-	hooks = parseHooks(config, Codex, nil, file, nil, problems, otherTypes)
+	if project != nil {
+		return readOnlyHooks(codexHookFile(config, nil, c.file, project, problems, otherTypes)), complete
+	}
+	return readOnlyHooks(parseHooks(config, Codex, nil, c.file, nil, problems, otherTypes)), complete
+}
+
+// readOnlyHooks are hooks of a file Winch never writes. The same hook can stand in another file too, and an id names one of
+// them, so the file is part of the id.
+func readOnlyHooks(hooks []Hook) []Hook {
 	for i := range hooks {
 		hooks[i].Removable = false
-		// The same hook can stand in hooks.json too, and an id names one of them.
-		hooks[i].ID = string(Codex) + ":hook:" + hashes.Sha(hooks[i].ID+"|"+file)
+		hooks[i].ID = string(Codex) + ":hook:" + hashes.Sha(hooks[i].ID+"|"+hooks[i].File)
 	}
-	return hooks, complete
+	return hooks
 }
 
 // tomlNode is a table, an array of tables, or a value.
@@ -98,19 +118,20 @@ func (n *tomlNode) json() ojson.Value {
 	return ojson.Object(members...)
 }
 
-// hooksOfTOML is {"hooks": …} as hooks.json holds it, whichever way the tables are written. complete is false when a
+// tableOfTOML is {"<name>": …} as a JSON file would hold it, whichever way the tables are written. complete is false when a
 // value under it could not be read.
-func hooksOfTOML(doc toml.Document) (config ojson.Value, complete bool) {
+func tableOfTOML(doc toml.Document, name string) (config ojson.Value, complete bool) {
 	root := &tomlNode{}
 	complete = true
-	inHooks := func(path []string) bool { return len(path) > 0 && path[0] == "hooks" }
+	inTable := func(path []string) bool { return len(path) > 0 && path[0] == name }
 	header := 0
 	table := root
-	for _, e := range doc.Entries {
-		// Every header up to this entry, also one that nothing stands under: [[hooks.Stop]] before [[hooks.Stop.hooks]].
-		for ; header < len(doc.Tables) && doc.Tables[header].Line < e.Line; header++ {
+	// headersUntil adds every header before a line, also one that nothing stands under: [[hooks.Stop]] before
+	// [[hooks.Stop.hooks]], or [plugins."a@b"] alone.
+	headersUntil := func(line int) {
+		for ; header < len(doc.Tables) && doc.Tables[header].Line < line; header++ {
 			h := doc.Tables[header]
-			if !inHooks(h.Path) {
+			if !inTable(h.Path) {
 				continue
 			}
 			table = root.at(h.Path)
@@ -118,9 +139,12 @@ func hooksOfTOML(doc toml.Document) (config ojson.Value, complete bool) {
 				table.items = append(table.items, &tomlNode{})
 			}
 		}
+	}
+	for _, e := range doc.Entries {
+		headersUntil(e.Line)
 		switch {
-		case inHooks(e.Table):
-		case len(e.Table) == 0 && inHooks(e.KeyPath):
+		case inTable(e.Table):
+		case len(e.Table) == 0 && inTable(e.KeyPath):
 			table = root
 		default:
 			continue
@@ -132,6 +156,7 @@ func hooksOfTOML(doc toml.Document) (config ojson.Value, complete bool) {
 		value := jsonOfTOML(*e.Value)
 		table.at(e.KeyPath).value = &value
 	}
+	headersUntil(math.MaxInt)
 	return root.json(), complete
 }
 

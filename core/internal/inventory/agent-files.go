@@ -42,15 +42,22 @@ func agentExtension(cli CLI) string {
 
 // claudeAgent is the name and description of an agent .md, and whether Claude Code loads it. ignored says why not; it is
 // empty for a file without a header, which Claude Code takes for documentation. A plugin's file loads without a name, under
-// its file name, and is not held to the other rules, which are documented for user and project files.
+// its file name, and is not held to the other rules, which are documented for user and project files. It also loads with a
+// header YAML refuses, but then nothing in the header counts.
 func claudeAgent(text, fileName string, plugin bool) (name, description, ignored string, ok bool) {
 	fields := ParseFrontmatter(text)
 	name, description = fields["name"], fields["description"]
+	lines, header := headerLines(text)
+	refused := header && yamlRefuses(lines)
 	switch {
+	case plugin && refused:
+		return fileName, "", "", true
+	case refused:
+		return "", "", "its header is not valid YAML", false
 	case plugin:
 		return nonEmpty(name, fileName), description, "", true
 	case name == "":
-		if _, header := headerLines(text); header {
+		if header {
 			ignored = "it has no name"
 		}
 		return "", "", ignored, false
