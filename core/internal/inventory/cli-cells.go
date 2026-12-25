@@ -245,6 +245,16 @@ func (u unreadableKinds) markIf(cond bool, cli CLI, kinds ...Kind) unreadableKin
 	return u.mark(cli, kinds...)
 }
 
+// and is u with the kinds of other added.
+func (u unreadableKinds) and(other unreadableKinds) unreadableKinds {
+	for cli, kinds := range other {
+		for kind := range kinds {
+			u = u.mark(cli, kind)
+		}
+	}
+	return u
+}
+
 func (u unreadableKinds) has(cli CLI, kind Kind) bool { return u[cli][kind] }
 
 // wire is u for loadout.rows: the kinds per CLI in a fixed order, nil when everything was read.

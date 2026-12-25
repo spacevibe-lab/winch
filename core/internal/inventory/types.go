@@ -274,6 +274,9 @@ type Snapshot struct {
 	// unreadable is what the reader could not look at, per CLI and kind; it turns a Missing cliCell into
 	// unknown. Not on the wire: Problems says the same in words.
 	unreadable unreadableKinds
+	// unreadFiles is, per CLI and kind, that a single skill or subagent file could not be read. Which row it belongs to is
+	// not known, so no cell changes; loadout.rows says it in Unreadable.
+	unreadFiles unreadableKinds
 	// folders are the global folders and hook files of each CLI whose root is there, with their readers. Not on
 	// the inventory.read wire: loadout.rows turns them into its folder table (readers-map.go).
 	folders []Folder
