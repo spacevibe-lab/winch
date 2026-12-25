@@ -48,18 +48,21 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
 
   return (
     <div ref={box} className="@container/list">
-      <div className="flex h-9 items-center gap-4 border-b px-3 text-xs text-muted-foreground">
-        <span className={VERDICT}>Verdict</span>
-        <span className="min-w-0 flex-1">Rule</span>
-        <span className={COVERS}>Covers</span>
-        <span className={cn(ACTIONS, 'w-22')} />
-      </div>
+      {rows.length > 0 && (
+        <div className="flex h-9 items-center gap-4 border-b px-3 text-xs text-muted-foreground">
+          <span className={VERDICT}>Verdict</span>
+          <span className="min-w-0 flex-1">Rule</span>
+          <span className={COVERS}>Covers</span>
+          <span className={cn(ACTIONS, 'w-22')} />
+        </div>
+      )}
       <div className="flex flex-col gap-6 pt-4">
         {sections.map(({ file, rows: own }) => (
           <section key={file.key} aria-label={file.name}>
             <div data-current={file.key === selectedFile} className="flex h-9 items-center gap-2 rounded-xl px-3 ring-inset data-[current=true]:bg-card data-[current=true]:ring-1 data-[current=true]:ring-tile-line">
               <SourceIcon source={file.scope === 'global' ? 'global' : 'project'} className="size-3.5 text-muted-foreground" />
               <h2 className={cn(GROUP_TITLE, 'max-w-3/5 shrink-0 truncate')} title={file.name}>{file.name}</h2>
+              {file.known && <span className="shrink-0 text-muted-foreground tabular-nums">{own.length}</span>}
               <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={short(file.path)}>{short(file.shownPath)}</span>
               <span className="ml-auto flex shrink-0 items-center pl-2 text-xs text-muted-foreground">
                 {file.known ? (
@@ -106,7 +109,10 @@ export function RuleList({ sections, selectedRow, selectedFile, busy, short, onS
                         )}
                       </span>
                       <span className="min-w-0 flex-1 truncate font-mono text-xs" title={row.rule}>{row.rule}</span>
-                      <span className={COVERS} title={row.covers[0]}>{row.covers[0]}</span>
+                      <span className={COVERS} title={row.covers.join(' · ')}>
+                        {row.covers[0]}
+                        {row.covers.length > 1 && ` +${row.covers.length - 1}`}
+                      </span>
                       <span className={cn(ACTIONS, 'w-22', ROW_ACTIONS)}>
                         {row.verdict === 'allow' && <RowAction label="Change to Ask" hint="Change to Ask" icon={<MessageCircleQuestionMark />} busy={busy} onClick={() => onAsk(row)} />}
                         <RowAction label={`Remove ${row.rule}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(row)} />
