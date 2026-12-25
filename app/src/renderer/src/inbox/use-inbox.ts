@@ -36,7 +36,7 @@ export interface Inbox {
   reload(): void
 }
 
-function useSource<T>(read: () => Promise<T>): [Source<T>, () => Promise<void>] {
+function useSource<T>(read: () => Promise<T>): [Source<T>, () => Promise<void>, () => void] {
   const [source, setSource] = useState<Source<T>>(NOTHING)
   const latest = useRef(0)
   const ask = useRef(read)
@@ -50,16 +50,21 @@ function useSource<T>(read: () => Promise<T>): [Source<T>, () => Promise<void>] 
       if (turn === latest.current) setSource((s) => ({ ...s, error }))
     }
   }, [])
-  return [source, run]
+  // An answer still on its way is for the state before, so it is dropped too.
+  const forget = useCallback(() => {
+    latest.current++
+    setSource(NOTHING)
+  }, [])
+  return [source, run, forget]
 }
 
 export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
-  const { rows, registry, busy, scanning, scanError } = loadout
+  const { rows, registry, busy, scanning, scanError, loadError, moves } = loadout
   const rules = useRules(loadout)
   const [kept, readKept] = useSource(async () => (await window.winch.call<{ kept: string[] }>('findings.kept')).kept)
   const [limits, readLimits] = useSource<LimitsEntry[]>(async () => (await window.winch.call<LimitsResult>('limits.read')).limits)
   const [activity, readActivity] = useSource(() => window.winch.call<ActivityReport>('activity.read'))
-  const [storage, readStorage] = useSource(() => window.winch.call<CleanScan>('clean.scan'))
+  const [storage, readStorage, forgetStorage] = useSource(() => window.winch.call<CleanScan>('clean.scan'))
   const [behind, setBehind] = useState(false)
   const scannedAt = useRef(0)
 
@@ -77,24 +82,26 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
     scannedAt.current = Date.now()
     void readStorage()
   }, [readStorage])
-  const wasActive = useRef(active)
   useEffect(() => {
-    // A write on another page can have moved what the last scan counted.
-    if (busy && !active) scannedAt.current = 0
+    if (moves === 0) return
+    scannedAt.current = 0
+    forgetStorage()
+  }, [moves, forgetStorage])
+  // `rows` again: the window came back. Never on the timer below (clean.md).
+  useEffect(() => {
     if (active && !busy) scanStorage()
   }, [active, busy, rows, scanStorage])
+
+  const wasActive = useRef(active)
 
   useEffect(() => {
     if (!active) return void (wasActive.current = false)
     const read = () => void Promise.all([readLimits(), readActivity()])
     if (!wasActive.current) read()
     wasActive.current = true
-    const timer = setInterval(() => {
-      read()
-      scanStorage()
-    }, EVERY_MS)
+    const timer = setInterval(read, EVERY_MS)
     return () => clearInterval(timer)
-  }, [active, readLimits, readActivity, scanStorage])
+  }, [active, readLimits, readActivity])
 
   const claude = rows?.roots.claude
   const files = useMemo(() => (claude && rules.snapshots ? buildFiles(rules.snapshots, `${claude}/settings.json`) : []), [claude, rules.snapshots])
@@ -133,13 +140,16 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
     limits.error && `Limits could not be read. ${limits.error}`,
     activity.error && `Open sessions could not be read. ${activity.error}`,
     storage.error && `Old logs and caches could not be measured. ${storage.error}`,
-    kept.error && `What you kept could not be read, so every finding shows as open. ${kept.error}`,
+    kept.error && `What you kept could not be read${kept.data ? ' again, so this list can be out of date' : ', so every finding shows as open'}. ${kept.error}`,
   ].filter((text): text is string => Boolean(text))
   const unseen = activity.data && missingSessions(activity.data)
   const problems = [...new Set([...problemsOf(loadout), ...files.flatMap((f) => f.problems), ...(unseen ? [unseen] : []), ...(storage.data?.problems ?? [])])]
   const unread = (kind: 'skill' | 'agent' | 'hook') => Object.values(rows?.unreadable ?? {}).some((kinds) => kinds.includes(kind))
   const noLogs = logs || scanFailed
-  const items = unread('skill') || unread('agent')
+  const items = loadError !== null || unread('skill') || unread('agent')
+  // Claude Code at a permission prompt looks like a long tool run, so a session the core cannot place may be waiting.
+  const maybeWaits = activity.data?.sessions.some((s) => s.state === 'unmeasurable')
+  const lockUnknown = storage.data?.clis.some(({ locks }) => [locks.logs, locks.caches].some((lock) => lock?.reason === 'processUnknown'))
 
   return {
     open: findings.filter((f) => !isKept(f)),
@@ -152,10 +162,10 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
     errors,
     problems,
     unknown: {
-      control: noLogs || rules.error !== null || !rules.snapshots || files.some((f) => !f.known) || unread('hook'),
+      control: noLogs || loadError !== null || rules.error !== null || !rules.snapshots || files.some((f) => !f.known) || unread('hook'),
       balance: !rows || items,
-      watch: !limits.data || limits.error !== null || limits.data.some((l) => l.state === 'unreadable') || !activity.data || activity.error !== null || Boolean(unseen),
-      clean: noLogs || items || !storage.data || storage.error !== null || (storage.data.problems ?? []).length > 0,
+      watch: !limits.data || limits.error !== null || limits.data.some((l) => l.state === 'unreadable') || !activity.data || activity.error !== null || Boolean(unseen) || Boolean(maybeWaits),
+      clean: noLogs || items || !storage.data || storage.error !== null || (storage.data.problems ?? []).length > 0 || Boolean(lockUnknown),
     },
     reload: () => {
       void loadout.reload()

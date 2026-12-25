@@ -3,7 +3,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { editStatus } from '../activity-home'
+import { editProcesses, editStatus } from '../activity-home'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
 import { addFindings, clearHome } from '../inbox-home'
 import { launchApp } from '../launch'
@@ -82,8 +82,9 @@ test('Keep takes a finding off the list for good, and Undo and Stop Keeping brin
   const all = await page.getByRole('main').getByRole('listitem').count()
   const gap = 'Skills missing in Codex'
   await row(gap).hover()
-  await button(`Keep ${gap}`).click()
+  await button(`Keep ${gap}`).dblclick() // the second click must not reach the row under it, which opens Skills
   await expect(row(gap)).toHaveCount(0)
+  await expect(page.locator('main h1')).toHaveText('Inbox')
   await expect(page.locator('[data-slot="sidebar-menu-badge"]')).toHaveText(String(all - 1))
   expect(kept()).toHaveLength(1)
   await button('Undo').click()
@@ -160,7 +161,40 @@ test('shows every finding when the Keep list cannot be read, and does not offer 
   await expect(page.getByText(/^What you kept could not be read/)).toBeVisible()
   await expect(page.getByRole('main').getByRole('listitem').first()).toBeVisible()
   await expect(page.getByRole('button', { name: /^Keep / })).toHaveCount(0)
+  await button('Kept').click()
+  await expect(page.getByText('What you kept is not known.')).toBeVisible()
   expect(readFileSync(file, 'utf8')).toBe('{broken')
+})
+
+test('measures logs and caches again when a move to the Trash is undone', async () => {
+  addFindings(home)
+  await open()
+  await row('Old logs and caches').getByRole('button').first().click()
+  await page.getByRole('checkbox', { name: /catalog|cache/i }).first().click()
+  await page.getByRole('button', { name: /^Move/ }).click()
+  await expect(button('Undo')).toBeVisible()
+  await goTo('Inbox')
+  await expect(page.getByText(/^From your agents' files and logs/)).toBeVisible()
+  await expect(row('Old logs and caches')).toHaveCount(0)
+  await button('Undo').click()
+  await expect(row('Old logs and caches')).toBeVisible()
+})
+
+test('does not say 0 for a session that may be waiting, or once the files cannot be read again', async () => {
+  clearHome(home)
+  editStatus(home, 41002, { status: 'idle' })
+  editProcesses(home, (list) => (list.alive = [41002]))
+  await open()
+  await expect(page.getByText('Nothing needs you.')).toBeVisible()
+  // A state the core cannot place, as a permission prompt is.
+  editStatus(home, 41002, { status: 'odd' })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(metric('Watch: not known')).toBeVisible()
+  await expect(page.getByText('Nothing needs you.')).toHaveCount(0)
+  await expect(metric('Control: 0')).toBeVisible()
+  await app.evaluate(({ ipcMain }) => ipcMain.removeHandler('core:call'))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(metric('Control: not known')).toBeVisible()
 })
 
 test('follows a session that starts to wait while the page is open', async () => {

@@ -26,9 +26,15 @@ export type Target =
   | { page: 'storage' }
 
 export type FindingKind = 'hook' | 'rule' | 'skill' | 'agent' | 'session' | 'limit' | 'storage'
+// What Keep stores is `as`, then `@` and `mark` where the finding can become another one; the core never reads it.
+export interface KeepId {
+  as: string
+  mark: string | null
+  covers: (kept: string) => boolean // whether a mark kept earlier is still for this finding
+}
 export interface Finding {
-  id: string // what Keep stores; the core never reads it
-  stamp: { at: number; within: number } | null // seconds: see `keptAs`
+  id: string // of the row
+  keep: KeepId
   job: Job
   kind: FindingKind
   name: string
@@ -56,8 +62,27 @@ export function hash(text: string): string {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36)
 }
 
-const WAIT_WITHIN = 60 // the core reports how long ago the log was written, so the moment moves a little with each read
+const plain = (id: string): KeepId => ({ as: id, mark: null, covers: () => true })
+// A moment in seconds. The same one can move a little between two reads.
+const moment = (as: string, at: number, within: number): KeepId => ({ as, mark: String(Math.round(at)), covers: (kept) => Math.abs(Number(kept) - at) <= within })
+const WAIT_WITHIN = 10 // the core reports how long ago the log was written, and the answer takes a while to arrive
 const RESET_WITHIN = 10 * 60
+
+// A list of names: a few characters for each, so that it stays kept while it only gets shorter. Too long for the core's 1024
+// bytes, it is one hash and any change ends it.
+const PART = 4
+const MOST_PARTS = 200
+function names(as: string, keys: string[]): KeepId {
+  if (keys.length > MOST_PARTS) {
+    const whole = `all:${hash([...keys].sort().join('\n'))}`
+    return { as, mark: whole, covers: (kept) => kept === whole }
+  }
+  const parts = keys.map((key) => hash(key).slice(-PART).padStart(PART, '0')).sort()
+  return { as, mark: parts.join(''), covers: (kept) => {
+    const had = new Set(kept.match(/.{4}/g))
+    return !kept.startsWith('all:') && parts.every((p) => had.has(p))
+  } }
+}
 // Smaller than this, old logs and caches are not worth a decision.
 export const STORAGE_FROM = 100_000_000
 
@@ -69,7 +94,6 @@ function hookFindings(rows: HookRow[]): Finding[] {
   const base = (row: HookRow) => {
     const source = hookSource(row)
     return {
-      stamp: null,
       job: 'control' as const,
       kind: 'hook' as const,
       name: row.name,
@@ -85,6 +109,7 @@ function hookFindings(rows: HookRow[]): Finding[] {
     return {
       ...base(row),
       id: `hook-script:${hash(row.key)}`,
+      keep: plain(`hook-script:${hash(row.key)}`),
       why: `Called ${eventText(row.event) || `on ${row.event}`}, but its ${one ? 'script is' : 'scripts are'} missing`,
       state: { icon: 'missing', text: 'Missing', hint: one ? 'Its script is missing' : 'Its scripts are missing', tone: 'warn' },
       hook: row,
@@ -93,6 +118,7 @@ function hookFindings(rows: HookRow[]): Finding[] {
   const failing = rows.filter((r) => r.missingScripts.length === 0 && weekErrors(r) > 0).sort((a, b) => weekErrors(b) - weekErrors(a)).map((row): Finding => ({
     ...base(row),
     id: `hook-errors:${hash(row.key)}`,
+    keep: plain(`hook-errors:${hash(row.key)}`),
     why: 'Errors in the last 7 days',
     state: { icon: 'errors', text: `${weekErrors(row)} / ${weekRuns(row)}`, hint: `${things(weekErrors(row), 'error')} in ${things(weekRuns(row), 'run')}, last 7 days`, tone: 'warn' },
     hook: null,
@@ -102,7 +128,7 @@ function hookFindings(rows: HookRow[]): Finding[] {
 
 const ruleFinding = (row: RuleRow): Finding => ({
   id: `rule:${hash(row.key)}`,
-  stamp: null,
+  keep: plain(`rule:${hash(row.key)}`),
   job: 'control',
   kind: 'rule',
   name: row.rule,
@@ -118,14 +144,13 @@ const ruleFinding = (row: RuleRow): Finding => ({
 
 function itemFindings(rows: ItemRow[], kind: InventoryItem['kind'], now: Date): Finding[] {
   const [page, noun, many] = kind === 'skill' ? (['skills', 'skill', 'Skills'] as const) : (['subagents', 'subagent', 'Subagents'] as const)
-  // The names are part of the id: a kept finding comes back when another item joins it.
-  const idOf = (what: string, own: ItemRow[]) => `${what}:${hash(own.map((r) => r.key).sort().join('\n'))}`
-  const base = { stamp: null, kind, mono: false, tag: null, where: { source: 'global' as const, text: 'Global' }, hook: null }
+  const idOf = (id: string, own: ItemRow[]) => ({ id, keep: names(id, own.map((r) => r.key)) })
+  const base = { kind, mono: false, tag: null, where: { source: 'global' as const, text: 'Global' }, hook: null }
   const missing = countFilters(rows, now).agents.filter((c) => c.copyable > 0).map(({ agent }): Finding => {
     const own = rows.filter((r) => !r.readOnly && r.slots.some((s) => s.agent.id === agent.id && s.state === 'missing'))
     return {
       ...base,
-      id: idOf(`missing:${kind}:${agent.id}`, own),
+      ...idOf(`missing:${kind}:${agent.id}`, own),
       job: 'balance',
       name: `${many} missing in ${agent.name}`,
       why: some(own.map((r) => r.name)),
@@ -141,7 +166,7 @@ function itemFindings(rows: ItemRow[], kind: InventoryItem['kind'], now: Date): 
     ...missing,
     {
       ...base,
-      id: idOf(`never:${kind}`, never),
+      ...idOf(`never:${kind}`, never),
       job: 'clean',
       name: `${many} that never ran`,
       why: some(never.map((r) => r.name)),
@@ -156,9 +181,10 @@ const sessionFinding = (row: SessionRow, readAt: number, now: Date): Finding => 
   const wrote = row.session.lastWriteAgoMs
   const since = wrote === null ? null : readAt - wrote
   const waited = since === null ? null : shortSpan(Math.max(0, now.getTime() - since))
+  const id = `wait:${hash(row.key)}` // the row's own key: one session can be open in two processes
   return {
-    id: `wait:${hash(`${row.session.cli}:${row.session.id}`)}`,
-    stamp: since === null ? null : { at: Math.round(since / 1000), within: WAIT_WITHIN },
+    id,
+    keep: since === null ? plain(id) : moment(id, since / 1000, WAIT_WITHIN),
     job: 'watch',
     kind: 'session',
     name: row.title,
@@ -180,7 +206,8 @@ const limitFindings = (agents: AgentLimits[], now: Date): Finding[] =>
       const left = w.over ? 'Over the limit' : `${w.left}% left`
       return {
         id: `limit:${w.key}`,
-        stamp: { at: w.resetsAt, within: RESET_WITHIN },
+        // Not the row's key: that holds its place in the list, which moves when another window ends.
+        keep: moment(`limit:${agent.id}:${w.name}:${w.scope}`, w.resetsAt, RESET_WITHIN),
         job: 'watch',
         kind: 'limit',
         name: `${w.name} limit${w.scope === ALL_MODELS ? '' : `, ${w.scope}`}`,
@@ -204,8 +231,8 @@ function storageFinding(scan: CleanScan, roots: Record<string, string>): Finding
   const agents = scan.clis.map((c) => c.cli).filter((cli) => countStorage(logs.filter((r) => r.cli === cli), caches.filter((r) => r.cli === cli)).all.bytes > 0)
   return [
     {
-      id: `storage:${Math.floor(Math.log2(bytes / STORAGE_FROM))}`, // comes back each time the size has doubled
-      stamp: null,
+      id: 'storage',
+      keep: { as: 'storage', mark: String(bytes), covers: (kept) => bytes < 2 * Number(kept) },
       job: 'clean',
       kind: 'storage',
       name: 'Old logs and caches',
@@ -246,14 +273,12 @@ export function buildFindings({ rows, registry, scanFailed, files, limits, sessi
   return JOBS.flatMap(({ key }) => all.filter((f) => f.job === key))
 }
 
-export const storedId = (f: Finding) => (f.stamp ? `${f.id}@${f.stamp.at}` : f.id)
+export const storedId = ({ keep }: Finding) => (keep.mark === null ? keep.as : `${keep.as}@${keep.mark}`)
 
-// The id a finding is kept under, or null. A wait or a limit window is kept once: the next one has another moment, and the
-// moment of the same one can move a little between two reads.
-export function keptAs(f: Finding, kept: string[]): string | null {
-  const { id, stamp } = f
-  if (!stamp) return kept.includes(id) ? id : null
-  return kept.find((k) => k.startsWith(`${id}@`) && Math.abs(Number(k.slice(id.length + 1)) - stamp.at) <= stamp.within) ?? null
+// The id a finding is kept under, or null.
+export function keptAs({ keep }: Finding, kept: string[]): string | null {
+  if (keep.mark === null) return kept.includes(keep.as) ? keep.as : null
+  return kept.find((k) => k.startsWith(`${keep.as}@`) && keep.covers(k.slice(keep.as.length + 1))) ?? null
 }
 
 export const countJobs = (findings: Finding[]): Record<Job, number> =>

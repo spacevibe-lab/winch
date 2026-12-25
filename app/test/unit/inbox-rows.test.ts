@@ -33,7 +33,8 @@ describe('Keep', () => {
     const later = new Date(NOW.getTime() + 60_000)
     const [again] = find({ sessions: waiting(238_500), sessionsAt: later.getTime() }, later)
     expect(keptAs(again, kept)).toBe(kept[0])
-    const [next] = find({ sessions: waiting(2_000), sessionsAt: later.getTime() }, later)
+    const soon = new Date(NOW.getTime() - 160_000) // answered, and the next question came 20 seconds after the first
+    const [next] = find({ sessions: waiting(0), sessionsAt: soon.getTime() }, soon)
     expect(keptAs(next, kept)).toBeNull()
   })
 
@@ -42,6 +43,10 @@ describe('Keep', () => {
     const kept = [storedId(find({ limits: weekly(at) })[0])]
     expect(keptAs(find({ limits: weekly(at + 5) })[0], kept)).toBe(kept[0])
     expect(keptAs(find({ limits: weekly(at + 7 * 86_400) })[0], kept)).toBeNull()
+    // Another window ended, so this one has another place in the agent's list.
+    const [moved] = weekly(at)
+    const limits = [{ ...moved, windows: moved.windows.map((w) => ({ ...w, key: 'claude:5:weekly_all' })) }]
+    expect(keptAs(find({ limits })[0], kept)).toBe(kept[0])
   })
 
   it('ends for a list of names when another one joins it', () => {
@@ -49,6 +54,26 @@ describe('Keep', () => {
     expect(kept).toHaveLength(1)
     expect(find({ rows: rowsWith(skill('one', 4)) }).map((f) => keptAs(f, kept))).toEqual(kept)
     expect(find({ rows: rowsWith(skill('one', 3), skill('two', 3)) }).map((f) => keptAs(f, kept))).toEqual([null])
+  })
+
+  it('holds for a list of names that gets shorter', () => {
+    const kept = [storedId(find({ rows: rowsWith(skill('one', 3), skill('two', 3), skill('three', 3)) })[0])]
+    expect(find({ rows: rowsWith(skill('three', 3), skill('one', 3)) }).map((f) => keptAs(f, kept))).toEqual(kept)
+  })
+
+  it('stores at most 1024 bytes for a very long list, which any change then ends', () => {
+    const many = Array.from({ length: 300 }, (_, i) => skill(`skill-${i}`, 3))
+    for (const n of [200, 300]) expect(storedId(find({ rows: rowsWith(...many.slice(0, n)) })[0]).length).toBeLessThan(1024)
+    const kept = [storedId(find({ rows: rowsWith(...many) })[0])]
+    expect(keptAs(find({ rows: rowsWith(...many) })[0], kept)).toBe(kept[0])
+    expect(keptAs(find({ rows: rowsWith(...many.slice(1)) })[0], kept)).toBeNull()
+  })
+
+  it('ends for old logs and caches once their size has doubled', () => {
+    const at = (bytes: number) => find({ rows: rowsWith(), scan: caches(bytes) })[0]
+    const kept = [storedId(at(199_000_000))]
+    for (const bytes of [110_000_000, 201_000_000, 397_000_000]) expect(keptAs(at(bytes), kept)).toBe(kept[0])
+    expect(keptAs(at(398_000_000), kept)).toBeNull()
   })
 
   it('stores an id that is short and holds no command or path', () => {
@@ -75,6 +100,6 @@ describe('what counts', () => {
   })
 
   it('does not guess how long a session has waited', () => {
-    expect(find({ sessions: waiting(null) })[0]).toMatchObject({ stamp: null, state: { text: 'Waiting', hint: 'Waiting for you' } })
+    expect(find({ sessions: waiting(null) })[0]).toMatchObject({ keep: { mark: null }, state: { text: 'Waiting', hint: 'Waiting for you' } })
   })
 })

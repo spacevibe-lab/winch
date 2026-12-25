@@ -103,7 +103,7 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 | Inbox is built after the pages it summarizes. | agent's choice, 2026-12-15 |
 | Inbox: a script that is gone is "Missing" and a failing hook says errors out of runs, as LB6 has it on Hooks. Remove is offered only for a hook whose script is missing; every other finding is decided on its page. | LB6, agent's choice, waits for the owner's eye |
 | Inbox: old logs and caches are a finding from 100 MB on. What a plugin or a project owns is not counted as missing or never ran (RD26), so Skills can list more under Never ran. | agent's choice, waits for the owner's eye |
-| Inbox: a kept finding comes back when it is another one: a new wait of the session, the next limit window, another name in a list of items, a size that has doubled. A kept hook or rule stays kept. | [redesign spec](2026-11-20-spacevibe-redesign.md) ("Keep on watch findings"), agent's choice for the rest |
+| Inbox: a kept finding comes back when it is another one: a new wait of the session, the next limit window, another name in a list of items (not when the list gets shorter), a size that has doubled. A kept hook or rule stays kept. | [redesign spec](2026-11-20-spacevibe-redesign.md) ("Keep on watch findings"), agent's choice for the rest |
 | MCP servers comes last of the five, because the core reads no MCP server yet. | agent's choice |
 
 ## Out of scope

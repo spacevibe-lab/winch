@@ -18,6 +18,7 @@ export interface LoadoutState {
   scanning: boolean
   loadError: string | null
   scanError: string | null
+  moves: number // goes up when logs and caches may have moved to the Trash or back
 }
 
 type ReadResult = (result: unknown) => { about?: string; partial?: string | null }
@@ -32,7 +33,7 @@ export interface Loadout extends LoadoutState {
   undo(entry: JournalEntryRef): Promise<void>
 }
 
-const EMPTY: LoadoutState = { registry: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null }
+const EMPTY: LoadoutState = { registry: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null, moves: 0 }
 const messageOf = (error: unknown) => coreText((error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
 
 // The core runs one scan at a time and may still hold one a closed or reloaded window asked for: wait for it.
@@ -67,6 +68,7 @@ export function useLoadout(): Loadout {
   const scan = useRef<Promise<void> | null>(null)
   const scannedAt = useRef(0)
   const latestRead = useRef(0)
+  const moved = useCallback(() => setState((s) => ({ ...s, moves: s.moves + 1 })), [])
   const patch = useCallback((next: Partial<LoadoutState>) => setState((s) => ({ ...s, ...next })), [])
 
   const read = useCallback(async () => {
@@ -154,6 +156,7 @@ export function useLoadout(): Loadout {
       undone.current.add(entry.id)
       let refused: string | null = null
       await exclusive(async () => {
+        if (/^Moved .* to the Trash/.test(entry.label)) moved()
         try {
           await window.winch.call('journal.undo', { id: entry.id })
         } catch (error) {
@@ -171,7 +174,7 @@ export function useLoadout(): Loadout {
       if (refused !== null) undone.current.delete(entry.id) // it can still be undone once the cause is gone
       return refused
     },
-    [exclusive],
+    [exclusive, moved],
   )
 
   const offerUndo = useCallback(
@@ -208,6 +211,7 @@ export function useLoadout(): Loadout {
     async (method: CoreMethod, params: Record<string, unknown>, about?: string, readResult?: ReadResult) => {
       if (writing.current) return false
       return exclusive(async () => {
+        if (method === 'clean.move') moved() // also when it fails: a part can have moved
         const result = await window.winch.call<{ entry: JournalEntryRef | null }>(method, params)
         const { entry } = result
         if (!entry) throw { message: 'Nothing to change: the file already holds that.' }
@@ -216,7 +220,7 @@ export function useLoadout(): Loadout {
         offerUndo({ ...entry, label }, label, said?.about ?? about, undefined, said?.partial)
       })
     },
-    [exclusive, offerUndo],
+    [exclusive, moved, offerUndo],
   )
 
   return { ...state, busy, reload, rescan, write, undo }

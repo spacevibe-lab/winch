@@ -63,8 +63,8 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
     void loadout.write('loadout.removeMany', { ids: idsOf(hook, agents) }, hookNames([hook]))
   }
 
-  // A 0 is said only where everything behind it was read. What was kept says nothing about that.
-  const figure = (n: number, partly: boolean) => (n === 0 && partly && view === 'open' ? null : n)
+  // A 0 is said only where everything behind it was read; of what was kept, where the Keep list was.
+  const figure = (n: number, partly: boolean) => (n === 0 && (view === 'open' ? partly : !inbox.canKeep) ? null : n)
   const metrics: Metric[] = [
     { key: 'all', label: 'All', value: figure(all.length, anyUnknown) },
     ...JOBS.map(({ key, title }) => {
@@ -73,7 +73,9 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
     }),
   ]
   const nothing =
-    view === 'kept' ? 'Nothing is kept. Keep takes a finding off the open list without changing anything else.'
+    view === 'kept' && !inbox.canKeep ? 'What you kept is not known.'
+    : view === 'kept' && inbox.keptIds.length > 0 ? (reading.length > 0 || anyUnknown ? 'Nothing you kept was found so far.' : 'What you kept no longer needs a decision.')
+    : view === 'kept' ? 'Nothing is kept. Keep takes a finding off the open list without changing anything else.'
     : reading.length > 0 ? 'Nothing found so far.'
     : anyUnknown ? 'Nothing found in what Winch could read.'
     : 'Nothing needs you.'

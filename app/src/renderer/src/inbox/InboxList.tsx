@@ -27,10 +27,11 @@ function Act({ label, hint, icon, busy, onClick }: { label: string; hint: string
           <Button
             variant="ghost"
             size="icon"
-            disabled={busy}
+            // Not `disabled`: such a button lets the click through to the row, and gives up the focus.
+            aria-disabled={busy}
             aria-label={label}
-            className="relative z-10 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [&_svg]:size-3.5 [&_svg]:stroke-[1.75]"
-            onClick={(e) => e.detail < 2 && onClick()}
+            className="relative z-10 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 aria-disabled:cursor-default aria-disabled:bg-transparent aria-disabled:text-muted-foreground/50 [&_svg]:size-3.5 [&_svg]:stroke-[1.75]"
+            onClick={(e) => !busy && e.detail < 2 && onClick()}
           />
         }
       >
@@ -98,7 +99,7 @@ export function InboxList({ findings, kept, agentName, busy, canKeep, onOpen, on
                               data-open
                               title={f.name}
                               className={cn('truncate text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset', f.mono ? 'font-mono text-xs' : 'font-medium')}
-                              onClick={() => onOpen(f)}
+                              onClick={(e) => e.detail < 2 && onOpen(f)} // the second click of a double click on Keep can land on the next row
                             >
                               {f.name}
                             </button>
