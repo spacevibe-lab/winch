@@ -7,6 +7,7 @@ import (
 	"winch.spacevibe.dev/core/internal/clean"
 	"winch.spacevibe.dev/core/internal/inventory"
 	"winch.spacevibe.dev/core/internal/rpc"
+	"winch.spacevibe.dev/core/internal/tokens"
 	"winch.spacevibe.dev/core/internal/usage"
 )
 
@@ -31,7 +32,7 @@ func (s *Services) loadoutRows(ctx context.Context, _ none) (inventory.LoadoutRo
 	return rows, nil
 }
 
-// progressParams is the params of usage/progress; ID is the usage.scan request id as sent.
+// progressParams is the params of usage/progress and tokens/progress; ID is the request id of the scan as sent.
 type progressParams struct {
 	ID    json.RawMessage `json:"id"`
 	Done  int             `json:"done"`
@@ -50,6 +51,22 @@ func (s *Services) usageScan(ctx context.Context, call rpc.Call) (any, error) {
 	})
 	if err != nil {
 		s.noteFailure("usage.scan", err)
+		return nil, err
+	}
+	return result, nil
+}
+
+// tokensScan is tokens.scan: it sends tokens/progress and stops on cancel, which leaves the ledger as it was.
+func (s *Services) tokensScan(ctx context.Context, call rpc.Call) (any, error) {
+	var p none
+	if err := rpc.DecodeParams(call.Params, &p); err != nil {
+		return nil, err
+	}
+	result, err := s.tokens.Scan(ctx, func(pr tokens.Progress) {
+		call.Notify("tokens/progress", progressParams{ID: call.ID, Done: pr.Done, Total: pr.Total})
+	})
+	if err != nil {
+		s.noteFailure("tokens.scan", err)
 		return nil, err
 	}
 	return result, nil

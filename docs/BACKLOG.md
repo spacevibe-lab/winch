@@ -36,7 +36,7 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 | [Settings](#settings) | `BL-SET` | | The Settings page and the Journal window |
 | [Undo and Journal](#undo-and-journal) | `BL-UNDO` | journal | Undo, the write toast and the Journal window |
 | [Glance](#glance) | `BL-GLANCE` | widget | The glance widget |
-| [Tokens](#tokens) | `BL-TOKENS` | cost history | The token and estimated cost history, not built yet |
+| [Tokens](#tokens) | `BL-TOKENS` | cost history | The token and estimated cost history |
 | [Instructions](#instructions) | `BL-INSTR` | `CLAUDE.md`, `AGENTS.md` | Showing instruction files, read-only; not built yet |
 | [Store and performance](#store-and-performance) | `BL-PERF` | perf, RPC | The shell's store, the core connection and wasted work in the core |
 | [Cut-over and wire](#cut-over-and-wire) | `BL-CUT` | v5 removal, `RB-X1` | Removing the v5 shell and cleaning the wire schema |
@@ -312,9 +312,9 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 
 [PRODUCT.md](../PRODUCT.md) promises a local token and estimated cost history for Claude Code and Codex. About 60% of the core foundation exists (`pricing.EstimateCost` in [pricing.go](../core/internal/pricing/pricing.go), `activity.LogTokens` in [log-tokens.go](../core/internal/activity/log-tokens.go), token totals kept in `usage-archive.json` by [archive.go](../core/internal/usage/archive.go)) and a plan is approved ([Tokens plan](plans/2026-11-03-spacevibe-tokens.md)), yet no RPC or page ships in the redesign.
 
-- [ ] **BL-TOKENS-1** Core reads token history · `P3` `L` `feature` · from BL12
+- [x] **BL-TOKENS-1** Core reads token history · `P3` `L` `feature` · from BL12
   - No `tokens.*` method exists. → Implement `core/internal/tokens/` (`tokens.scan`, `tokens.query`) over the active logs and `usage-archive.json`, so Clean never erases cost history.
-- [ ] **BL-TOKENS-2** Tokens page in the redesign · `P3` `L` `feature` `blocked` (BL-TOKENS-1) · from BL12
+- [x] **BL-TOKENS-2** Tokens page in the redesign · `P3` `L` `feature` `blocked` (BL-TOKENS-1) · from BL12
   - No page shows the history. → Build it under the honesty rules: labelled `Estimated cost`, a model without a price is `Unmeasurable`, never `0`.
 
 ## Instructions

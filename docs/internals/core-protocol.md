@@ -38,11 +38,12 @@ Notifications have no `id` and get no response.
 | Direction | Name | Params |
 | --- | --- | --- |
 | core to shell | usage/progress | `{id, done, total}`: `id` is the `usage.scan` request id. Sent after every 20 files and once at the end. |
+| core to shell | tokens/progress | The same for `tokens.scan`. |
 | core to shell | activity/report | The full `ActivityReport`, see below. |
 | core to shell | clean/progress | `{id, phase, done, total, bytes}`: `id` is the `clean.move` request id; `phase` is `reading` (the usage of the picked logs is archived) then `moving`; `bytes` is what has moved so far. Sent after every 20 paths and at the last one of each phase. |
 | shell to core | $/cancelRequest | `{id}`. An unknown or finished id is ignored. |
 
-A cancelled read answers -32800. A write is cancellable while it waits for the write lock, in this process or for another core's `flock`; once its body has started, the cancel is ignored and the response is the real result, so a cancel never leaves a half-applied change. Cancelling `usage.scan` leaves `usage-cache.json` as it was and the process's usage state unchanged. Neither a write nor `activity.stop` is ever retried by the core, and a handler never holds the write lock itself: the service takes it around its own write, after looking at the cancel once. `loadout.copyToOther`, `loadout.removeItem`, `loadout.removeDeadHooks`, `loadout.copyTo`, `loadout.removeFrom`, `loadout.removeMany`, `journal.undo` and the `rules.*` writes take the lock with their request context ([`fsx.WithWriteLockContext`](../../core/internal/fsx/write-lock.go)), so one cancelled while it queued stops waiting at once, changes nothing, writes no journal entry and answers -32800; they also look at the context again as the first step inside the lock. `clean.move` is the one write that also stops part way: it looks at the context before each file it moves, so a cancel (or the end of input) after the first file stops before the next one, records one journal entry for what moved, and answers the real result with `cancelled: true`; a cancel before the first file answers -32800 and changes nothing.
+A cancelled read answers -32800. A write is cancellable while it waits for the write lock, in this process or for another core's `flock`; once its body has started, the cancel is ignored and the response is the real result, so a cancel never leaves a half-applied change. Cancelling `usage.scan` leaves `usage-cache.json` as it was and the process's usage state unchanged; cancelling `tokens.scan` leaves the ledger as it was. Neither a write nor `activity.stop` is ever retried by the core, and a handler never holds the write lock itself: the service takes it around its own write, after looking at the cancel once. `loadout.copyToOther`, `loadout.removeItem`, `loadout.removeDeadHooks`, `loadout.copyTo`, `loadout.removeFrom`, `loadout.removeMany`, `journal.undo` and the `rules.*` writes take the lock with their request context ([`fsx.WithWriteLockContext`](../../core/internal/fsx/write-lock.go)), so one cancelled while it queued stops waiting at once, changes nothing, writes no journal entry and answers -32800; they also look at the context again as the first step inside the lock. `clean.move` is the one write that also stops part way: it looks at the context before each file it moves, so a cancel (or the end of input) after the first file stops before the next one, records one journal entry for what moved, and answers the real result with `cancelled: true`; a cancel before the first file answers -32800 and changes nothing.
 
 ## Activity subscription
 
@@ -117,6 +118,8 @@ Params and results use the types defined under "Wire types". "Journal entry" is 
 | `rules.removeMany` | `{scope, dir, ids:string[]}` | `{entry:JournalEntryRef}` | 400 an empty list, or an id that is not `<scope>:<verdict>:<rule>` of this scope; 404; 409 a rule is no longer in the file under its verdict or names rules that differ only in a hidden value (nothing is written), not valid JSON, or a project or local file that is a link; 500 | One edit of the scope's settings file under the write lock | label `Removed N rules (<scope>)` (`Removed 1 rule ...` for one); one op `file-edited`, so one Undo restores all |
 | `rules.check` | `{rule}` | `{valid:boolean, message:string\|null, wide:boolean}` | none | none | none |
 | `limits.read` | `{}` | `LimitsResult`: `{limits:LimitsEntry[], statusline}`, limits in order claude, codex, gemini | none | Reads local files only: no request, no credential, no CLI started | none |
+| `tokens.scan` | `{}` | `TokensScanResult`; sends `tokens/progress` | 409 a token scan is already running, or `<data>/token-ledger.json` cannot be read (it is left as it is); 500 "Could not lock", or the write failed; -32800 | Reads the logs that changed; writes `<data>/token-ledger.json` under the write lock when there is something new ([tokens.md](tokens.md)) | none: derived history, not a configuration edit |
+| `tokens.query` | `{days, timeZone}`: 1 to 366 calendar days, today included, in an IANA time zone | `TokensQueryResult` | 400 `days` out of range, or a zone that is no IANA name; 409 the ledger cannot be read | Reads the ledger and `<data>/usage-archive.json`, never a log | none |
 | `findings.kept` | `{}` | `{kept:string[]}`, oldest first; `[]` when there is no list | 409 `<data>/kept-findings.json` exists but is not the list, or is a link: refused, never read as empty | none | none |
 | `findings.keep` | `{id}` | `{entry:JournalEntryRef}` | 400 an id that is empty, over 1024 bytes, not UTF-8 or holds a control character; 409 already kept, the list or the journal unreadable, a link in place of the list; 500 | One write of `<data>/kept-findings.json`, the id added last; past 2000 ids the oldest drops | label `Kept a finding`; op `file-edited` |
 | `findings.unkeep` | `{id}` | `{entry:JournalEntryRef}` | 400 as `findings.keep`; 409 not kept, or as `findings.keep`; 500 | One write of the list, the id removed | label `Stopped keeping a finding`; op `file-edited` |
@@ -361,6 +364,33 @@ type LimitsResult = {
   limits: LimitsEntry[],
   statusline: { at: number | null }               // the newest status-line snapshot of this Claude account; null when none is accepted
 }
+```
+
+```ts
+type UsageAmount = {
+  usd: number | null,                             // an estimate at API rates; null when no token has a known price, never 0 for them
+  tokens: number, unpricedTokens: number,         // unpricedTokens: the part usd leaves out
+  sessions: number                                // distinct; a subagent's log belongs to its session
+}
+type UsageRow = UsageAmount & {
+  key: string,                                    // unique in its list: project folder (its name when the folder is not known), model as logged, or YYYY-MM-DD
+  name: string | null, path: string | null,       // name is null for use whose project is not known
+  clis: (UsageAmount & { cli: "claude" | "codex" })[],  // only the CLIs that used something, never null
+  lastAt: number | null                           // ms
+}
+type TokensQueryResult = {
+  from: string, to: string,
+  scannedAt: number | null,                       // ms; null when no scan has ever finished, so the lists are empty because nothing was read
+  since: string | null,                           // the day of the earliest use the history holds; days before it are unknown, not empty
+  total: UsageRow,
+  days: UsageRow[],                               // every day of the period, oldest first
+  projects: UsageRow[], models: UsageRow[],       // by cost, then by tokens
+  unpricedModels: string[],
+  datedByStart: number,                           // logs Clean moved before a scan read them, counted on the day they began
+  undatedTokens: number,                          // of all time: their records name no time, so no period holds them
+  problems: string[]
+}
+type TokensScanResult = { logs: number, read: number, unreadable: number, scannedAt: number }
 ```
 
 `statusline.at` is what Settings › Limits ages ("Last snapshot 12 min ago", RD24). It is a different fact from the claude entry's `at`, which dates the reading that entry shows and can come from Claude's usage cache: a newer cache wins the entry, and `statusline.at` still dates the snapshot. A snapshot of another account, one dated after the core's now, or any snapshot while the account cannot be identified is not counted, the filter the claude entry applies too.
