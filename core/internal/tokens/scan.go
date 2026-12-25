@@ -155,6 +155,8 @@ func readers() int { return max(1, min(maxReaders, runtime.GOMAXPROCS(0)/2)) }
 // readChanged reads the logs that changed since the ledger, several at once, and calls each once for every log, one call
 // at a time but in no fixed order. e has no stamp when nothing was read. The error is only the context's.
 func readChanged(ctx context.Context, sources []source, known ledgerFile, at float64, each func(src source, e entry, ok bool)) error {
+	reading, stop := context.WithCancel(ctx)
+	defer stop()
 	var next atomic.Int64
 	var turn sync.Mutex
 	var wg sync.WaitGroup
@@ -162,14 +164,16 @@ func readChanged(ctx context.Context, sources []source, known ledgerFile, at flo
 	for range readers() {
 		wg.Go(func() {
 			// A panic goes on in the caller, where the RPC server answers it with an error instead of losing the core.
+			// The other readers stop.
 			defer func() {
 				if p := recover(); p != nil {
 					turn.Lock()
 					defer turn.Unlock()
 					crash = p
+					stop()
 				}
 			}()
-			for ctx.Err() == nil {
+			for reading.Err() == nil {
 				i := int(next.Add(1)) - 1
 				if i >= len(sources) {
 					return
@@ -180,7 +184,7 @@ func readChanged(ctx context.Context, sources []source, known ledgerFile, at flo
 				old, had := known.Logs[src.key]
 				if ok && !(had && old.V == FoldVersion && old.Stamp == stamp) {
 					var err error
-					if e, ok, err = readSource(ctx, src, stamp, at); err != nil {
+					if e, ok, err = readSource(reading, src, stamp, at); err != nil {
 						return
 					}
 				}

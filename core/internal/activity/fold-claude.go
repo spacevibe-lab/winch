@@ -131,7 +131,7 @@ func claudeAssistant(st *logState, r jv) {
 			CacheRead: math.Max(values.CacheRead, prev.CacheRead),
 		}
 	}
-	if st.tokensOnly {
+	if st.tokensOnly && st.cwd != "" { // see foldClaude
 		return
 	}
 	blocks, _ := m.field("content").array()

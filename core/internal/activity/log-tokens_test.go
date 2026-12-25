@@ -50,6 +50,10 @@ func TestTokensOnlyAgreesWithTheWholeFold(t *testing.T) {
 {"type":"assistant","uuid":"u1","message":{"usage":{"input_tokens":3,"cache_creation_input_tokens":4,"cache_creation":{"ephemeral_1h_input_tokens":2}}}}
 {"type":"worktree-state","worktreeSession":{"originalCwd":"/work/original"}}
 `},
+		"claude folder in a tracked result": {CLIClaude, `{"type":"assistant","message":{"id":"a","model":"m1","usage":{"input_tokens":5},"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","cwd":"/work/app","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}
+{"type":"assistant","cwd":"/work/other","message":{"id":"b","model":"m1","usage":{"input_tokens":5}}}
+`},
 		"codex": {CLICodex, `{"timestamp":"2026-12-22T10:00:00Z","type":"session_meta","payload":{"id":"x"}}
 {"timestamp":"2026-12-22T10:00:01Z","type":"turn_context","payload":{"model":"g1","cwd":"/work/app"}}
 {"timestamp":"2026-12-22T10:00:02Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":9,"cached_input_tokens":4,"output_tokens":2}}}}

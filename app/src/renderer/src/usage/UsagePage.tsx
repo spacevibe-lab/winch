@@ -162,7 +162,7 @@ function Reading({ progress }: { progress: TokensProgress | null }) {
   return (
     <div className="flex max-w-100 flex-col gap-4">
       <Note title="Reading the session logs…" text="The first time takes longest. After that, only logs that changed are read." />
-      {progress && (
+      {progress && progress.total > 0 && (
         <Progress value={progress.done} max={progress.total} aria-label="Logs read" getAriaValueText={() => logsRead(progress)}>
           <span className="text-xs text-muted-foreground tabular-nums">{logsRead(progress)}</span>
         </Progress>
