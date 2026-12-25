@@ -178,7 +178,7 @@ test('copies from a tile, and Undo takes the copy away', async () => {
 
 test('copies from the panel with the keyboard', async () => {
   await open()
-  await expect(row('tdd')).toBeVisible()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible() // the scan puts the rows in another order
   await page.getByRole('listbox', { name: 'Skills' }).focus()
   await page.keyboard.press('Home')
   await expect(page.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
