@@ -116,13 +116,16 @@ test('has one column for five agents: the most used first, who lacks it still of
   expect(await logos('impeccable')).toEqual(['Cursor CLI: has it', 'Claude Code: has it', 'OpenCode: has it', 'Qwen Code: missing'])
   await row('impeccable').getByText('+1', { exact: true }).hover()
   await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Codex31 sessions')
+  expect((await row('impeccable').getByText('+1', { exact: true }).boundingBox())!.x).toBeLessThan((await row('impeccable').getByRole('button', { name: 'Add impeccable to Qwen Code' }).boundingBox())!.x)
+  await row('impeccable').getByText('127', { exact: true }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('127 sessions')
   await shot('five-agents')
   // No row is wider than its column, and the name keeps its room.
   for (const [width, height] of [[1280, 1024], [960, 600]]) {
     await page.setViewportSize({ width, height })
     for (const option of await page.getByRole('option').all()) {
       const cell = option.locator('> span').nth(1)
-      expect(await cell.evaluate((e) => e.lastElementChild!.getBoundingClientRect().right <= e.getBoundingClientRect().right)).toBe(true)
+      expect(await cell.evaluate((e) => Math.max(...[...e.children].map((c) => c.getBoundingClientRect().right)) <= e.getBoundingClientRect().right)).toBe(true)
       expect((await option.locator('> span').first().boundingBox())!.width).toBeGreaterThan(200)
     }
   }

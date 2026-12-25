@@ -82,7 +82,8 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
         </TooltipTrigger>
         <TooltipContent>
           <span>
-            {state && <span className="text-muted-foreground">{state} · </span>}
+            {/* "?" stands in place of the logo, so the hint has to name the agent. */}
+            {state && <span className="text-muted-foreground">{slot.state === 'unknown' && `${agent.name}: `}{state} · </span>}
             <span>{toggle.why[0].toUpperCase() + toggle.why.slice(1)}</span>
           </span>
         </TooltipContent>

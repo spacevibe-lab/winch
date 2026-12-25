@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { HookCell, ItemCell } from '@shared/wire'
 import { AgentToggle, slotTitle, type TileSlot } from './AgentTile'
-import { holds, shortAge, type ItemRow, type LastUsed, type Slot, type SlotState } from './item-rows'
+import { holds, shortAge, type ItemRow, type LastUsed, type Place, type Slot, type SlotState } from './item-rows'
 
 // A row of a list, inside a `group/listbox`: no lines between rows, and a frame around the selected one only.
 export const ROW =
@@ -45,12 +45,15 @@ export function Short({ icon, hint, muted = false, children }: { icon?: ReactNod
   )
 }
 
+const counted = (n: number, unit: string) => `${n.toLocaleString('en')} ${unit}${n === 1 ? '' : 's'}`
+
 // `count` is what the agent's cell counts, sessions or runs; null when it counts nothing. `column` is its width.
 // `bare` leaves out the word for a figure that agent never has.
-export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ slot, count, column, bare = false, item, busy, onToggle }: {
+export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ slot, count, column, unit, bare = false, item, busy, onToggle }: {
   slot: S
   count: number | null
   column: string
+  unit?: 'session' // says in a hint what the figure counts, where no header does
   bare?: boolean
   item: string
   busy: boolean
@@ -72,7 +75,8 @@ export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ 
   return (
     <span className={cn('flex items-center gap-2', column)}>
       <AgentToggle slot={slot} item={item} busy={busy} state={STATE_WORDS[slot.state]} invites onToggle={onToggle} />
-      {holds(slot) && count !== null && <span className={cn('tabular-nums', count === 0 && 'text-muted-foreground')}>{compact.format(count)}</span>}
+      {holds(slot) && count !== null && unit && <Short hint={counted(count, unit)} muted={count === 0}>{compact.format(count)}</Short>}
+      {holds(slot) && count !== null && !unit && <span className={cn('tabular-nums', count === 0 && 'text-muted-foreground')}>{compact.format(count)}</span>}
       {holds(slot) && count === null && !bare && (
         <Short hint={cell.state === 'scanning' ? 'Scanning the session logs' : `Unmeasurable${cell.state === 'unmeasurable' ? `: ${cell.reason}` : ''}`} muted>
           {cell.state === 'scanning' ? '…' : 'n/a'}
@@ -83,31 +87,41 @@ export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ 
 }
 
 // Every agent of a skill or subagent in one cell (LB8): its logo and right beside it its sessions, read as one (LB4), the
-// most used first, then the dashed logos of the agents that lack it. What does not fit is behind "+N".
+// most used first, then the dashed logos of the agents that lack it. What does not fit is behind "+N", which stands with the
+// figures when it hides one, so that it does not read as one more agent that lacks the item.
 export function AgentsCell({ row, busy, onToggle }: { row: ItemRow; busy: boolean; onToggle: (slot: Slot) => void }) {
   const slotOf = (id: string) => row.slots.find((s) => s.agent.id === id)!
-  const hidden = (at: 'narrow' | 'wide') => row.places.filter((p) => !p[at]).map((p) => slotOf(p.agent))
+  const more = (at: 'narrow' | 'wide', withFigures: boolean) => {
+    const hidden = row.places.filter((p) => !p[at])
+    if (hidden.some((p) => p.figure) !== withFigures) return null
+    return <MoreAgents slots={hidden.map((p) => slotOf(p.agent))} className={at === 'wide' ? 'hidden @[760px]/list:block' : '@[760px]/list:hidden'} />
+  }
+  const draw = (p: Place) => {
+    if (!p.wide) return null
+    const slot = slotOf(p.agent)
+    return (
+      <AgentCell
+        key={p.agent}
+        slot={slot}
+        // An agent added under the pointer gets its figure when the pointer leaves, so that no logo beside it moves.
+        count={p.figure && slot.cell.state === 'counted' ? slot.cell.sessions : null}
+        unit="session"
+        bare={!p.figure}
+        column={cn('shrink-0', p.figure && 'min-w-16 @[760px]/list:min-w-18', !p.narrow && 'hidden @[760px]/list:flex')}
+        item={row.name}
+        busy={busy}
+        onToggle={onToggle}
+      />
+    )
+  }
   return (
     <span className={cn('flex items-center gap-2', agentsColumn(row.slots.length))}>
-      {row.places.map((p) => {
-        if (!p.wide) return null
-        const slot = slotOf(p.agent)
-        return (
-          <AgentCell
-            key={p.agent}
-            slot={slot}
-            // An agent added under the pointer gets its figure when the pointer leaves, so that no logo beside it moves.
-            count={p.figure && slot.cell.state === 'counted' ? slot.cell.sessions : null}
-            bare={!p.figure}
-            column={cn('shrink-0', p.figure && 'min-w-16 @[760px]/list:min-w-18', !p.narrow && 'hidden @[760px]/list:flex')}
-            item={row.name}
-            busy={busy}
-            onToggle={onToggle}
-          />
-        )
-      })}
-      <MoreAgents slots={hidden('narrow')} className="@[760px]/list:hidden" />
-      <MoreAgents slots={hidden('wide')} className="hidden @[760px]/list:block" />
+      {row.places.filter((p) => p.figure).map(draw)}
+      {more('narrow', true)}
+      {more('wide', true)}
+      {row.places.filter((p) => !p.figure).map(draw)}
+      {more('narrow', false)}
+      {more('wide', false)}
     </span>
   )
 }
@@ -116,7 +130,7 @@ export function AgentsCell({ row, busy, onToggle }: { row: ItemRow; busy: boolea
 function MoreAgents({ slots, className }: { slots: Slot[]; className: string }) {
   if (slots.length === 0) return null
   const say = ({ state, cell }: Slot) =>
-    state === 'missing' ? 'Missing' : state === 'unknown' ? 'Not known' : cell.state === 'counted' ? `${compact.format(cell.sessions)} ${cell.sessions === 1 ? 'session' : 'sessions'}` : cell.state === 'scanning' ? 'Scanning' : 'Unmeasurable'
+    state === 'missing' ? 'Missing' : state === 'unknown' ? 'Not known' : cell.state === 'counted' ? counted(cell.sessions, 'session') : cell.state === 'scanning' ? 'Scanning' : 'Unmeasurable'
   return (
     <Tooltip>
       <TooltipTrigger render={<span className={cn('text-muted-foreground tabular-nums', className)} />}>

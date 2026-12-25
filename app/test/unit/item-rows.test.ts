@@ -409,6 +409,7 @@ describe('placesOf', () => {
       agent: { id: `a${i}`, name: `A${i}`, supports },
       state: typeof m === 'number' ? 'has' : m === '-' ? 'missing' : m === '?' ? 'unknown' : 'notRead',
       cell: typeof m === 'number' ? ran(m, null) : missing,
+      copyTo: m === '-' ? '/h' : null,
     })))
   const drawn = (at: 'narrow' | 'wide', ...marks: Parameters<typeof places>) => places(...marks).filter((p) => p[at]).map((p) => p.agent)
 
@@ -426,6 +427,9 @@ describe('placesOf', () => {
     expect(drawn('narrow', 5, 4, 3, 2, 1)).toEqual(['a0', 'a1'])
     expect(drawn('wide', 5, 4, 3, 2, '-')).toEqual(['a0', 'a1', 'a2', 'a4'])
     expect(drawn('narrow', 5, 4, 3, '-', '-')).toEqual(['a0', 'a1', 'a3'])
+  })
+  it('gives the last place to an agent that can be given the item', () => {
+    expect(drawn('narrow', 5, 4, 3, '?', '-')).toEqual(['a0', 'a1', 'a4'])
   })
   it('never draws more than fits, up to the ten agents of the target', () => {
     for (let has = 0; has <= 10; has++) for (let lacks = 0; has + lacks <= 10; lacks++) {

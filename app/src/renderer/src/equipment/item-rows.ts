@@ -252,16 +252,17 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
   return { does: 'remove', why: `only Undo brings this version back, adding it again uses ${left.length === 1 ? left[0] : 'another agent'}'s` }
 }
 
-// The Agents column in pixels, as `AGENTS` in cells.tsx has it: what fits in it, and how many agents show a figure. A
+// The Agents column in pixels, as `agentsColumn` and `AgentsCell` in cells.tsx draw it: what fits in it, and how many agents show a figure. A
 // figure's place and a logo alone each count the gap after them; "+N" takes as much as a logo.
 const LOGO = 32
 const WIDE = { room: 312, figure: 80, figures: 3 }
 const NARROW = { room: 208, figure: 72, figures: 2 }
 
 // An agent whose project folders Winch does not read has no place: there is nothing to draw, and the panel says so.
-export function placesOf(slots: Pick<Slot, 'agent' | 'state' | 'cell'>[]): Place[] {
+export function placesOf(slots: Pick<Slot, 'agent' | 'state' | 'cell' | 'copyTo'>[]): Place[] {
   const having = slots.filter(holds).sort((a, b) => sessionsOf(b) - sessionsOf(a))
-  const lacking = slots.filter((s) => s.state === 'missing' || s.state === 'unknown')
+  // Who can be given it comes first, so that a logo with nothing to click never takes the last place from it.
+  const lacking = slots.filter((s) => s.state === 'missing' || s.state === 'unknown').sort((a, b) => Number(b.copyTo !== null) - Number(a.copyTo !== null))
   const shown = ({ room, figure, figures }: typeof WIDE) => {
     const first = having.slice(0, figures)
     const left = Math.floor((room - first.length * figure) / LOGO)
