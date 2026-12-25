@@ -149,8 +149,8 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
   const noLogs = logs || scanFailed
   const items = loadError !== null || unread('skill') || unread('agent')
   // Claude Code at a permission prompt looks like a long tool run, so a session the core cannot place may be waiting.
-  // A Codex session with no prompt yet is not.
-  const maybeWaits = activity.data?.sessions.some((s) => s.state === 'unmeasurable' && s.reasonCode !== 'codex-no-rollout')
+  // A Codex process with no thread yet, whose id is then its pid, is not.
+  const maybeWaits = activity.data?.sessions.some((s) => s.state === 'unmeasurable' && !(s.reasonCode === 'codex-no-rollout' && s.id.startsWith('pid:')))
   const lockUnknown = storage.data?.clis.some(({ locks }) => [locks.logs, locks.caches].some((lock) => lock?.reason === 'processUnknown'))
 
   return {
@@ -171,7 +171,7 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
     },
     reload: () => {
       void loadout.reload()
-      void rules.reload()
+      if (!busy) void rules.reload() // else it reads when the write ends
       void readKept()
       void readLimits()
       void readActivity()

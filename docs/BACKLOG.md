@@ -266,6 +266,8 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - The column disappears at narrow widths. → Fold it under the row instead.
 - [x] **BL-ACT-9** Stop alert uses the singular for one session · `P2` `copy` · from BL11
   - `StopAlert.swift` used plural copy for 1 session. → Add the singular.
+- [ ] **BL-ACT-10** A log folder that cannot be read is said · `P3` `bug` · from the last review of the Agents page
+  - `usage.scan` takes an unreadable `~/.codex/sessions` or `~/.claude/projects` for an empty one, so Agents says 0 sessions. → Name the folder in the scan's answer, and show "?".
 
 ## Settings
 
@@ -279,6 +281,10 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - Settings is a page now: its panes are list rows that `↑/↓` select. → Decide whether `←/→` should also move between them.
 - [ ] **BL-SET-5** Settings and Journal windows drag by their background · `P4` `ui` · from housekeeping
   - Settings is now a page of the main window, which drags by its background. → Add `.windowBackgroundDragBehavior(.enabled)` to the Journal window.
+- [ ] **BL-SET-6** Remove dialogs know the Undo on Settings · `P2` `copy` · from trying the pages by hand
+  - The Remove dialogs of Hooks and Rules say that Undo is there for 10 seconds and that Winch cannot bring the item back after that, but Settings lists the change with its Undo. → Say what is true for each, also when the Undo is refused because the file changed.
+- [ ] **BL-SET-7** A figure on Agents opens what it counts · `P2` `ui` `decision` · from trying the pages by hand
+  - "4 skills" of Codex opens Skills with all 11, and "146 sessions" opens Activity with the open ones only. → Open the page filtered by the agent; the sessions figure needs the owner's choice.
 
 ## Undo and Journal
 
