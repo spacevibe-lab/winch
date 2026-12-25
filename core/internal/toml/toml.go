@@ -1,4 +1,5 @@
-// Package toml is a forgiving, read-only TOML reader for Codex config.toml and agent .toml files.
+// Package toml is a forgiving TOML reader for Codex config.toml and agent .toml files, and a splice editor for whole
+// tables and single keys (edit.go).
 // It ports the retired Swift core's TOMLReader.swift by hand: Read never fails, lines it cannot read are
 // skipped and counted in Document.SkippedLines, bare tokens it cannot classify are kept as KindRaw,
 // and the last assignment of a key wins. It does not validate TOML, so a file Codex rejects can

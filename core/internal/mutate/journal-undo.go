@@ -14,7 +14,7 @@ import (
 )
 
 // undoable are the op kinds Undo can reverse. The two hook kinds are written by this package (see hooks.go).
-var undoable = []string{"file-edited", "created", "moved", "link-removed", "hook-added", "hook-removed", opUsageArchived, opSystemTrashMoved}
+var undoable = []string{"file-edited", "created", "moved", "link-removed", "hook-added", "hook-removed", opMCP, opUsageArchived, opSystemTrashMoved}
 
 // putBack puts back what an undone op had changed, when a later op refuses. A failure is reported, never
 // dropped (G-fix.9; Swift ran these with try? and left a half-undone entry without a word).
@@ -55,6 +55,14 @@ func (tx *Tx) rollbackMutation(ops []Op) error {
 }
 
 func (tx *Tx) rollbackOp(op Op, restored *[]Op) error {
+	if op.Type() == opMCP {
+		restore, ok := op.restoreOp()
+		if !ok {
+			return fail(RollbackFailureMessage, coreerr.StatusInternalFailure)
+		}
+		_, err := tx.undoFileEdit(restore)
+		return err
+	}
 	if op.Type() == "hook-added" || op.Type() == "hook-removed" {
 		restore, ok := op.JSON.Member("restore")
 		if !ok || restore.Kind() != ojson.KindObject {
@@ -268,6 +276,9 @@ func (tx *Tx) undoOp(op Op) (putBack, error) {
 
 	case "hook-added", "hook-removed":
 		return tx.undoHooks([]Op{op})
+
+	case opMCP:
+		return tx.undoMCP(op)
 
 	case opUsageArchived:
 		return tx.undoUsageArchived(op)

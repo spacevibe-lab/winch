@@ -14,6 +14,7 @@ import (
 //   - moved {from, to}: to is in the trash; undo moves it back.
 //   - link-removed {path, target}: undo makes the link again.
 //   - hook-added / hook-removed {file, event, matcher, hook, restore}: see hooks.go.
+//   - mcp-edited {agent, change, path, restore, and wrote, token, had or now}: see mcp.go.
 type Op struct {
 	JSON ojson.Value
 }

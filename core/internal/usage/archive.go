@@ -168,6 +168,10 @@ func loadArchive(dataDir string) (map[string]ArchivedLog, error) {
 		if rec.HookDays == nil {
 			rec.HookDays = map[string]HookDays{}
 		}
+		// A record archived before ScanVersion 5 has no MCP use, and its log can no longer be read.
+		if rec.MCP == nil {
+			rec.MCP = map[string][]string{}
+		}
 		out[key] = ArchivedLog{file: cachedFile{V: a.V, Stamp: a.Stamp, CLI: a.CLI, Session: a.Session, First: a.First, Rec: rec}, Tokens: a.Tokens}
 	}
 	return out, nil

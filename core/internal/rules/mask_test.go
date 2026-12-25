@@ -74,11 +74,11 @@ func TestMaskRule(t *testing.T) {
 		{`Bash(vercel --token * --password abc123)`, `Bash(vercel --token * --password •••)`},
 		{`not a rule!`, `not a rule!`},
 	} {
-		if got := maskRule(c[0]); got != c[1] {
-			t.Errorf("maskRule(%q) = %q, want %q", c[0], got, c[1])
+		if got := MaskRule(c[0]); got != c[1] {
+			t.Errorf("MaskRule(%q) = %q, want %q", c[0], got, c[1])
 		}
 		before, ok := ParseRule(c[0])
-		if after, still := ParseRule(maskRule(c[0])); ok && !strings.HasPrefix(c[0], "ghp_") && (!still || after.Tool != before.Tool) {
+		if after, still := ParseRule(MaskRule(c[0])); ok && !strings.HasPrefix(c[0], "ghp_") && (!still || after.Tool != before.Tool) {
 			t.Errorf("%q: masked rule lost its tool", c[0])
 		}
 	}

@@ -6,7 +6,7 @@ import { canRemove, lastUsed, sourceOf, type Group, type ItemRow, type Slot, typ
 import { SourceIcon } from './SourceIcon'
 import type { KindWords } from './kind-words'
 
-function SortHeader({ label, title, to, sort, onSort }: {
+export function SortHeader({ label, title, to, sort, onSort }: {
   label: string
   title?: string // what the order goes by, when the label does not say it
   to: Sort // the first click's order

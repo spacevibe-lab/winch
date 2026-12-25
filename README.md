@@ -21,7 +21,7 @@ Today the app shows Skills: which agent has each one, when it last ran, and Copy
 
 - It opens no network listener and today makes no network request. Once built, its only requests will be checking for and downloading updates, and downloading a GitHub link you paste to install equipment ([S-R5](AGENTS.md)). No account, no telemetry.
 - It never executes a hook or a recorded command ([S-R4](AGENTS.md)).
-- Today it writes only to the skills, subagents, hooks, permission rules and status line entry of Claude Code's and Codex's configuration and to its own data folder ([where each write lands](docs/internals/mutations.md#where-each-write-lands)); MCP servers are planned ([PRODUCT.md](PRODUCT.md)). It never writes the model, `CLAUDE.md` or `AGENTS.md`, and never reads secret values into the UI or a log ([S-R3](AGENTS.md)).
+- Today it writes only to the skills, subagents, hooks, MCP servers, permission rules and status line entry of Claude Code's and Codex's configuration and to its own data folder ([where each write lands](docs/internals/mutations.md#where-each-write-lands)). It never writes the model, `CLAUDE.md` or `AGENTS.md`, and never reads secret values into the UI or a log ([S-R3](AGENTS.md)).
 
 ## Build from source
 

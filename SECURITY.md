@@ -20,13 +20,13 @@ Include what you can of:
 
 ## What counts
 
-- A write outside what the app manages: anything beyond the skills, subagents, hooks, permission
-  rules and status line entry of the two CLIs and the app's own data folder
+- A write outside what the app manages: anything beyond the skills, subagents, hooks, MCP
+  servers, permission rules and status line entry of the two CLIs and the app's own data folder
   ([where each write lands](docs/internals/mutations.md#where-each-write-lands)), or a Clean move
   that does not end in the Trash ([what moves where](docs/internals/clean.md#what-moves-where)).
 - The app executing a hook or a recorded command (S-R4), or signalling a process other than the
   session the user chose to stop (S-R6).
-- A secret value from a settings file shown in the interface or written to a log (S-R3).
+- A secret value from a settings file or an MCP server's definition shown in the interface or written to a log (S-R3).
 - Any network request, or any listening socket (S-R5). Once updates are built, the update check
   and download are the only allowed requests.
 - Renderer code reaching Node, starting a process, or calling a core method outside the bridge's

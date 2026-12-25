@@ -102,6 +102,89 @@ export interface JournalEntryRef {
   count: number
 }
 
+// `mcp.rows` (docs/internals/mcp.md). No env or header value, and no secret the core recognises in a command or an
+// address, is in here.
+export type McpAgent = 'claude' | 'codex'
+
+export type McpState =
+  | 'on'
+  | 'off' // Codex: turned off. Claude Code: a local server turned off in its own project
+  | 'waiting' // a shared project server nobody approved yet
+  | 'rejected' // a shared project server turned down in Claude Code's settings
+  | 'skipped' // Claude Code does not load it: `McpCell.skipped` says why
+  | 'missing'
+  | 'unknown' // the agent's file could not be read
+  | 'notRead' // Winch does not read this agent's project servers
+
+export interface McpHidden {
+  kind: 'env' | 'header'
+  name: string
+  from?: string // the environment variable it is read from: then the file holds no value
+}
+
+export interface McpDefinition {
+  transport: 'stdio' | 'http' | 'sse' | 'ws' | 'unknown'
+  command?: string // local: the program and the package, image or script it runs
+  hiddenArgs?: number // how many arguments `command` leaves out
+  url?: string // remote: the scheme, the host and a path of well-known words
+  urlHidden?: boolean // the address holds more than `url`
+  host?: string
+  hidden: McpHidden[]
+  scriptMissing: string[] // the script paths it names, when none of them exists; else empty
+}
+
+// What a copy to this agent would do, on a cell that is `missing`.
+export type McpCopy =
+  | { ok: true; carries: number; drops: string[]; signIn: boolean } // drops: names of settings the copy leaves out
+  | { ok: false; reason: string }
+
+export interface McpCell {
+  state: McpState
+  file?: string // absolute path of the file it is in, or a copy would go to
+  definition?: McpDefinition // when the agent has the server
+  use?: 'counted' | 'scanning' | 'unmeasurable' // when the agent has the server
+  last?: string | null // YYYY-MM-DD; null with `counted` is Never ran
+  note?: string // a counted null that may be too new for the logs
+  reason?: string // why it is unmeasurable
+  skipped?: string // why Claude Code does not load it
+  offIn?: string[] // Claude Code, user and plugin servers: the project folders it is turned off in
+  replacedIn?: string[] // Claude Code: projects where the project's own server is used instead (user: same name; plugin: same endpoint)
+  copy?: McpCopy
+  removable: boolean
+  switchable: boolean // user and plugin servers per project, a local server in its project, Codex as a whole
+}
+
+export interface McpRule {
+  rule: string
+  verdict: 'allow' | 'ask' | 'deny'
+  scope: 'global' | 'project' | 'local'
+  dir: string | null
+  whole: boolean // it covers every tool of the server
+}
+
+export interface McpServer {
+  id: string
+  name: string
+  source: 'user' | 'plugin' | 'shared' | 'local' // shared: the project's .mcp.json; local: one project, only you
+  plugin?: string
+  project?: string // the folder, for shared and local
+  cells: Record<McpAgent, McpCell>
+  rules: McpRule[] // the Claude Code rules that name it
+  runsWithoutAsking: { rule: string; dir: string | null }[] // the allow rules that no ask or deny rule beats
+  differs: boolean // the two agents hold different definitions, also where only hidden parts differ
+}
+
+export interface McpRows {
+  usage: 'scanning' | 'ready'
+  rulesRead: boolean // false: a rule file could not be read, so more can run without asking than the rows say
+  claudeRead: boolean // false: a file with that agent's servers could not be read whole
+  codexRead: boolean
+  agents: McpAgent[] // the ones on this Mac
+  servers: McpServer[] // by name, then source
+  projects: string[] // folders Claude Code knows that still exist: where a server can be turned off
+  problems: string[]
+}
+
 export type Verdict = 'allow' | 'ask' | 'deny'
 export type Capability = 'read' | 'edit' | 'run' | 'network' | 'push' | 'secrets'
 export type CapabilityState = Verdict | 'mixed' | 'none'
