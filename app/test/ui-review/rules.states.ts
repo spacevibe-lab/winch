@@ -48,9 +48,9 @@ export const rulesStates: PageStates = {
     { name: 'row-hover', about: 'the pointer on an Allow row', pointer: true, go: (page) => row(page, 'Bash(node:*)').hover({ position: { x: 300, y: 10 } }) },
     {
       name: 'focus-chip',
-      about: 'keyboard focus on the Whole tool chip',
+      about: 'keyboard focus on the Whole tool figure',
       go: async (page) => {
-        await page.getByRole('button', { name: 'All', exact: true }).focus()
+        await page.getByRole('button', { name: /^All rules/ }).focus()
         await page.keyboard.press('Tab')
       },
     },
@@ -64,7 +64,7 @@ export const rulesStates: PageStates = {
       },
     },
     { name: 'file-menu', about: 'the File menu open', go: (page) => page.getByRole('button', { name: 'File', exact: true }).click() },
-    { name: 'open-filter', about: 'the Whole tool, no prompt filter', go: (page) => page.getByRole('button', { name: /^Whole tool, no prompt/ }).click() },
+    { name: 'open-filter', about: 'the Whole tool, no prompt filter', go: (page) => page.getByRole('button', { name: /^Whole tool/ }).click() },
     { name: 'no-match', about: 'a filter nothing matches', go: (page) => page.getByRole('textbox', { name: 'Filter rules' }).fill('zzz') },
     {
       name: 'remove-dialog',

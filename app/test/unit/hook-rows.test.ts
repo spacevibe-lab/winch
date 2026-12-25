@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildHookRows, chipCount, countHooks, eventOrder, filterHooks, hookName, hookNames, idsOf, isNew, lastRun, removableDead, removalsByFile, runsText, weekBars } from '../../src/renderer/src/hooks/hook-rows'
+import { buildHookRows, canRemoveHook, countHooks, eventOrder, filterHooks, hookName, hookNames, idsOf, isNew, knownCount, lastRun, removableDead, removalsByFile, runsText, weekBars } from '../../src/renderer/src/hooks/hook-rows'
 import type { Folder, HookCell, InventoryHook, LoadoutRows, RegistryAgent } from '../../src/shared/wire'
 
 const NOW = new Date('2026-12-22T01:00:00Z')
@@ -75,7 +75,7 @@ describe('rows', () => {
   it('offers a copy into Claude Code only', () => {
     const [stop, only] = rowsOf(hook('codex', 'Stop', 'x'), hook('claude', 'Stop', 'y'))
     expect(stop.slots[0]).toMatchObject({ state: 'missing', copyTo: SETTINGS, toggle: { does: 'copy' } })
-    expect(only.slots[1]).toMatchObject({ state: 'missing', copyTo: null, toggle: { does: 'none', why: 'Winch does not copy hooks into Codex' } })
+    expect(only.slots[1]).toMatchObject({ state: 'missing', copyTo: null, toggle: { does: 'none', why: 'Winch does not add hooks to Codex' } })
     expect(rowsOf(hook('codex', 'Interrupt', 'x'))[0].slots[0].state).toBe('notRead')
   })
 
@@ -135,18 +135,28 @@ it('counts and filters by errors, script, run state and event', () => {
     hook('codex', 'Stop', 'codex'),
   )
   expect(countHooks(rows, NOW)).toEqual({
-    measured: 5, measuredErrors: 1, errors: 1, scriptMissing: 2, neverRan: 2, ran: 2, addedRecently: 1, unmeasurable: 1,
+    global: 5, errors: 1, scriptMissing: 2, neverRan: 2, addedRecently: 1,
     events: [{ event: 'PreToolUse', count: 2 }, { event: 'Stop', count: 4 }],
   })
   expect(filterHooks(rows, { kind: 'event', event: 'Stop' }, 'DEAD', NOW).map((r) => r.command)).toEqual(['dead', 'project dead'])
   expect(removableDead(rows).map((r) => r.command)).toEqual(['dead'])
+  expect(rows.filter((r) => !canRemoveHook(r)).map((r) => r.command)).toEqual(['project dead'])
 })
 
-it('says "?" instead of 0 for a count that an unread hook file could change', () => {
+it('does not know a 0 that an unread hook file could change', () => {
   const codex = { codex: ['hook' as const] }
-  expect([chipCount('unmeasurable', 0, codex), chipCount('scriptMissing', 0, codex), chipCount('errors', 0, codex), chipCount('scriptMissing', 2, codex)]).toEqual(['?', '?', 0, 2])
-  expect([chipCount('errors', 0, { claude: ['hook'] }), chipCount('unmeasurable', 0, { claude: ['hook'] })]).toEqual(['?', 0])
-  expect([chipCount('unmeasurable', 0, { codex: ['skill'] }), chipCount('unmeasurable', 0)]).toEqual([0, 0])
+  const counted = rowsOf(hook('claude', 'Stop', '~/a.sh', { cliCells: { claude: ran(2, null), codex: unmeasurable } }))
+  expect([knownCount('scriptMissing', 0, counted, codex), knownCount('errors', 0, counted, codex), knownCount('scriptMissing', 2, counted, codex)]).toEqual([null, 0, 2])
+  expect([knownCount('errors', 0, counted, { claude: ['hook'] }), knownCount('neverRan', 0, counted, { claude: ['hook'] })]).toEqual([null, null])
+  expect([knownCount('scriptMissing', 0, counted, { codex: ['skill'] }), knownCount('scriptMissing', 0, counted)]).toEqual([0, 0])
+})
+
+it('does not know a figure of runs that nothing was measured for', () => {
+  const codexOnly = rowsOf(hook('codex', 'Stop', '~/a.sh', { cliCells: { claude: { state: 'missing' }, codex: unmeasurable } }))
+  const scanning = rowsOf(hook('claude', 'Stop', '~/a.sh', { cliCells: { claude: { state: 'scanning' }, codex: unmeasurable } }))
+  for (const rows of [codexOnly, scanning]) {
+    expect([knownCount('errors', 0, rows), knownCount('neverRan', 0, rows), knownCount('addedRecently', 0, rows), knownCount('scriptMissing', 0, rows)]).toEqual([null, null, null, 0])
+  }
 })
 
 it('groups what goes by file, and shortens the names in a toast', () => {
@@ -172,9 +182,9 @@ it('draws an error no smaller than 3 px and never above the runs', () => {
   expect(weekBars([day(1000, 1), day(0, 0), day(1, 1)]).map((b) => [b.label, b.errorPx, b.okPx])).toEqual([['Mon', 3, 53], ['Mon', 0, 0], ['Mon', 2, 0]])
 })
 
-it('counts one failure once when two rows share the event and command', () => {
+it('counts every row that the Errors figure lists, also two that share the event and command', () => {
   const failing = (matcher: string) => hook('claude', 'PreToolUse', 'x', { matcher, cliCells: { claude: ran(4, '2026-12-21', 1), codex: missing } })
-  expect(countHooks(rowsOf(failing('Bash'), failing('Edit')), NOW)).toMatchObject({ measured: 1, measuredErrors: 1, errors: 2 })
+  expect(countHooks(rowsOf(failing('Bash'), failing('Edit')), NOW).errors).toBe(2)
 })
 
 it('treats two agents that read one hook file through a link as one hook', () => {
