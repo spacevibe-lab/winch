@@ -6,6 +6,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
 import { ItemPage } from './equipment/ItemPage'
 import { HooksPage } from './hooks/HooksPage'
+import { LimitsPage } from './limits/LimitsPage'
 import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { RulesPage } from './rules/RulesPage'
@@ -58,6 +59,8 @@ export function App() {
             <ItemPage key={page} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'hooks' ? (
             <HooksPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'limits' ? (
+            <LimitsPage />
           ) : page === 'rules' ? (
             <RulesPage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : (
