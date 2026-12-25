@@ -4,7 +4,7 @@ import { holds, lastSeen, measuredCount, type LastUsed, type SlotState, type Sou
 
 export interface HookSlot {
   agent: RegistryAgent
-  state: SlotState // `notRead` is the empty slot: no such event, or a project file Winch does not read
+  state: SlotState // `notRead` is the empty slot: no such event, or a project hook of another agent
   title?: string // says which of the two an empty slot is
   file: string | null // where the agent has it
   removable: boolean // it stands in a file Winch changes
@@ -134,7 +134,7 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
           sameFile: [...new Set(sameFile)],
         }
       }
-      if (first.project) return { ...base, state: 'notRead', title: 'Winch does not read its project files' }
+      if (first.project) return { ...base, state: 'notRead', title: 'set up for another agent in this project' }
       if (!loadout.events[agent.id]?.includes(first.event)) return { ...base, state: 'notRead', title: 'no such event' }
       if (cell.state === 'unknown') return { ...base, state: 'unknown' }
       // Winch copies hooks into Claude Code only (HK1).
