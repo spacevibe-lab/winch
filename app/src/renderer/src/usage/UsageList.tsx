@@ -80,6 +80,7 @@ function AgentCosts({ parts, agents }: { parts: UsageRow['clis']; agents: Regist
 
 function Others({ parts, nameOf, className }: { parts: UsageRow['clis']; nameOf: (id: string) => string; className: string }) {
   if (parts.length === 0) return null
+  const unpriced = parts.reduce((sum, p) => sum + p.unpricedTokens, 0)
   return (
     <Tooltip>
       <TooltipTrigger render={<span className={cn('text-muted-foreground', className)} />}>
@@ -94,6 +95,12 @@ function Others({ parts, nameOf, className }: { parts: UsageRow['clis']; nameOf:
               <span>{money(p.usd)}</span>
             </span>
           ))}
+          {unpriced > 0 && (
+            <span className="flex justify-between gap-3">
+              <span>No price</span>
+              <span>{amount(unpriced)} tokens</span>
+            </span>
+          )}
         </span>
       </TooltipContent>
     </Tooltip>

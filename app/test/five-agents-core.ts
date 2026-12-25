@@ -1,5 +1,6 @@
 // A stand-in core with five agents, more than the registry has today: it passes every line on to the real core and shares
-// the use of each row among one to five of them.
+// the use of each row among one to five of them, the cheapest first so that the page has to sort them. The fifth has some
+// tokens without a price.
 import { execPath } from 'node:process'
 import { join } from 'node:path'
 
@@ -22,7 +23,7 @@ const share = (row, i) => {
   const ids = ['claude', 'codex', ...NEW.map(([id]) => id)]
   const used = [...ids.slice(i % 5), ...ids.slice(0, i % 5)].slice(0, 5 - (i % 5))
   const all = used.reduce((sum, _, n) => sum + SHARES[n], 0)
-  row.clis = used.map((cli, n) => ({ cli, usd: row.usd === null ? null : (row.usd * SHARES[n]) / all, tokens: Math.round((row.tokens * SHARES[n]) / all), unpricedTokens: 0, sessions: 1 }))
+  row.clis = used.map((cli, n) => ({ cli, usd: row.usd === null ? null : (row.usd * SHARES[n]) / all, tokens: Math.round((row.tokens * SHARES[n]) / all), unpricedTokens: n === 4 ? 1000 : 0, sessions: 1 })).reverse()
 }
 lines(core.stdout, (line) => {
   const message = JSON.parse(line)
