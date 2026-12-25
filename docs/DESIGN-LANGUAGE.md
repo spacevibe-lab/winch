@@ -20,7 +20,7 @@ Icons are Lucide through `lucide-react` (1.87.0, the set the mock uses; PT8), dr
 ## Rules a screen keeps
 
 - A list has no card and no lines between rows; only the selected row has a frame (LB1). Every equipment page is built so, from the shared row and cells in [`cells.tsx`](../app/src/renderer/src/equipment/cells.tsx) (LB5).
-- Rows are grouped by what there is to do: what an agent lacks first, what is read-only last (LB3, Skills and Subagents); Hooks are grouped by event and Rules by file. A group's name is `GROUP_TITLE`, one size above the row names (LB6). An action on a row shows under the pointer; the detail panel is its keyboard path.
+- Rows are grouped by what there is to do: what an agent lacks first, what is read-only last (LB3, Skills and Subagents); Hooks are grouped by event, Rules by file, Activity by state and Storage by whether it can be moved. A group's name is `GROUP_TITLE`, one size above the row names (LB6). An action on a row shows under the pointer; the detail panel is its keyboard path.
 - What is text, icon, figure, tab, button or field follows LB4 in the [equipment pages spec](specs/2026-12-22-equipment-pages.md). `MetricTabs` is the strip of figures that is also a page's main filter.
 - Page content is at most 1040 px wide and centred (LB1).
 - Green, amber and red mean state only (`--ok`, `--warn`, `--destructive`); category and CLI identity never reuse them ([PRODUCT.md](../PRODUCT.md)). An agent's colour is its brand's (`--agent-claude`, `--agent-codex`), and only its mark uses it (AT2).

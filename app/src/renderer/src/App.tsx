@@ -1,27 +1,44 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { AppIdentity, CoreFailure } from '@shared/methods'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
+import { ActivityPage } from './activity/ActivityPage'
+import { AgentsPage } from './agents/AgentsPage'
 import { ItemPage } from './equipment/ItemPage'
 import { HooksPage } from './hooks/HooksPage'
+import type { Target } from './inbox/inbox-rows'
+import { InboxPage } from './inbox/InboxPage'
+import { useInbox } from './inbox/use-inbox'
 import { LimitsPage } from './limits/LimitsPage'
 import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { RulesPage } from './rules/RulesPage'
+import { SettingsPage } from './settings/SettingsPage'
 import { AppSidebar } from './Sidebar'
+import { StoragePage } from './storage/StoragePage'
 import { UsagePage } from './usage/UsagePage'
 import { useTokenScan } from './usage/use-usage'
 
 type CoreState = { kind: 'starting' } | { kind: 'ready'; identity: AppIdentity } | { kind: 'failed'; message: string }
 
 export function App() {
-  const [page, setPage] = useState<PageKey>('skills')
+  const [page, setOpenPage] = useState<PageKey>('inbox')
+  const [target, setTarget] = useState<Target | null>(null) // what a finding of the Inbox picks on the page it opens
   const [core, setCore] = useState<CoreState>({ kind: 'starting' })
   const [now, setNow] = useState(() => new Date())
   const loadout = useLoadout()
   const tokenScan = useTokenScan(loadout.scannedAt)
+  const inbox = useInbox(loadout, page === 'inbox', now)
+  const setPage = useCallback((next: PageKey) => {
+    setTarget(null)
+    setOpenPage(next)
+  }, [])
+  const openTarget = (next: Target) => {
+    setTarget(next)
+    setOpenPage(next.page)
+  }
 
   // Relative days and "scanned N min ago" move on while the window stays open.
   useEffect(() => {
@@ -50,24 +67,34 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [setPage])
 
   const current = ALL_PAGES.find((p) => p.key === page) ?? ALL_PAGES[0]
   return (
     <TooltipProvider>
       <SidebarProvider className="h-full min-h-0">
-        <AppSidebar active={page} onSelect={setPage} scan={loadout} now={now} />
+        <AppSidebar active={page} onSelect={setPage} scan={loadout} findings={inbox.open.length} now={now} />
         <main className="flex min-w-0 flex-1 flex-col" data-page={page} data-core={core.kind}>
-          {page === 'skills' || page === 'subagents' ? (
-            <ItemPage key={page} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          {page === 'inbox' ? (
+            <InboxPage inbox={inbox} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} onOpen={openTarget} />
+          ) : page === 'skills' || page === 'subagents' ? (
+            <ItemPage key={page} start={target?.page === page ? target.filter : undefined} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'hooks' ? (
-            <HooksPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+            <HooksPage start={target?.page === 'hooks' ? target.selected : undefined} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'limits' ? (
-            <LimitsPage />
+            <LimitsPage start={target?.page === 'limits' ? target.filter : undefined} />
           ) : page === 'usage' ? (
             <UsagePage scan={tokenScan} registry={loadout.registry} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'rules' ? (
-            <RulesPage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
+            <RulesPage start={target?.page === 'rules' ? target.selected : undefined} loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'activity' ? (
+            <ActivityPage start={target?.page === 'activity' ? target.selected : undefined} agents={loadout.registry} hooks={loadout.rows?.hooks} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'storage' ? (
+            <StoragePage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} onOpenActivity={() => setPage('activity')} />
+          ) : page === 'agents' ? (
+            <AgentsPage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} onOpen={setPage} />
+          ) : page === 'settings' ? (
+            <SettingsPage loadout={loadout} identity={core.kind === 'ready' ? core.identity : null} now={now} />
           ) : (
             <>
               <PageHeader page={page} />

@@ -332,7 +332,7 @@ type CleanScan = {
     locks: { logs: CleanLock | null, caches: CleanLock | null }
   }[],
   items: { key: string, bytes: number }[],        // row key of loadout.rows; a row with no removable Skill or Subagent member is absent
-  problems?: string[]                             // omitted when empty; a staging folder of an interrupted move whose list is refused
+  problems?: string[]                             // omitted when empty; a logs or cache folder that is a link or could not be read, and a staging folder of an interrupted move whose list is refused
 }
 type CleanLock = { reason: "sessions" | "processes" | "processUnknown", sessions: string[], message: string }   // sessions: Activity session ids
 type LogPick = { cli: Cli, olderThanDays: 30 | 90 | 180 }

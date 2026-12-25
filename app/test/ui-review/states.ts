@@ -1,10 +1,15 @@
 // A state of a page as the review sees it. Each one starts its own app on its own synthetic home.
 import type { Locator, Page } from '@playwright/test'
 import type { FixtureHome } from '../fixture'
+import { activityStates } from './activity.states'
+import { agentsStates } from './agents.states'
 import { hooksStates } from './hooks.states'
+import { inboxStates } from './inbox.states'
 import { skillsStates, subagentsStates } from './items.states'
 import { limitsStates } from './limits.states'
 import { rulesStates } from './rules.states'
+import { settingsStates } from './settings.states'
+import { storageStates } from './storage.states'
 import { usageStates } from './usage.states'
 
 export interface State {
@@ -25,4 +30,4 @@ export interface PageStates {
   moving: (page: Page) => Locator[] // changes with the date; covered in the approved pictures
 }
 
-export const PAGES: Record<string, PageStates> = { skills: skillsStates, subagents: subagentsStates, hooks: hooksStates, limits: limitsStates, rules: rulesStates, usage: usageStates }
+export const PAGES: Record<string, PageStates> = { activity: activityStates, agents: agentsStates, skills: skillsStates, subagents: subagentsStates, hooks: hooksStates, inbox: inboxStates, limits: limitsStates, rules: rulesStates, settings: settingsStates, storage: storageStates, usage: usageStates }

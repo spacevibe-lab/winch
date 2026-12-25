@@ -13,10 +13,10 @@ import { useLimits } from './use-limits'
 const seconds = () => Date.now() / 1000
 
 // The Limits page (LM1): the share left of every usage window, how it compares with the time left, and what is reset when.
-export function LimitsPage() {
+export function LimitsPage({ start = 'all' }: { start?: string }) {
   const limits = useLimits()
   const [now, setNow] = useState(seconds)
-  const [filter, setFilter] = useState('all')
+  const [filter, setFilter] = useState(start)
   const agents = useMemo(() => buildLimits(limits.entries ?? [], limits.registry, now), [limits.entries, limits.registry, now])
 
   // Only a running countdown needs every second.
@@ -38,8 +38,7 @@ export function LimitsPage() {
         key: a.id,
         icon: <AgentMark id={a.id} name={a.name} />,
         label: a.name,
-        value: least?.left ?? null,
-        // Rows with nothing known left are still listed by a click.
+        value: a.windows.length || null, // rows with nothing known left are still listed by a click
         text: least ? shareText(least) : a.windows.length > 0 ? '?' : undefined,
         hint: least ? `${least.over ? 'the limit' : 'left'}, ${which}` : a.windows.length > 0 ? 'reset since the last reading' : undefined,
       }
@@ -53,7 +52,7 @@ export function LimitsPage() {
     },
   ]
   // A filter whose agent left, or whose last window is no longer fast, shows everything again.
-  const picked = metrics.find((m) => m.key === filter && (m.value || m.text))?.key ?? 'all'
+  const picked = metrics.find((m) => m.key === filter && m.value)?.key ?? 'all'
   const shown =
     picked === 'all' ? agents
     : picked === 'behind' ? agents.map((a) => ({ ...a, windows: a.windows.filter((w) => w.behind) })).filter((a) => a.windows.length > 0)

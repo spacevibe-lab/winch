@@ -18,10 +18,10 @@ const hooks = (n: number) => `${n} ${n === 1 ? 'hook' : 'hooks'}`
 
 // The Hooks page (HK1): which hook runs on which event, which had errors and which lost its script,
 // laid out as the Skills page is (LB5).
-export function HooksPage({ loadout, now, home }: { loadout: Loadout; now: Date; home: string | null }) {
+export function HooksPage({ start = null, loadout, now, home }: { start?: string | null; loadout: Loadout; now: Date; home: string | null }) {
   const [filter, setFilter] = useState<HookFilter>({ kind: 'all' })
   const [query, setQuery] = useState('')
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(start)
   const [removing, setRemoving] = useState<{ key: string; agents: string[] } | null>(null) // the row the dialog was opened for
   const [removingDead, setRemovingDead] = useState(false)
 
