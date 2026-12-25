@@ -193,7 +193,9 @@ func (tx *Tx) recoverClean() {
 			continue
 		}
 		if l, err := tx.readCleanList(list); err == nil {
-			tx.dropLiveRecords(l)
+			if tx.dropLiveRecords(l) != nil {
+				continue // the archive cannot be read now: the list stays for the next write
+			}
 		}
 		_ = fsx.RemoveFile(list)
 	}
@@ -230,11 +232,13 @@ func (tx *Tx) restoreStaging(staging string) {
 		left++
 		allTaken = allTaken && taken
 	}
-	tx.dropLiveRecords(l)
-	if left == 0 && !tx.finishUndo(staging, l) {
-		return // the journal could not be written: the empty folder stays, and the next write tries again
+	err := tx.dropLiveRecords(l)
+	if left == 0 && (err != nil || !tx.finishUndo(staging, l)) {
+		return // the archive or the journal could not be written: the empty folder stays, and the next write tries again
 	}
-	tx.dropStaging(staging)
+	if left == 0 || allTaken { // else an empty cache folder that waits for its CLI folder would go with the empty ones
+		tx.dropStaging(staging)
+	}
 	if allTaken && pathExists(staging) && tx.trashLeftovers(staging) {
 		tx.putBack.Trashed += left
 	} else {
@@ -252,15 +256,20 @@ func (tx *Tx) finishUndo(staging string, l cleanList) bool {
 		return false
 	}
 	index := slices.IndexFunc(entries, func(e Entry) bool { return !e.Undone && isMoveOf(e, staging) })
-	if index < 0 || len(l.Groups) == 0 { // with no list, nothing says that every file is back
+	if index < 0 {
 		return true
 	}
+	listed := 0
 	for _, g := range l.Groups {
+		listed += len(g.Files)
 		for _, rel := range g.Files {
 			if !pathExists(filepath.Join(g.Root, rel)) {
 				return true
 			}
 		}
+	}
+	if listed == 0 { // with no list, nothing says that every file is back
+		return true
 	}
 	id := entries[index].ID
 	entries[index] = entries[index].markedUndone()
@@ -450,16 +459,18 @@ func StrandedStaging(r roots.Roots) []string {
 
 // dropLiveRecords takes out the list's archive records of paths whose log is in place again, bringing back the ones they
 // replaced: a live log counts by itself.
-func (tx *Tx) dropLiveRecords(l cleanList) {
+func (tx *Tx) dropLiveRecords(l cleanList) error {
 	live := l.added()
 	for p := range live {
 		if !pathExists(p) {
 			delete(live, p)
 		}
 	}
-	if len(live) > 0 {
-		_, _ = usage.RevertArchive(tx.r.Data, live, l.Replaced)
+	if len(live) == 0 {
+		return nil
 	}
+	_, err := usage.RevertArchive(tx.r.Data, live, l.Replaced)
+	return err
 }
 
 // pruneCleanLists ends the lists of the entries the journal just dropped, and sweeps lists older than JournalMaxAge

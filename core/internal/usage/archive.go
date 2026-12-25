@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 
 	"winch.spacevibe.dev/core/internal/coreerr"
 	"winch.spacevibe.dev/core/internal/fsx"
@@ -64,6 +65,24 @@ type archivedJSON struct {
 	First   *string       `json:"first,omitempty"`
 	Rec     fileRecord    `json:"rec"`
 	Tokens  []ModelTokens `json:"tokens"`
+}
+
+// Continues is true when a is a later reading of the log that old was read from: written later, no smaller (a CLI only
+// appends to a log) and with the same first day. An older copy brought back, or a new log at the same path, is not one.
+func (a ArchivedLog) Continues(old ArchivedLog) bool {
+	size, at, ok := parseStamp(a.file.Stamp)
+	oldSize, oldAt, oldOK := parseStamp(old.file.Stamp)
+	if !ok || !oldOK || at <= oldAt || size < oldSize {
+		return false
+	}
+	return old.file.First == nil || (a.file.First != nil && *a.file.First == *old.file.First)
+}
+
+func parseStamp(stamp string) (size, ms int64, ok bool) {
+	s, m, found := strings.Cut(stamp, ":")
+	size, err := strconv.ParseInt(s, 10, 64)
+	ms, merr := strconv.ParseInt(m, 10, 64)
+	return size, ms, found && err == nil && merr == nil
 }
 
 func (a ArchivedLog) toJSON() archivedJSON {

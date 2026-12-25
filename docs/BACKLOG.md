@@ -240,6 +240,10 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - A `memory` folder or SQLite file made inside a cache entry after the plan goes to the Trash with it (Undo brings it back). → Run `holdsKeptOut` just before the rename.
 - [x] **BL-CLEAN-14** A twin newer than its rollout counts · `P3` `bug` · from the review of BL-CLEAN-8
   - Only the plain rollout's age is read, and a `.jsonl.zst` made after the plan is not seen, so it can be left alone. → Take the age of the newest of the pair and look for both twin names before the rename.
+- [ ] **BL-CLEAN-15** A cut-short Undo with a file gone since can be finished · `P3` `bug` · from the review of BL-CLEAN-10
+  - The recovery asks only whether something is at each listed path: a restored log its CLI deleted before the next write leaves the entry not undone for good, and a new file at the path of one missing from the Trash folder counts as put back. → Record in the list that the Undo found every file, and trust that instead.
+- [ ] **BL-CLEAN-16** Archived usage survives odd files and a change of form · `P3` `bug` · from the review of BL-CLEAN-12
+  - The recovery drops the record of a log whose place an unreadable file took; a log moved as `.jsonl` and later as `.jsonl.zst` keeps two records, and the token history reads the older; a record of an older parser is kept when the same log moves again. → Let only a log that can be read stand for its record, and key the records by session form.
 
 ## Limits
 

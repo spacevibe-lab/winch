@@ -189,7 +189,8 @@ func MoveToSystemTrash(ctx context.Context, tx *Tx, plan TrashPlan, progress fun
 	}
 
 	// Owner check (H1): a record already in the archive belongs to whoever wrote it, so this call adds only the others,
-	// and replaces one only when the log in place now is another version of it: put back by hand, then written again.
+	// and replaces one only when the log in place now continues it: put back by hand, then written again. The archive
+	// may be the only copy, so an older or a different log at the same path never replaces its record.
 	have, err := usage.ArchivedLogs(tx.r.Data)
 	if err != nil {
 		return out, err
@@ -204,7 +205,7 @@ func MoveToSystemTrash(ctx context.Context, tx *Tx, plan TrashPlan, progress fun
 			continue
 		}
 		if old, ok := have[path]; ok {
-			if now, inPlace := usage.StampOf(path); !inPlace || now != f.Archive.Stamp() || now == old.Stamp() {
+			if now, inPlace := usage.StampOf(path); !inPlace || now != f.Archive.Stamp() || !f.Archive.Continues(old) {
 				continue
 			}
 			m.replaced[path] = old

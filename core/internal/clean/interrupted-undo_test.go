@@ -146,3 +146,51 @@ func TestFilesWrittenAgainAreNotAnUndo(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// While the usage archive cannot be read, the records are not settled, so the entry is not called undone yet.
+func TestInterruptedUndoWaitsForTheArchive(t *testing.T) {
+	h := newHome(t)
+	h.write(".claude/projects/p/a.jsonl", claudeLog("x"), 100)
+	res := h.move(MoveParams{Logs: []LogPick{{CLI: "claude", OlderThanDays: 90}}})
+	archive := usage.ArchivePath(h.r.Data)
+	h.crashUndo(res.Entry.ID, func(p string) bool { return p == archive })
+	good, err := os.ReadFile(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(archive, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.anyWrite()
+	if h.isUndone(res.Entry.ID) {
+		t.Fatal("undone with its usage record still archived")
+	}
+	if err := os.WriteFile(archive, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.anyWrite()
+	if paths, _ := usage.ArchivedPaths(h.r.Data); !h.isUndone(res.Entry.ID) || len(paths) != 0 {
+		t.Fatalf("not finished once the archive is back: %v", paths)
+	}
+}
+
+// An empty cache folder that cannot go back while its CLI folder is away waits with the rest, and the Undo then ends.
+func TestInterruptedUndoKeepsAnEmptyFolderWhileTheCLIFolderIsAway(t *testing.T) {
+	h := newHome(t)
+	empty := h.path(".claude/session-env/id")
+	if err := os.MkdirAll(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	h.write(".claude/session-env/file", "f", 1)
+	res := h.move(MoveParams{Caches: []string{"claude:session-env"}})
+	h.crashUndo(res.Entry.ID, func(p string) bool { return strings.HasSuffix(p, ".claude/session-env/file") })
+	for _, step := range [][2]string{{".claude", "away"}, {"away", ".claude"}} {
+		if err := os.Rename(h.path(step[0]), h.path(step[1])); err != nil {
+			t.Fatal(err)
+		}
+		h.anyWrite()
+	}
+	if !h.exists(".claude/session-env/id") || !h.exists(".claude/session-env/file") || !h.isUndone(res.Entry.ID) {
+		t.Fatal("the empty folder was lost, or the entry is not undone")
+	}
+}

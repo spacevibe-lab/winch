@@ -117,6 +117,25 @@ func TestUndoOfTheFirstMoveKeepsTheLaterRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.sameArchive(later, "after the Undo of the first move")
+	// The older version is in place now; moving it again must not write over the later record either.
+	h.move(claudeLogs)
+	h.sameArchive(later, "after the older version moved again")
+}
+
+// A new log at the path of a moved one is not its continuation, so the only copy of the old usage stays.
+func TestNewLogAtAnArchivedPathKeepsTheOldRecord(t *testing.T) {
+	other := strings.Replace(claudeLog("tail"), "2026-01-02", "2026-02-03", 1)
+	for name, body := range map[string]string{"another first day": other + other, "smaller": "{}\n"} {
+		t.Run(name, func(t *testing.T) {
+			h := newHome(t)
+			h.write(again, claudeLog("old"), 200)
+			h.move(claudeLogs)
+			first, _ := usage.ArchivedLogs(h.r.Data)
+			h.write(again, body, 100)
+			h.move(claudeLogs)
+			h.sameArchive(first, "after another log moved")
+		})
+	}
 }
 
 // A list written before stamps were kept still undoes.
