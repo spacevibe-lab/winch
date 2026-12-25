@@ -18,8 +18,11 @@ export function PanelFrame({ name, mono = false, removeBlocked, busy, onClose, o
 }) {
   const panel = useRef<HTMLElement>(null)
   // A write disables or removes the button that had the focus; keep the focus in the panel so Escape still closes it.
+  // A button that was turned off loses the focus only when the browser next draws a frame, which can be after a quick write
+  // has ended: the panel takes it at once, so where the focus ends does not depend on that.
   useEffect(() => {
-    if (!busy && document.activeElement === document.body) panel.current?.focus({ preventScroll: true })
+    const at = document.activeElement
+    if (at?.matches(':disabled') ? panel.current?.contains(at) : !busy && at === document.body) panel.current?.focus({ preventScroll: true })
   }, [busy])
   // A toast that closes takes the focus with it, to the page itself; Escape has to work from there too.
   useEffect(() => {

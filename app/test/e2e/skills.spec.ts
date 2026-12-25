@@ -262,10 +262,11 @@ test('a click on a lit logo removes, a click on it again copies, and each is und
   expect(existsSync(skillFile('claude', 'explain'))).toBe(false)
 })
 
-// Skills, with a core that takes its time to scan the logs, so that the list is there before its order by use.
-async function openSlow() {
+// Skills, with a core that takes its time over one method: by default the log scan, so that the list is there before its
+// order by use.
+async function openSlow(method = 'usage.scan', seconds = 8) {
   const slow = join(home.dir, 'slow-core')
-  writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"usage.scan"'*) sleep 8 ;; esac\n  printf '%s\\n' "$line"\ndone | '${coreBinary()}' "$@"\n`)
+  writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"${method}"'*) sleep ${seconds} ;; esac\n  printf '%s\\n' "$line"\ndone | '${coreBinary()}' "$@"\n`)
   chmodSync(slow, 0o755)
   await open(slow)
 }
@@ -440,6 +441,18 @@ test('the logo in the panel works from the keyboard', async () => {
   await expect(panel('explain')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(panel('explain')).toHaveCount(0)
+})
+
+test('keeps the focus in the panel while a write from the keyboard runs', async () => {
+  await openSlow('loadout.removeFrom', 3)
+  await row('explain').click(NAME)
+  const logo = panel('explain').getByRole('button', { name: 'Remove explain from Codex' })
+  await logo.press('Enter')
+  await expect(logo).toBeDisabled()
+  await expect(panel('explain')).toBeFocused({ timeout: 1000 })
+  await expect(logo).toBeDisabled() // the write was still running
+  await expect(panel('explain').getByRole('button', { name: 'Add explain to Codex' })).toBeEnabled()
+  await expect(panel('explain')).toBeFocused()
 })
 
 test('removes from the picked agents, and Undo puts the files back', async () => {
