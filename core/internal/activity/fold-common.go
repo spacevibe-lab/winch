@@ -93,6 +93,21 @@ func timestampOf(r jv) float64 {
 	return ms
 }
 
+func addUsage(a, b usage) usage {
+	a.Input += b.Input
+	a.Output += b.Output
+	a.CacheWrite += b.CacheWrite
+	a.CacheWriteLong += b.CacheWriteLong
+	a.CacheRead += b.CacheRead
+	return a
+}
+
+func (st *logState) used(model, id string, at float64, added usage) {
+	if st.onUsage != nil && added != (usage{}) {
+		st.onUsage(model, id, at, added)
+	}
+}
+
 func recordOutcome(st *logState, id, cmd string, at float64, exit int, output string) {
 	command := normalizeCommand(cmd)
 	if command == "" {

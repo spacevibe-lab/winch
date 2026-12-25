@@ -34,11 +34,9 @@ export function ItemPage({ kind, start, loadout, now, home }: { kind: ItemKind; 
     [loadout.rows, loadout.registry, kind, scanFailed],
   )
   const counts = useMemo(() => countFilters(all, now), [all, now])
-  const agents = all[0]?.slots.map((s) => s.agent) ?? []
-  // Until the person picks an order: the first agent's most used first, once the logs are scanned.
-  const first = agents[0]?.id
-  const byUse = first && loadout.rows?.usage === 'ready'
-  const newOrder = useMemo((): Sort => sort ?? (byUse ? { by: 'sessions', agent: first, dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, first, byUse])
+  // Until the person picks an order: the most used first, all agents together, once the logs are scanned.
+  const byUse = loadout.rows?.usage === 'ready'
+  const newOrder = useMemo((): Sort => sort ?? (byUse ? { by: 'sessions', dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, byUse])
   const newGroups = useMemo(() => groupRows(sortRows(filterRows(all, filter, query, now), newOrder, now)), [all, filter, query, newOrder, now])
   // While the pointer is on the list, only what the person picks (a filter, a word, an order) may move its rows.
   // `:hover` also knows a list that opened or scrolled under a pointer that did not move. When the pointer leaves, the

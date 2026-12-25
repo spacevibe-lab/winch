@@ -207,58 +207,19 @@ func (tx *Tx) undoHooks(ops []Op) (putBack, error) {
 	return tx.undoByHooks(file, ops)
 }
 
-func (tx *Tx) undoByHooks(file string, ops []Op) (putBack, error) {
+// reversible runs one edit of file and returns what puts the bytes it found back.
+func (tx *Tx) reversible(file string, edit func() (*Op, error)) (putBack, error) {
 	realFile := roots.ResolvedPath(file)
 	before, readErr := readRegular(realFile, -1)
 	mode := os.FileMode(0o600)
 	if info, err := os.Stat(realFile); err == nil {
 		mode = info.Mode().Perm()
 	}
-	edit, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
-		// A removed hook that is back in the file (copied from the other CLI, or typed in) must not be added a second
-		// time. Asked before the first is added, so a hook that was removed twice in one entry comes back twice.
-		for _, op := range ops {
-			event, _ := op.str("event")
-			matcher, _ := op.str("matcher")
-			hook, _ := op.JSON.Member("hook")
-			if command, ok := commandOf(hook); ok && op.Type() == "hook-removed" && hasHook(doc, event, matcher, command) {
-				return nil, fail("This hook is already back in "+file+". Undo the later change first.", coreerr.StatusConflict)
-			}
-		}
-		for _, op := range ops {
-			event, hasEvent := op.str("event")
-			hook, hasHook := op.JSON.Member("hook")
-			if !hasEvent || !hasHook {
-				return nil, fail(unknownEntryMessage, coreerr.StatusBadRequest)
-			}
-			var matcher *string
-			if s, ok := op.str("matcher"); ok {
-				matcher = &s
-			}
-			switch op.Type() {
-			case "hook-added":
-				command, _ := commandOf(hook)
-				next, _, _, err := hookRemoving(doc, file, event, matcher, command)
-				if err != nil {
-					return nil, err
-				}
-				doc = next
-			case "hook-removed":
-				next, err := hookAdding(doc, file, event, matcher, hook)
-				if err != nil {
-					return nil, err
-				}
-				doc = next
-			default:
-				return nil, fail(unknownEntryMessage, coreerr.StatusBadRequest)
-			}
-		}
-		return doc, nil
-	})
+	done, err := edit()
 	if err != nil {
 		return nil, err
 	}
-	if edit == nil {
+	if done == nil {
 		return nothingToPutBack, nil
 	}
 	return func() error {
@@ -267,4 +228,50 @@ func (tx *Tx) undoByHooks(file string, ops []Op) (putBack, error) {
 		}
 		return fsx.RemoveFile(realFile)
 	}, nil
+}
+
+func (tx *Tx) undoByHooks(file string, ops []Op) (putBack, error) {
+	return tx.reversible(file, func() (*Op, error) {
+		return tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+			// A removed hook that is back in the file (copied from the other CLI, or typed in) must not be added a second
+			// time. Asked before the first is added, so a hook that was removed twice in one entry comes back twice.
+			for _, op := range ops {
+				event, _ := op.str("event")
+				matcher, _ := op.str("matcher")
+				hook, _ := op.JSON.Member("hook")
+				if command, ok := commandOf(hook); ok && op.Type() == "hook-removed" && hasHook(doc, event, matcher, command) {
+					return nil, fail("This hook is already back in "+file+". Undo the later change first.", coreerr.StatusConflict)
+				}
+			}
+			for _, op := range ops {
+				event, hasEvent := op.str("event")
+				hook, hasHook := op.JSON.Member("hook")
+				if !hasEvent || !hasHook {
+					return nil, fail(unknownEntryMessage, coreerr.StatusBadRequest)
+				}
+				var matcher *string
+				if s, ok := op.str("matcher"); ok {
+					matcher = &s
+				}
+				switch op.Type() {
+				case "hook-added":
+					command, _ := commandOf(hook)
+					next, _, _, err := hookRemoving(doc, file, event, matcher, command)
+					if err != nil {
+						return nil, err
+					}
+					doc = next
+				case "hook-removed":
+					next, err := hookAdding(doc, file, event, matcher, hook)
+					if err != nil {
+						return nil, err
+					}
+					doc = next
+				default:
+					return nil, fail(unknownEntryMessage, coreerr.StatusBadRequest)
+				}
+			}
+			return doc, nil
+		})
+	})
 }

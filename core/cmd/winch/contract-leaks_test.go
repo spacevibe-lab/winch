@@ -61,7 +61,9 @@ func leakCases(t *testing.T) {
 
 		type call struct{ method, params string }
 		calls := []call{
-			{"loadout.rows", `{}`}, {"usage.scan", `{}`}, {"activity.read", `{}`}, {"limits.read", `{}`},
+			{"loadout.rows", `{}`}, {"usage.scan", `{}`}, {"activity.read", `{}`}, {"limits.read", `{}`}, {"mcp.rows", `{}`},
+			{"mcp.copy", `{"id":"mcp:user:nothing","to":"codex"}`}, {"mcp.remove", `{"id":"mcp:user:nothing","agents":["claude","codex"]}`},
+			{"mcp.setEnabled", `{"id":"mcp:user:nothing","agent":"codex","enabled":false}`},
 			{"rules.snapshot", `{"scope":"project","dir":` + project + `}`},
 			{"rules.snapshot", `{"scope":"local","dir":` + project + `}`},
 			{"rules.preview", `{"scope":"global","dir":null,"capability":"run","verdict":"deny"}`},

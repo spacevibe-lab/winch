@@ -13,16 +13,17 @@ import (
 
 // fileRecord is what one log file yields, and the only thing the cache keeps of it: names, days, hook
 // hashes and durations. Never log text. Skill and Agent map a bare name to the days (YYYY-MM-DD) on
-// which it appeared in this file. HookDays splits the runs and errors of each hook in Hook by day (ScanVersion 3).
+// which it appeared in this file, MCP does the same for MCP tool or server keys (mcp.go; ScanVersion 5). HookDays splits the runs and errors of each hook in Hook by day (ScanVersion 3).
 type fileRecord struct {
 	Skill    map[string][]string   `json:"skill"`
 	Agent    map[string][]string   `json:"agent"`
 	Hook     map[string]HookTotals `json:"hook"`
 	HookDays map[string]HookDays   `json:"hookDays"`
+	MCP      map[string][]string   `json:"mcp,omitempty"`
 }
 
 func newFileRecord() fileRecord {
-	return fileRecord{Skill: map[string][]string{}, Agent: map[string][]string{}, Hook: map[string]HookTotals{}, HookDays: map[string]HookDays{}}
+	return fileRecord{Skill: map[string][]string{}, Agent: map[string][]string{}, Hook: map[string]HookTotals{}, HookDays: map[string]HookDays{}, MCP: map[string][]string{}}
 }
 
 // jsSpace is ICU's \s (Unicode White_Space): RE2's \s lacks \v, U+0085 and the Unicode spaces.
@@ -101,6 +102,7 @@ func noteAll(re *regexp.Regexp, text string, group map[string][]string, day stri
 // claudeLine folds one line of a Claude log into rec. The cheap byte checks come first so most lines are
 // never turned into a string.
 func claudeLine(line []byte, rec *fileRecord, fallbackDay string) {
+	claudeMCP(line, rec, fallbackDay)
 	hasSkill := bytes.Contains(line, needleSkill)
 	hasSlash := bytes.Contains(line, needleCommandName) && bytes.Contains(line, needleUserType)
 	hasAgent := bytes.Contains(line, needleSubagent)
@@ -207,6 +209,7 @@ func jsString(v ojson.Value, present bool) string {
 
 // codexLine folds one line of a Codex rollout into rec. Skills and agents count only inside tool calls.
 func codexLine(line []byte, rec *fileRecord, fallbackDay string) {
+	codexMCP(line, rec, fallbackDay)
 	hasSkill := bytes.Contains(line, needleSkillMd)
 	hasAgent := bytes.Contains(line, needleAgentType)
 	if !hasSkill && !hasAgent {

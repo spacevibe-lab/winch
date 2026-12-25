@@ -3,6 +3,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fiveAgentsItems } from '../five-agents-items'
 import { coreBinary, makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
 
@@ -28,8 +29,8 @@ async function shot(name: string) {
 // The app opens on the Inbox.
 const goToSkills = () => page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Skills', { exact: true }) }).click()
 
-async function open() {
-  app = await launchApp(home.env)
+async function open(core?: string) {
+  app = await launchApp(home.env, { core })
   page = await app.firstWindow()
   await page.setViewportSize({ width: 1280, height: 1024 })
   await goToSkills()
@@ -101,10 +102,46 @@ test('puts what an agent lacks first, the most used on top, and what is read-onl
   await expect(row('impeccable')).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: 'Sort by Codex sessions' }).click()
-  expect((await names('In every agent'))[0]).toBe('impeccable')
-  await page.getByRole('button', { name: 'Sort by Codex sessions, descending' }).click()
+  await page.getByRole('button', { name: 'Sort by Agents, descending' }).click()
   expect((await names('In every agent'))[0]).toBe('webapp-testing')
+})
+
+test('has one column for five agents: the most used first, who lacks it still offered, the rest behind "+N"', async () => {
+  const core = join(home.dir, 'five-agents-core')
+  writeFileSync(core, fiveAgentsItems())
+  chmodSync(core, 0o755)
+  await open(core)
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  const logos = (name: string) => row(name).locator('[role="img"]:visible').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))
+  expect(await logos('impeccable')).toEqual(['Cursor CLI: has it', 'Claude Code: has it', 'OpenCode: has it', 'Qwen Code: missing'])
+  await row('impeccable').getByText('+1', { exact: true }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Codex31 sessions')
+  expect((await row('impeccable').getByText('+1', { exact: true }).boundingBox())!.x).toBeLessThan((await row('impeccable').getByRole('button', { name: 'Add impeccable to Qwen Code' }).boundingBox())!.x)
+  await row('impeccable').getByText('127', { exact: true }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('127 sessions')
+  await shot('five-agents')
+  // No row is wider than its column, and the name keeps its room.
+  for (const [width, height] of [[1280, 1024], [960, 600]]) {
+    await page.setViewportSize({ width, height })
+    for (const option of await page.getByRole('option').all()) {
+      const cell = option.locator('> span').nth(1)
+      expect(await cell.evaluate((e) => Math.max(...[...e.children].map((c) => c.getBoundingClientRect().right)) <= e.getBoundingClientRect().right)).toBe(true)
+      expect((await option.locator('> span').first().boundingBox())!.width).toBeGreaterThan(200)
+    }
+  }
+  await shot('five-agents-small')
+  await expect(row('impeccable').getByText('+2', { exact: true })).toBeVisible()
+})
+
+test('keeps the logos of a row in place while the pointer is on them', async () => {
+  await open()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible()
+  const logos = () => row('explain').locator('[role="img"]').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))
+  await row('explain').getByRole('button', { name: 'Remove explain from Claude Code' }).click()
+  await expect(row('explain').getByRole('button', { name: 'Add explain to Claude Code' })).toBeVisible()
+  expect(await logos()).toEqual(['Claude Code: missing', 'Codex: has it']) // a second click must not land on Codex
+  await page.mouse.move(5, 5)
+  await expect.poll(logos).toEqual(['Codex: has it', 'Claude Code: missing'])
 })
 
 test('offers Add and Remove on the row under the pointer', async () => {

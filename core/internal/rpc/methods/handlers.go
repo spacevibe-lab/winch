@@ -73,12 +73,18 @@ func (s *Services) buildHandlers() map[string]rpc.Handler {
 		"rules.removeMany":        typed(s, "rules.removeMany", s.rules.RemoveMany),
 		"rules.check":             typed(s, "rules.check", s.rules.Check),
 		"limits.read":             typed(s, "limits.read", s.limitsRead),
+		"tokens.scan":             s.tokensScan,
+		"tokens.query":            typed(s, "tokens.query", s.tokens.Query),
 		"findings.kept":           typed(s, "findings.kept", func(ctx context.Context, _ none) (findings.KeptResult, error) { return s.findings.Kept(ctx) }),
 		"findings.keep":           typed(s, "findings.keep", s.findings.Keep),
 		"findings.unkeep":         typed(s, "findings.unkeep", s.findings.Unkeep),
 		"clean.scan":              typed(s, "clean.scan", func(ctx context.Context, _ none) (clean.ScanResult, error) { return s.clean.Scan(ctx) }),
 		"clean.move":              s.cleanMove,
 		"clean.putBack":           typed(s, "clean.putBack", func(ctx context.Context, _ none) (mutate.PutBackResult, error) { return s.clean.PutBack(ctx) }),
+		"mcp.rows":                typed(s, "mcp.rows", s.mcpRows),
+		"mcp.copy":                typed(s, "mcp.copy", s.mutate.MCPCopy),
+		"mcp.remove":              typed(s, "mcp.remove", s.mutate.MCPRemove),
+		"mcp.setEnabled":          typed(s, "mcp.setEnabled", s.mutate.MCPSetEnabled),
 	}
 }
 

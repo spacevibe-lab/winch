@@ -113,6 +113,9 @@ func (c *CodexForkCopy) Flush(emit func(line []byte, copied bool)) {
 	c.release(emit, false)
 }
 
+// Holding reports whether lines are still held, so a reader cannot say yet whose they are.
+func (c *CodexForkCopy) Holding() bool { return len(c.held) > 0 }
+
 // FlushIfQuiet ends the copy and lets the held lines go as the rollout's own when nowMs is CodexForkCopyGapMs or more
 // past the last line of the burst: any next line would end the burst anyway, and a log that stops growing (a
 // compressed one, a finished one) never sends it. For a reader that reads again later.

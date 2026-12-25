@@ -11,11 +11,12 @@ func aggregate(files map[string]cachedFile, fileCount int) Result {
 	type names struct{ sessions, days map[string]struct{} }
 	type bucket struct {
 		skill, agent map[string]*names
+		mcp          map[string]*names
 		hook         map[string]HookTotals
 		hookDays     map[string]HookDays
 	}
 	newBucket := func() *bucket {
-		return &bucket{skill: map[string]*names{}, agent: map[string]*names{}, hook: map[string]HookTotals{}, hookDays: map[string]HookDays{}}
+		return &bucket{skill: map[string]*names{}, agent: map[string]*names{}, mcp: map[string]*names{}, hook: map[string]HookTotals{}, hookDays: map[string]HookDays{}}
 	}
 	buckets := map[CLI]*bucket{Claude: newBucket(), Codex: newBucket()}
 	sessions := map[CLI]map[string]struct{}{Claude: {}, Codex: {}}
@@ -58,6 +59,7 @@ func aggregate(files map[string]cachedFile, fileCount int) Result {
 		b := buckets[cli]
 		fold(b.skill, file.Rec.Skill, file.Session)
 		fold(b.agent, file.Rec.Agent, file.Session)
+		fold(b.mcp, file.Rec.MCP, file.Session)
 		for key, h := range file.Rec.Hook {
 			u := b.hook[key]
 			u.Runs += h.Runs
@@ -105,6 +107,7 @@ func aggregate(files map[string]cachedFile, fileCount int) Result {
 		b := buckets[cli]
 		toUsage(b.skill, out.Skill)
 		toUsage(b.agent, out.Agent)
+		toUsage(b.mcp, out.MCP)
 		for key, h := range b.hook {
 			out.Hook[key] = h
 		}

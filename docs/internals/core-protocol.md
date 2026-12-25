@@ -38,11 +38,12 @@ Notifications have no `id` and get no response.
 | Direction | Name | Params |
 | --- | --- | --- |
 | core to shell | usage/progress | `{id, done, total}`: `id` is the `usage.scan` request id. Sent after every 20 files and once at the end. |
+| core to shell | tokens/progress | The same for `tokens.scan`. |
 | core to shell | activity/report | The full `ActivityReport`, see below. |
 | core to shell | clean/progress | `{id, phase, done, total, bytes}`: `id` is the `clean.move` request id; `phase` is `reading` (the usage of the picked logs is archived) then `moving`; `bytes` is what has moved so far. Sent after every 20 paths and at the last one of each phase. |
 | shell to core | $/cancelRequest | `{id}`. An unknown or finished id is ignored. |
 
-A cancelled read answers -32800. A write is cancellable while it waits for the write lock, in this process or for another core's `flock`; once its body has started, the cancel is ignored and the response is the real result, so a cancel never leaves a half-applied change. Cancelling `usage.scan` leaves `usage-cache.json` as it was and the process's usage state unchanged. Neither a write nor `activity.stop` is ever retried by the core, and a handler never holds the write lock itself: the service takes it around its own write, after looking at the cancel once. `loadout.copyToOther`, `loadout.removeItem`, `loadout.removeDeadHooks`, `loadout.copyTo`, `loadout.removeFrom`, `loadout.removeMany`, `journal.undo`, `clean.putBack` and the `rules.*` writes take the lock with their request context ([`fsx.WithWriteLockContext`](../../core/internal/fsx/write-lock.go)), so one cancelled while it queued stops waiting at once, changes nothing, writes no journal entry and answers -32800; they also look at the context again as the first step inside the lock. `clean.move` is the one write that also stops part way: it looks at the context before each file it moves, so a cancel (or the end of input) after the first file stops before the next one, records one journal entry for what moved, and answers the real result with `cancelled: true`; a cancel before the first file answers -32800 and changes nothing.
+A cancelled read answers -32800. A write is cancellable while it waits for the write lock, in this process or for another core's `flock`; once its body has started, the cancel is ignored and the response is the real result, so a cancel never leaves a half-applied change. Cancelling `usage.scan` leaves `usage-cache.json` as it was and the process's usage state unchanged; cancelling `tokens.scan` leaves the ledger as it was. Neither a write nor `activity.stop` is ever retried by the core, and a handler never holds the write lock itself: the service takes it around its own write, after looking at the cancel once. `loadout.copyToOther`, `loadout.removeItem`, `loadout.removeDeadHooks`, `loadout.copyTo`, `loadout.removeFrom`, `loadout.removeMany`, `journal.undo`, `clean.putBack`, the `rules.*` writes and the `mcp.*` writes take the lock with their request context ([`fsx.WithWriteLockContext`](../../core/internal/fsx/write-lock.go)), so one cancelled while it queued stops waiting at once, changes nothing, writes no journal entry and answers -32800; they also look at the context again as the first step inside the lock. `clean.move` is the one write that also stops part way: it looks at the context before each file it moves, so a cancel (or the end of input) after the first file stops before the next one, records one journal entry for what moved, and answers the real result with `cancelled: true`; a cancel before the first file answers -32800 and changes nothing.
 
 ## Activity subscription
 
@@ -117,12 +118,18 @@ Params and results use the types defined under "Wire types". "Journal entry" is 
 | `rules.removeMany` | `{scope, dir, ids:string[]}` | `{entry:JournalEntryRef}` | 400 an empty list, or an id that is not `<scope>:<verdict>:<rule>` of this scope; 404; 409 a rule is no longer in the file under its verdict or names rules that differ only in a hidden value (nothing is written), not valid JSON, or a project or local file that is a link; 500 | One edit of the scope's settings file under the write lock | label `Removed N rules (<scope>)` (`Removed 1 rule ...` for one); one op `file-edited`, so one Undo restores all |
 | `rules.check` | `{rule}` | `{valid:boolean, message:string\|null, wide:boolean}` | none | none | none |
 | `limits.read` | `{}` | `LimitsResult`: `{limits:LimitsEntry[], statusline}`, limits in order claude, codex, gemini | none | Reads local files only: no request, no credential, no CLI started | none |
+| `tokens.scan` | `{}` | `TokensScanResult`; sends `tokens/progress` | 409 a token scan is already running, or `<data>/token-ledger.json` cannot be read (it is left as it is); 500 "Could not lock", or the write failed; -32800 | Reads the logs that changed; writes `<data>/token-ledger.json` under the write lock when there is something new ([tokens.md](tokens.md)) | none: derived history, not a configuration edit |
+| `tokens.query` | `{days, timeZone}`: 1 to 366 calendar days, today included, in an IANA time zone | `TokensQueryResult` | 400 `days` out of range, or a zone that is no IANA name; 409 the ledger cannot be read | Reads the ledger and `<data>/usage-archive.json`, never a log | none |
 | `findings.kept` | `{}` | `{kept:string[]}`, oldest first; `[]` when there is no list | 409 `<data>/kept-findings.json` exists but is not the list, or is a link: refused, never read as empty | none | none |
 | `findings.keep` | `{id}` | `{entry:JournalEntryRef}` | 400 an id that is empty, over 1024 bytes, not UTF-8 or holds a control character; 409 already kept, the list or the journal unreadable, a link in place of the list; 500 | One write of `<data>/kept-findings.json`, the id added last; past 2000 ids the oldest drops | label `Kept a finding`; op `file-edited` |
 | `findings.unkeep` | `{id}` | `{entry:JournalEntryRef}` | 400 as `findings.keep`; 409 not kept, or as `findings.keep`; 500 | One write of the list, the id removed | label `Stopped keeping a finding`; op `file-edited` |
 | `clean.scan` | `{}` | `CleanScan` | -32800 | Reads the logs folders, the allowlisted caches, the inventory, one Activity report and one process list; writes nothing and caches nothing, so it is called on demand, never on a timer ([clean.md](clean.md#runtime-path)) | none |
 | `clean.move` | `{logs?:LogPick[], caches?:string[]}` | `CleanMoveResult`; sends `clean/progress` | 400 nothing picked, a CLI other than `claude` or `codex`, an age other than 30, 90 or 180, a CLI's logs or a cache picked twice, a cache id outside the allowlist; 409 a `clean.move` is already running in this core, every picked row is locked (the lock's sentence, then "Nothing was moved."), nothing is left to move, the CLI folder, the data folder and the Trash are not on one volume, the Trash folder is missing, the journal or the usage archive cannot be read; -32800 cancelled before the first file moved; 500 | Archives the usage of each picked log in `<data>/usage-archive.json`, then writes the list `<data>/clean/<slot>.json` and renames each log or cache entry into a staging folder and that folder into the Trash ([clean.md](clean.md)); a locked row or a live row's log stays with its reason while the rest moves | label `Moved N files to the Trash: <CLI> logs, <CLI> caches`; ops `usage-archived {file, list}`, `system-trash-moved {trash, staging, list}`, which name the list instead of the paths; one Undo puts every file back |
 | `clean.putBack` | `{}` | `CleanPutBackResult` | 409 the journal cannot be read; 500; -32800 cancelled while it waited for the lock | Puts back what a core that died during a move or its Undo left in `<data>/clean`, the recovery every write runs first ([clean.md](clean.md#rules-that-are-easy-to-get-wrong)); with nothing there every count is 0 | none: it ends a change that was never recorded, so it has no Undo |
+| `mcp.rows` | `{}` | `McpRows` | -32800; 500 | Reads `~/.claude.json`, Codex's `config.toml`, the `.mcp.json` of plugins and known projects, the settings that approve them, the permission rules and the last scan ([mcp.md](mcp.md)); starts and contacts no server. Writes `<data>/mcp-first-seen.json` | none |
+| `mcp.copy` | `{id, to:Cli}` | `{entry:JournalEntryRef}` | 400 an agent other than `claude` or `codex`; 403 a plugin's, shared or local server; 409 the server changed, `to` already has the name, its file cannot be read whole or edited safely, the other format cannot hold the definition (`McpCell.copy.reason`); 500 | One edit of the target's file; env and header values are carried and never answered | label `Copied the MCP server N to <CLI>`; op `mcp-edited` |
+| `mcp.remove` | `{id, agents:Cli[]}` | `{entry:JournalEntryRef}` | 400 as `mcp.copy`, or no agent; 403 a plugin's or shared server; 409 changed, or an agent that does not have it: nothing is removed; 500 | One edit per agent, all or none | label `Removed the MCP server N from <CLIs>`; one `mcp-edited` per agent |
+| `mcp.setEnabled` | `{id, agent:Cli, project?, enabled:boolean}` | `{entry:JournalEntryRef}` | 400 `enabled` missing, or a `project` with `codex`; 403 a shared server, or a local one in another project; 404 a project not in `McpRows.projects`; 409 changed, or already so; 500 | Claude Code: the server's name into or out of `projects.<project>.disabledMcpServers` of `~/.claude.json`. Codex: `enabled` in the server's table | label `Turned off the MCP server N in <project folder or Codex>`; op `mcp-edited` |
 
 Behavior the table cannot say:
 
@@ -345,6 +352,8 @@ type CleanMoveResult = {
 }
 ```
 
+MCP servers (Go: [mcp/rows.go](../../core/internal/mcp/rows.go), [mcp/definition.go](../../core/internal/mcp/definition.go); TypeScript, member by member: the `Mcp*` types of [`wire.ts`](../../app/src/shared/wire.ts)). A command and an address on it hold only their harmless parts, and an env or header value is never on it ([mcp.md](mcp.md)).
+
 Limits. The shape follows the projection the frozen [`limits.json`](../../core/testdata/fixtures/golden/limits.json) golden uses, which the Go test compares against; `statusline` sits beside the entries, outside that projection. Its timestamps (`at`, `resetsAt`, `statusline.at`) are seconds since 1970 as numbers (fractions allowed), the one place this protocol does not use ISO text; do not convert them.
 
 ```ts
@@ -364,6 +373,33 @@ type LimitsResult = {
   limits: LimitsEntry[],
   statusline: { at: number | null }               // the newest status-line snapshot of this Claude account; null when none is accepted
 }
+```
+
+```ts
+type UsageAmount = {
+  usd: number | null,                             // an estimate at API rates; null when no token has a known price, never 0 for them
+  tokens: number, unpricedTokens: number,         // unpricedTokens: the part usd leaves out
+  sessions: number                                // distinct; a subagent's log belongs to its session
+}
+type UsageRow = UsageAmount & {
+  key: string,                                    // unique in its list: project folder (its name when the folder is not known), model as logged, or YYYY-MM-DD
+  name: string | null, path: string | null,       // name is null for use whose project is not known
+  clis: (UsageAmount & { cli: "claude" | "codex" })[],  // only the CLIs that used something, never null
+  lastAt: number | null                           // ms
+}
+type TokensQueryResult = {
+  from: string, to: string,
+  scannedAt: number | null,                       // ms; null when no scan has ever finished, so the lists are empty because nothing was read
+  since: string | null,                           // the day of the earliest use the history holds; days before it are unknown, not empty
+  total: UsageRow,
+  days: UsageRow[],                               // every day of the period, oldest first
+  projects: UsageRow[], models: UsageRow[],       // by cost, then by tokens
+  unpricedModels: string[],
+  datedByStart: number,                           // logs Clean moved before a scan read them, counted on the day they began
+  undatedTokens: number,                          // of all time: their records name no time, so no period holds them
+  problems: string[]
+}
+type TokensScanResult = { logs: number, read: number, unreadable: number, scannedAt: number }
 ```
 
 `statusline.at` is what Settings › Limits ages ("Last snapshot 12 min ago", RD24). It is a different fact from the claude entry's `at`, which dates the reading that entry shows and can come from Claude's usage cache: a newer cache wins the entry, and `statusline.at` still dates the snapshot. A snapshot of another account, one dated after the core's now, or any snapshot while the account cannot be identified is not counted, the filter the claude entry applies too.

@@ -61,9 +61,21 @@ func loadSeen(path string) (store seenStore, seed, ok bool) {
 // firstSeenMs returns the first-seen time of every id of the snapshot that has one, in ms, and updates the
 // store on disk. It never fails: nil means "use modification times".
 func (s *Service) firstSeenMs(snapshot Snapshot, now time.Time) map[string]float64 {
+	files := make(map[string]string, len(snapshot.Items)+len(snapshot.Hooks))
+	for _, item := range snapshot.Items {
+		files[item.ID] = item.File
+	}
+	for _, hook := range snapshot.Hooks {
+		files[hook.ID] = hook.File
+	}
+	return s.seenTimes(filepath.Join(s.roots.Data, firstSeenFile), files, now)
+}
+
+// seenTimes is firstSeenMs for the ids of files, against the store at path. files holds the file that dates an id on
+// the first run; "" gives the id the time 0.
+func (s *Service) seenTimes(path string, files map[string]string, now time.Time) map[string]float64 {
 	s.seenMu.Lock()
 	defer s.seenMu.Unlock()
-	path := filepath.Join(s.roots.Data, firstSeenFile)
 	store, seed, ok := loadSeen(path)
 	if !ok {
 		return nil
@@ -72,9 +84,7 @@ func (s *Service) firstSeenMs(snapshot Snapshot, now time.Time) map[string]float
 	refreshMs := float64(firstSeenRefresh.Milliseconds())
 	forgetMs := float64(firstSeenForget.Milliseconds())
 	changed := false
-	present := make(map[string]bool, len(snapshot.Items)+len(snapshot.Hooks))
 	touch := func(id, file string) {
-		present[id] = true
 		entry, known := store.Items[id]
 		switch {
 		case known:
@@ -83,7 +93,10 @@ func (s *Service) firstSeenMs(snapshot Snapshot, now time.Time) map[string]float
 			}
 			entry.Last = nowMs
 		case seed:
-			ms, found := fsx.ModifiedMs(file)
+			ms, found := 0.0, true
+			if file != "" {
+				ms, found = fsx.ModifiedMs(file)
+			}
 			if !found {
 				return // the same as without the store: no time, no "added" note
 			}
@@ -94,14 +107,11 @@ func (s *Service) firstSeenMs(snapshot Snapshot, now time.Time) map[string]float
 		store.Items[id] = entry
 		changed = true
 	}
-	for _, item := range snapshot.Items {
-		touch(item.ID, item.File)
-	}
-	for _, hook := range snapshot.Hooks {
-		touch(hook.ID, hook.File)
+	for id, file := range files {
+		touch(id, file)
 	}
 	for id, entry := range store.Items {
-		if !present[id] && nowMs-entry.Last > forgetMs {
+		if _, present := files[id]; !present && nowMs-entry.Last > forgetMs {
 			delete(store.Items, id)
 			changed = true
 		}
@@ -109,8 +119,8 @@ func (s *Service) firstSeenMs(snapshot Snapshot, now time.Time) map[string]float
 	if changed && !saveSeen(path, store) {
 		return nil
 	}
-	out := make(map[string]float64, len(present))
-	for id := range present {
+	out := make(map[string]float64, len(files))
+	for id := range files {
 		if entry, known := store.Items[id]; known {
 			out[id] = entry.First
 		}

@@ -1,0 +1,197 @@
+// The MCP servers page of the built app on a synthetic home (MS4): what it shows, and that every write reaches the config
+// file and Undo takes it back byte for byte (EP-R3). WINCH_SHOT_DIR also writes a picture of each state.
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { launchApp } from '../launch'
+import { addMockMcp, addSentry, mcpPaths } from '../mcp-home'
+
+let home: FixtureHome
+let app: ElectronApplication
+let page: Page
+
+const row = (name: string) => page.locator(`[role="option"][data-name="${name}"]`)
+const panel = (name: string) => page.getByRole('complementary', { name })
+const agent = (name: string, id: string) => panel(name).locator(`[data-agent="${id}"]`)
+const toast = (text: string) => page.locator('[data-sonner-toast]').filter({ hasText: text, hasNotText: 'Undone' })
+const dialog = () => page.getByRole('alertdialog')
+const files = () => [mcpPaths(home).claude, mcpPaths(home).codex]
+const contents = () => files().map((f) => readFileSync(f, 'utf8'))
+const claudeJson = () => JSON.parse(readFileSync(mcpPaths(home).claude, 'utf8'))
+const picker = () => page.locator('[data-slot="popover-content"]')
+
+async function shot(name: string) {
+  const dir = process.env.WINCH_SHOT_DIR
+  if (!dir) return
+  mkdirSync(dir, { recursive: true })
+  await page.waitForTimeout(250) // let open and close animations finish
+  await page.screenshot({ path: join(dir, `mcp-${name}.png`) })
+}
+
+async function undo(text: string) {
+  await toast(text).getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: `Undone: ${text}` })).toBeVisible()
+}
+
+async function open() {
+  app = await launchApp(home.env)
+  page = await app.firstWindow()
+  await page.setViewportSize({ width: 1280, height: 1024 })
+  await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('MCP servers', { exact: true }) }).click()
+  await expect(row('linear')).toBeVisible() // the first read is over: what comes after it is new
+  await expect(page.locator('main')).not.toContainText('Scanning', { timeout: 20_000 })
+  // Sentry arrives after the first read, so it is the one server too new for the logs.
+  addSentry(home)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(row('sentry')).toBeVisible()
+  await expect(page.locator('main')).not.toContainText('Scanning', { timeout: 20_000 })
+}
+
+test.beforeEach(() => {
+  home = makeFixtureHome()
+  addMockMcp(home, { sentry: false })
+})
+
+test.afterEach(async () => {
+  await app.close()
+  home.remove()
+})
+
+test('lists the servers, what runs without asking and when each was used', async () => {
+  await open()
+  await expect(page.locator('main h1')).toHaveText('MCP servers')
+  await expect(page.getByText(/^5 remote, 7 local · prompts checked in Claude Code only · env and header values hidden · usage since /)).toBeVisible()
+  await expect(page.getByRole('option')).toHaveCount(12)
+  for (const name of ['All servers: 12, 9 global', 'Runs without asking: 1, in spacevibe-api', 'Script missing: 1', 'Turned off: 2', 'Never ran: 2']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Show', exact: true }).click()
+  await expect(page.getByRole('menuitem', { name: /^Remote\s*5$/ })).toBeVisible()
+  await page.getByRole('menuitem', { name: /^Missing in Codex\s*3$/ }).click()
+  await expect(page.getByRole('option')).toHaveCount(3)
+  await page.getByRole('button', { name: /^All servers/ }).click()
+  await expect(row('asana')).toContainText('Remote · SSE · mcp.asana.com')
+  await expect(row('jira')).toContainText('script missing · Local · node ~/tools/jira-mcp/dist/index.js · 1 hidden value')
+  await expect(row('linear')).toContainText('off in spacevibe-academy')
+  await expect(row('figma')).toContainText('figma plugin · Remote · mcp.figma.com')
+  await expect(row('filesystem')).toContainText('spacevibe-academy · shared · waiting for approval')
+  await expect(row('memory')).toContainText('Never')
+  await expect(row('sentry')).toContainText('Added recently')
+  await expect(row('figma').getByRole('button')).toHaveCount(0)
+  await shot('list')
+
+  await row('linear').click()
+  await expect(panel('linear')).toContainText('https://mcp.linear.app/mcp')
+  await expect(panel('linear')).toContainText('On in every project except spacevibe-academy.')
+  await expect(panel('linear')).toContainText('mcp__linear__create_issue')
+  await expect(panel('linear')).toContainText('No other Claude Code rule in the files read names this server.')
+  await shot('panel')
+  await panel('linear').getByRole('button', { name: /^Rules, for/ }).click()
+  await expect(page.locator('main')).toHaveAttribute('data-page', 'rules')
+
+  await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('MCP servers', { exact: true }) }).click()
+  await row('filesystem').click()
+  await expect(panel('filesystem')).toContainText('Approve it in Claude Code')
+  await expect(panel('filesystem').getByRole('button', { name: /Remove|Add|Approve$/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await page.getByRole('textbox', { name: 'Filter servers' }).fill('zzz')
+  await expect(page.getByText('No server matches this filter.')).toBeVisible()
+
+  expect(await page.content()).not.toContain('fixture-secret')
+})
+
+test('adds a server both ways, and Undo takes each one away', async () => {
+  await open()
+  const before = contents()
+  await row('linear').click()
+  await expect(agent('linear', 'codex')).toContainText('Missing · goes into ~/.codex/config.toml')
+  await agent('linear', 'codex').getByRole('button', { name: 'Add to Codex' }).click()
+  await expect(toast('Added the MCP server linear to Codex')).toBeVisible()
+  expect(readFileSync(mcpPaths(home).codex, 'utf8')).toContain('[mcp_servers.linear]')
+  expect(await page.content()).not.toContain('fixture-secret')
+  await undo('Added the MCP server linear to Codex')
+  await expect.poll(contents).toEqual(before)
+
+  await row('exa').getByRole('button', { name: 'Add exa to Claude Code' }).click()
+  await expect(row('exa').getByRole('button', { name: 'Remove exa from Claude Code' })).toBeVisible()
+  expect(claudeJson().mcpServers.exa.env.EXA_API_KEY).toBe('fixture-secret-exa')
+  await undo('Added the MCP server exa to Claude Code')
+  await expect.poll(contents).toEqual(before)
+})
+
+test('removes a server from one agent at once, and from both after asking', async () => {
+  await open()
+  const before = contents()
+  await row('github').getByRole('button', { name: 'Remove github from Codex' }).click()
+  await expect(row('github').getByRole('button', { name: 'Add github to Codex' })).toBeVisible()
+  await undo('Removed the MCP server github from Codex')
+  await expect.poll(contents).toEqual(before)
+
+  await row('github').click()
+  await panel('github').getByRole('button', { name: 'Remove…', exact: true }).click()
+  await expect(dialog().getByRole('button', { name: 'Remove' })).toBeDisabled()
+  await dialog().getByRole('checkbox', { name: 'Claude Code' }).click()
+  await dialog().getByRole('checkbox', { name: 'Codex' }).click()
+  await expect(dialog()).toContainText('Claude Code and Codex will no longer have it. Its hidden values go with it. You can undo this for 10 seconds. After that, Winch cannot bring it back.')
+  await expect(dialog()).toContainText('Entries to remove (2)')
+  await expect(dialog().getByRole('listitem')).toHaveCount(2)
+  await shot('remove')
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(row('github')).toHaveCount(0)
+  await undo('Removed the MCP server github from Claude Code and Codex')
+  await expect(row('github')).toBeVisible()
+  await expect.poll(contents).toEqual(before)
+})
+
+test('turns a server off and on in a project, and Undo takes it back', async () => {
+  await open()
+  const { api, academy } = mcpPaths(home)
+  const before = contents()
+  await row('linear').click()
+  await panel('linear').getByRole('button', { name: 'Turn off in a project…' }).click()
+  await picker().getByRole('option', { name: /spacevibe-api/ }).click()
+  await expect(panel('linear')).toContainText('On in every project except')
+  await expect.poll(() => claudeJson().projects[api].disabledMcpServers).toEqual(['linear'])
+  await undo('Turned off the MCP server linear in spacevibe-api')
+  await expect.poll(contents).toEqual(before)
+
+  await panel('linear').getByRole('switch', { name: 'linear in spacevibe-academy' }).click()
+  await expect(panel('linear')).toContainText('On in every project.')
+  await expect.poll(() => claudeJson().projects[academy].disabledMcpServers ?? []).toEqual([])
+  await undo('Turned on the MCP server linear in spacevibe-academy')
+  await expect.poll(contents).toEqual(before)
+})
+
+test("turns Codex's server on, and Undo turns it off again", async () => {
+  await open()
+  const before = contents()
+  await row('playwright').click()
+  const toggle = panel('playwright').getByRole('switch', { name: 'playwright in Codex' })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await expect.poll(() => contents()[1]).not.toContain('enabled = false')
+  await undo('Turned on the MCP server playwright in Codex')
+  await expect(toggle).not.toBeChecked()
+  await expect.poll(contents).toEqual(before)
+})
+
+test('keeps the rows in place under a still pointer, and the panel on a row that left the filter', async () => {
+  await open()
+  await page.getByRole('button', { name: 'Show', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Missing in Codex/ }).click()
+  const order = () => page.getByRole('option').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name))
+  const before = await order()
+  await row('jira').getByRole('button', { name: 'Add jira to Codex' }).click()
+  await expect(row('jira').getByRole('button', { name: 'Remove jira from Codex' })).toBeVisible()
+  expect(await order()).toEqual(before) // the next click at this place still means jira
+  await page.locator('main h1').hover()
+  await expect(row('jira')).toHaveCount(0)
+
+  await page.getByRole('button', { name: /^Turned off/ }).click()
+  await row('linear').click({ position: { x: 40, y: 20 } })
+  await panel('linear').getByRole('switch', { name: 'linear in spacevibe-academy' }).click()
+  await expect(panel('linear')).toContainText('On in every project.')
+  await expect(row('linear')).toHaveCount(0)
+})

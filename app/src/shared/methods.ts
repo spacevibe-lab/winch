@@ -27,12 +27,18 @@ export const CORE_METHODS = [
   'rules.removeMany',
   'rules.check',
   'limits.read',
+  'tokens.scan',
+  'tokens.query',
   'findings.kept',
   'findings.keep',
   'findings.unkeep',
   'clean.scan',
   'clean.move',
   'clean.putBack',
+  'mcp.rows',
+  'mcp.copy',
+  'mcp.remove',
+  'mcp.setEnabled',
 ] as const
 
 export type CoreMethod = (typeof CORE_METHODS)[number]
@@ -50,12 +56,15 @@ export const READ_METHODS: ReadonlySet<string> = new Set([
   'rules.preview',
   'rules.check',
   'limits.read',
+  'tokens.scan',
+  'tokens.query',
   'findings.kept',
   'clean.scan',
+  'mcp.rows',
 ])
 
 // Notifications the core sends and the shell forwards to the renderer.
-export const CORE_NOTIFICATIONS = ['usage/progress', 'activity/report', 'clean/progress'] as const
+export const CORE_NOTIFICATIONS = ['usage/progress', 'tokens/progress', 'activity/report', 'clean/progress'] as const
 export type CoreNotification = (typeof CORE_NOTIFICATIONS)[number]
 
 export function isCoreMethod(name: unknown): name is CoreMethod {

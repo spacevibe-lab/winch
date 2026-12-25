@@ -13,11 +13,11 @@ import (
 // Store, the grid and every write keep the raw text. A write that names a rule accepts the masked text and resolves it
 // back on the document it just read (resolveRule).
 
-// maskRule is the rule text the shell is given. Only the specifier of Tool(specifier) is masked, between the untouched
+// MaskRule is the rule text the shell is given. Only the specifier of Tool(specifier) is masked, between the untouched
 // "Tool(" and ")", so no pattern can swallow the closing parenthesis; a final ":*" stays, because it says the rule is a
 // prefix. A string that is not a rule, or whose tool name is itself a token, is masked whole. A text without a
 // credential is returned byte for byte.
-func maskRule(raw string) string {
+func MaskRule(raw string) string {
 	parsed, ok := ParseRule(raw)
 	if !ok || redact.Command(parsed.Tool) != parsed.Tool {
 		return redact.Command(raw)
@@ -36,7 +36,7 @@ func maskRule(raw string) string {
 
 // masked is the rule item as the shell sees it. Wide stays as computed from the raw text.
 func (r Rule) masked() Rule {
-	text := maskRule(r.Rule)
+	text := MaskRule(r.Rule)
 	if text == r.Rule {
 		return r
 	}
@@ -60,7 +60,7 @@ func maskedRules(rules []Rule) []Rule {
 func maskedPairs(pairs []VerdictRule) []VerdictRule {
 	out := make([]VerdictRule, len(pairs))
 	for i, p := range pairs {
-		out[i] = VerdictRule{Verdict: p.Verdict, Rule: maskRule(p.Rule)}
+		out[i] = VerdictRule{Verdict: p.Verdict, Rule: MaskRule(p.Rule)}
 	}
 	return out
 }
@@ -76,7 +76,7 @@ func resolveRule(rule string, verdict Verdict, doc *ojson.Document, file string)
 	list := rulesOf(permissions, present, verdict)
 	var found []string
 	for _, raw := range list {
-		if (raw == rule || maskRule(raw) == rule) && !slices.Contains(found, raw) {
+		if (raw == rule || MaskRule(raw) == rule) && !slices.Contains(found, raw) {
 			found = append(found, raw)
 		}
 	}

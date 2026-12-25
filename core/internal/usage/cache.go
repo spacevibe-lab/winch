@@ -22,7 +22,7 @@ const maxCacheBytes = 512 << 20
 var errCacheTooLarge = errors.New("usage cache is too large")
 
 // cachedFile is one scanned log as the cache keeps it. The layout is the one of Node usage and the Swift engine
-// (UsageScanCache.swift:3-16) plus rec.hookDays, so their caches still load; their version 2 entries are parsed
+// (UsageScanCache.swift:3-16) plus rec.hookDays and rec.mcp, so their caches still load; their version 2 entries are parsed
 // again because their version is below ScanVersion.
 type cachedFile struct {
 	// V is ScanVersion when the log was parsed.
@@ -64,6 +64,8 @@ type (
 		Hook  *map[string]rawHook  `json:"hook"`
 		// HookDays is optional: a version 2 entry (Node, Swift, an older Go) has none and is parsed again anyway.
 		HookDays map[string]HookDays `json:"hookDays"`
+		// MCP is left out when the log has none.
+		MCP map[string][]string `json:"mcp"`
 	}
 	rawHook struct {
 		Runs   *int     `json:"runs"`
@@ -87,7 +89,11 @@ func (r rawEntry) valid() (cachedFile, bool) {
 	if hookDays == nil {
 		hookDays = map[string]HookDays{}
 	}
-	rec := fileRecord{Skill: *r.Rec.Skill, Agent: *r.Rec.Agent, Hook: make(map[string]HookTotals, len(*r.Rec.Hook)), HookDays: hookDays}
+	mcp := r.Rec.MCP
+	if mcp == nil {
+		mcp = map[string][]string{}
+	}
+	rec := fileRecord{Skill: *r.Rec.Skill, Agent: *r.Rec.Agent, Hook: make(map[string]HookTotals, len(*r.Rec.Hook)), HookDays: hookDays, MCP: mcp}
 	for key, h := range *r.Rec.Hook {
 		if h.Runs == nil || h.Ms == nil || h.Timed == nil || h.Errors == nil {
 			return cachedFile{}, false

@@ -173,6 +173,10 @@ func loadArchive(dataDir string) (map[string]ArchivedLog, error) {
 		if rec.HookDays == nil {
 			rec.HookDays = map[string]HookDays{}
 		}
+		// A record archived before ScanVersion 5 has no MCP use, and its log can no longer be read.
+		if rec.MCP == nil {
+			rec.MCP = map[string][]string{}
+		}
 		out[key] = ArchivedLog{file: cachedFile{V: a.V, Stamp: a.Stamp, CLI: a.CLI, Session: a.Session, First: a.First, Rec: rec}, Tokens: a.Tokens}
 	}
 	return out, nil
@@ -247,6 +251,34 @@ func ArchivedPaths(dataDir string) ([]string, error) {
 		out = append(out, p)
 	}
 	sort.Strings(out)
+	return out, nil
+}
+
+// ArchivedUse is what the token history reads of one archived log. First is the day of the log's first line, "" when it
+// had none: the archive keeps no time for the tokens themselves.
+type ArchivedUse struct {
+	Path    string
+	CLI     CLI
+	Session string
+	First   string
+	Tokens  []ModelTokens
+}
+
+// ArchivedUses lists the archived logs, sorted by path; an unreadable archive is an error.
+func ArchivedUses(dataDir string) ([]ArchivedUse, error) {
+	all, err := loadArchive(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ArchivedUse, 0, len(all))
+	for path, a := range all {
+		use := ArchivedUse{Path: path, CLI: a.file.CLI, Session: a.file.Session, Tokens: a.Tokens}
+		if a.file.First != nil {
+			use.First = *a.file.First
+		}
+		out = append(out, use)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out, nil
 }
 

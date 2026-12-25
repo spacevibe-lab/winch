@@ -4,6 +4,9 @@ import { coreText } from '../../src/renderer/src/core-text'
 describe('coreText', () => {
   it.each([
     ['Copied agent rev to Codex', 'Added subagent rev to Codex'],
+    ['Copied the MCP server linear to Codex', 'Added the MCP server linear to Codex'],
+    ["Winch does not copy a plugin's servers", "Winch does not add a plugin's servers to another agent"],
+    ['A script makes its headers, and Winch does not copy that', 'A script makes its headers, and Winch does not add such a server'],
     ['Removed agent rev from Claude Code and Codex', 'Removed subagent rev from Claude Code and Codex'],
     ['This agent has no instructions to copy, so nothing was copied.', 'This subagent has no instructions, so nothing was added.'],
     ['This agent file is larger than 1 MiB, so it was not copied. Nothing was changed.', 'This subagent file is larger than 1 MiB, so it was not added. Nothing was changed.'],

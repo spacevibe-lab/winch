@@ -237,7 +237,7 @@ func (s *Store) AddRule(scope Scope, verdict Verdict, rule string) (mutate.Entry
 		return mutate.Entry{}, err
 	}
 	label := func() string {
-		return "Added " + string(verdict) + " rule " + maskRule(text) + " (" + scope.journalLabel() + ")"
+		return "Added " + string(verdict) + " rule " + MaskRule(text) + " (" + scope.journalLabel() + ")"
 	}
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
 		permissions, present, err := permissionsOf(doc.Root(), file)
@@ -245,7 +245,7 @@ func (s *Store) AddRule(scope Scope, verdict Verdict, rule string) (mutate.Entry
 			return nil, err
 		}
 		if at, found := verdictHolding(permissions, present, text); found {
-			return nil, coreerr.NewStatus(maskRule(text)+" is already in "+string(at)+". Change its verdict instead.", coreerr.StatusConflict)
+			return nil, coreerr.NewStatus(MaskRule(text)+" is already in "+string(at)+". Change its verdict instead.", coreerr.StatusConflict)
 		}
 		return editRules(doc, file, nil, []VerdictRule{{verdict, text}})
 	}))
@@ -258,7 +258,7 @@ func (s *Store) RemoveRule(scope Scope, verdict Verdict, rule string) (mutate.En
 	}
 	var raw string
 	label := func() string {
-		return "Removed " + string(verdict) + " rule " + maskRule(raw) + " (" + scope.journalLabel() + ")"
+		return "Removed " + string(verdict) + " rule " + MaskRule(raw) + " (" + scope.journalLabel() + ")"
 	}
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
 		var err error
@@ -282,7 +282,7 @@ func (s *Store) ChangeVerdict(scope Scope, rule string, from, to Verdict) (mutat
 	}
 	var raw string
 	label := func() string {
-		return "Changed " + maskRule(raw) + " from " + string(from) + " to " + string(to) + " (" + scope.journalLabel() + ")"
+		return "Changed " + MaskRule(raw) + " from " + string(from) + " to " + string(to) + " (" + scope.journalLabel() + ")"
 	}
 	return s.required(s.edit(scope, label, func(file string, doc *ojson.Document) (*ojson.Document, error) {
 		var err error

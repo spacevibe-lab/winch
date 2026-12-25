@@ -8,10 +8,12 @@ Reference pages for the engine (the Go core) and the shell's link to it: where e
 | Stdio protocol between the shell and the core: framing, lifecycle, errors, every method and its JSON, and the Electron client's rules | [core-protocol.md](core-protocol.md) | `core/internal/rpc`, `core/internal/goldentest`, `app/src/main/core` |
 | Skills, subagents and hooks installed for both CLIs, and their usage cells | [inventory.md](inventory.md) | `core/internal/inventory`, `core/internal/roots`, `core/internal/hashes` |
 | Usage scan: which skills, subagents and hooks ran, the scan cache, and the price table behind cost estimates | [usage.md](usage.md) | `core/internal/usage`, `core/internal/logs`, `core/internal/pricing` |
+| Token history: the ledger that outlives the logs, and what the tokens cost by day, project and model | [tokens.md](tokens.md) | `core/internal/tokens` |
 | Limits: how much of each usage Window is left per CLI, and the status-line capture that records Claude Code's | [limits.md](limits.md) | `core/internal/limits`, `core/internal/statusline` |
 | Mutations: every write to a CLI's configuration, the journal, Undo, restorable copies, the write lock, and the JSON and TOML handling writes depend on | [mutations.md](mutations.md) | `core/internal/mutate`, `core/internal/fsx`, `core/internal/ojson`, `core/internal/toml`, `core/internal/findings` (the Keep list, journaled like a config edit) |
 | Activity: sessions running now, their titles, failed commands and open tool calls, and Stop | [activity.md](activity.md) | `core/internal/activity`, `core/internal/proc`, `core/internal/textjs`, `core/internal/redact` |
 | Rules: the permission entries of Claude Code's settings, the capability grid, and the read-only summary of Codex permissions | [rules.md](rules.md) | `core/internal/rules` |
+| MCP servers of both CLIs: where they are defined, approval, what is hidden, the copy between the two formats | [mcp.md](mcp.md) | `core/internal/mcp`, `core/internal/mutate/mcp.go` |
 | Clean: session logs by age, the cache allowlist and its evidence, the move to the macOS Trash, its Undo, and the usage archive that keeps a moved log's counts | [clean.md](clean.md) | `core/internal/clean`, `core/internal/mutate` (system-trash), `core/internal/usage` (archive) |
 | Shell data flow: main process, preload bridge and renderer, how a call and a notification travel | [shell-data-flow.md](shell-data-flow.md) | `app/src` |
 
