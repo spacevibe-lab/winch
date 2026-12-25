@@ -244,3 +244,27 @@ export interface CleanProgress {
   total: number
   bytes: number
 }
+
+export interface LimitsWindow {
+  id: string
+  minutes: number | null // its length, null when the record names none
+  scope: string | null // the one model it is about
+  usedPercent: number // used, never left; it can pass 100
+  resetsAt: number // seconds since 1970, as every time of `limits.read`
+  active: boolean // false when the agent marks it as not applying now
+  current: boolean // its reset was still ahead when the core read it
+}
+
+export interface LimitsEntry {
+  cli: string // "gemini" too, which the registry does not list
+  state: 'measured' | 'notRecorded' | 'unreadable' | 'notMeasurable' | 'notInstalled'
+  plan: string | null
+  source: 'claudeCache' | 'claudeStatusline' | null
+  at: number | null // when the record was taken
+  windows: LimitsWindow[]
+}
+
+export interface LimitsResult {
+  limits: LimitsEntry[]
+  statusline: { at: number | null }
+}
