@@ -28,7 +28,7 @@ One current document per topic. When two documents disagree, the one named here 
 
 A spec owns requirements and acceptance; a plan owns tasks, progress, verification and handoff, and links to its spec instead of copying it. Each record's own `Status` line is the truth; this table only says where to look. Paths are not renamed; the one exception was 2026-11-22, when the former product name left every file name (SV9).
 
-| Feature or track | Spec | Plan | State on 2026-12-12 |
+| Feature or track | Spec | Plan | State |
 | --- | --- | --- | --- |
 | Go core, protocol, rename, release gates | [product spec](specs/2026-11-02-spacevibe.md), [SV ledger](specs/2026-11-07-core-port-and-spacevibe-identity-decisions.md) | [go-core](plans/2026-11-07-go-core-and-spacevibe-identity.md) | active: built, the owner's checks and gates open |
 | Interface v5 | [v5 spec](specs/2026-11-06-spacevibe-design-language-v5.md) | [UI v5 build](plans/2026-11-07-spacevibe-ui-v5-build.md) | historical: the v5 shell was deleted on 2026-11-30 (RB-X1); the frame replaced it |

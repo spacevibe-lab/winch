@@ -12,7 +12,7 @@ A macOS desktop app that shows and edits what your coding agents are equipped wi
 
 Every page in the sidebar is built ([decisions](docs/specs/2026-12-22-equipment-pages.md)). For Claude Code and Codex the app:
 
-- lists Skills, Subagents, Hooks and MCP servers, with which agent has each one and when it last ran where the logs can tell, and copies one to the other agent or removes it, with Undo (a hook can be copied to Claude Code only, and what comes from a plugin or a shared project file is read-only);
+- lists Skills, Subagents, Hooks and MCP servers, with which agent has each one and when it last ran where the logs can tell, and copies one to the other agent or removes it, with Undo (a hook can be copied to Claude Code only, and what a plugin or a project folder holds cannot be copied or removed);
 - shows and edits Claude Code's permission rules, with a read-only summary for Codex;
 - gathers what needs a decision in an Inbox;
 - shows the sessions running now, with `Stop` for one of them;
