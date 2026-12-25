@@ -266,13 +266,13 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - The tab pills now carry their counts (dark mock port, PT-R4); Failures still has no `RowTableHead`, which the dark mock does not draw either. → Decide whether a head is still wanted, or close the item.
 - [ ] **BL-ACT-6** Dismissed failures can be restored · `P2` `feature` · from BL11
   - Once the toast expires a dismissed failure is gone. → Add an "N dismissed · Restore" footer.
-- [ ] **BL-ACT-7** `Copy Command` is honest about a cut command · `P2` `bug` · from BL11
+- [x] **BL-ACT-7** `Copy Command` is honest about a cut command · `P2` `bug` · from BL11
   - The Activity page offers no `Copy Command`, because the core reports a command normalised (a leading `cd` and line breaks dropped), masked and cut at 120 characters. → Have the core say whether the text is the whole command, and offer the button only then.
 - [x] **BL-ACT-8** Narrow Activity keeps `Current tool` · `P2` `ui` · from BL11
   - The column disappears at narrow widths. → Fold it under the row instead.
 - [x] **BL-ACT-9** Stop alert uses the singular for one session · `P2` `copy` · from BL11
   - `StopAlert.swift` used plural copy for 1 session. → Add the singular.
-- [ ] **BL-ACT-10** A log folder that cannot be read is said · `P3` `bug` · from the last review of the Agents page
+- [x] **BL-ACT-10** A log folder that cannot be read is said · `P3` `bug` · from the last review of the Agents page
   - `usage.scan` takes an unreadable `~/.codex/sessions` or `~/.claude/projects` for an empty one, so Agents says 0 sessions. → Name the folder in the scan's answer, and show "?".
 
 ## Settings

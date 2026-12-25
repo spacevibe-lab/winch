@@ -28,7 +28,7 @@ func claudeToolResult(st *logState, block jv, at float64) {
 			exit, haveExit = exitCodeOf(output)
 		}
 		if haveExit {
-			recordOutcome(st, id, cmd, at, exit, output)
+			recordOutcome(st, id, cmd, cmd, at, exit, output)
 		}
 	}
 	if edit, ok := st.editsPending[id]; ok {

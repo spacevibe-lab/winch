@@ -3,7 +3,7 @@
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { cpSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { editProcesses, editStatus, makeStoppable, noSessions } from '../activity-home'
+import { addOddActivity, editProcesses, editStatus, makeStoppable, noSessions } from '../activity-home'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
 
@@ -131,6 +131,43 @@ test('lists the failures, and says of a hook only what the logs hold', async () 
   await expect(page.getByRole('option')).toHaveCount(1)
   await page.getByRole('button', { name: 'Sessions 6' }).click()
   await expect(metric('Open sessions: 6')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('copies the whole command, and says when it left a password out', async () => {
+  addOddActivity(home)
+  await open()
+  // The machine's clipboard stays the person's own: the copy event is sent by hand and its text kept.
+  await page.evaluate(() => {
+    document.execCommand = () => {
+      const clipboardData = new DataTransfer()
+      document.dispatchEvent(new ClipboardEvent('copy', { clipboardData }))
+      ;(window as unknown as { copied: string }).copied = clipboardData.getData('text/plain')
+      return true
+    }
+  })
+  const copied = () => page.evaluate(() => (window as unknown as { copied: string }).copied)
+  await page.getByRole('button', { name: 'Failures 6' }).click()
+  await row('curl -H').click()
+  await page.getByRole('button', { name: 'Copy Command' }).click()
+  await expect(toast('Command copied without its password')).toBeVisible()
+  expect(await copied()).toBe(`curl -H "Authorization: Bearer •••" https://api.example.test/v1/${'deployments/'.repeat(12)}`)
+  await row('curl -s localhost').click()
+  await page.getByRole('button', { name: 'Copy Command' }).click()
+  await expect(toast('Command copied').filter({ hasNotText: 'without' })).toBeVisible()
+  expect(await copied()).toContain('curl -s localhost:3000/health')
+})
+
+test('the real copy still works after the core has answered', async () => {
+  await open()
+  await page.getByRole('button', { name: 'Failures 5' }).click()
+  await row('curl -s localhost').click()
+  // Keeps the text off the clipboard, but leaves the copy command and its need for a click as they are.
+  await page.evaluate(() => {
+    const set = DataTransfer.prototype.setData
+    DataTransfer.prototype.setData = function (type) { set.call(this, type, 'test') }
+  })
+  await page.getByRole('button', { name: 'Copy Command' }).click()
+  await expect(toast('Command copied')).toBeVisible()
 })
 
 test('says so when nothing is open and nothing has failed', async () => {

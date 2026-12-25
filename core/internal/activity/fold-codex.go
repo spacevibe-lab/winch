@@ -91,14 +91,16 @@ func codexItem(st *logState, item jv, at float64) {
 		}
 	case "CommandExecution":
 		command := item.field("command")
-		var cmd string
+		var cmd, full string
 		var hasCmd bool
 		if arr, ok := command.array(); ok {
 			if len(arr) > 0 {
 				cmd, hasCmd = present(arr[len(arr)-1]).str()
+				full = commandOfArgs(arr)
 			}
 		} else {
 			cmd, hasCmd = command.str()
+			full = cmd
 		}
 		if exit, ok := item.field("exit_code").integer(); hasCmd && ok {
 			id, hasID := item.field("id").str()
@@ -106,7 +108,7 @@ func codexItem(st *logState, item jv, at float64) {
 				id = "undefined"
 			}
 			output, _ := item.field("aggregated_output").str()
-			recordOutcome(st, id, cmd, at, exit, output)
+			recordOutcome(st, id, cmd, full, at, exit, output)
 		}
 	case "FileChange":
 		st.sawFileChange = true

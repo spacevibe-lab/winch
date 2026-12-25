@@ -92,6 +92,7 @@ export interface UsageResult {
   sessions: Record<string, number>
   windows: Record<string, { files: number; oldest: string | null; newest: number | null }>
   problems?: string[]
+  unreadable?: string[] // the agents with a log folder that could not be read: their counts can be too low
 }
 
 export interface JournalEntryRef {
@@ -291,6 +292,12 @@ export interface ActivityReport {
   failures: ActivityFailure[]
   unmeasurable: { cli: string; code: string; text: string }[]
   stats: { logs: number; truncated: number }
+}
+
+// `activity.command`: the whole command of a failure's last run, line breaks and a leading cd included.
+export interface ActivityCommand {
+  command: string
+  masked: boolean // a password in it was replaced by •••, so it is not what ran
 }
 
 export type LogAge = 30 | 90 | 180
