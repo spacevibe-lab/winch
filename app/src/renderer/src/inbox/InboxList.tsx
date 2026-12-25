@@ -46,7 +46,7 @@ function Agents({ finding, agentName }: { finding: Finding; agentName: (id: stri
   return finding.agents.map(({ id, missing }) => {
     const name = `${agentName(id)}${missing ? ': missing' : ''}`
     return (
-      <span key={id} role="img" aria-label={name} title={name} className={cn('grid size-6 shrink-0 place-items-center rounded-md', missing ? 'bg-logo-missing text-muted-foreground/60' : 'bg-logo text-foreground')}>
+      <span key={id} role="img" aria-label={name} title={name} className={cn('grid size-6 shrink-0 place-items-center rounded-md', missing ? 'bg-logo-missing text-muted-foreground/60 group-hover/row:bg-logo-missing-hover group-aria-selected/row:bg-logo-missing-hover' : 'bg-logo text-foreground')}>
         <AgentMark id={id} name={agentName(id)} plain={missing} />
       </span>
     )

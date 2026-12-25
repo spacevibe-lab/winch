@@ -234,6 +234,9 @@ describe('filters', () => {
     expect(shown(slot('A', 'has', ran(87, null)), slot('B', 'unknown', { state: 'unknown' }))).toEqual(['87+', 'At least 87 sessions: A 87, B not known'])
     expect(shown(slot('A', 'has', ran(0, null)), slot('B', 'has', lost))).toEqual(['n/a', 'Unmeasurable: A 0, B unmeasurable (No logs)'])
     expect(shown(slot('A', 'has', ran(0, null)))).toEqual(['0', '0 sessions'])
+    const named = (name: string, ...slots: never[]) => ({ key: name, name, slots }) as never
+    const order = sortRows([named('unsure', slot('A', 'has', ran(0, null)), slot('B', 'has', lost)), named('zero', slot('A', 'has', ran(0, null))), named('none', slot('A', 'has', lost))], { by: 'sessions', dir: 'desc' }, NOW)
+    expect(order.map((r) => r.name)).toEqual(['zero', 'none', 'unsure']) // what reads "n/a" stands together, last
     expect(shown(slot('A', 'has', { state: 'scanning' }), slot('B', 'has', ran(3, null)))).toEqual(['…', 'Scanning the session logs'])
   })
   it('does not know a figure nothing was measured for', () => {
@@ -424,8 +427,8 @@ describe('what a click on a logo does', () => {
 
 describe('logoPlaces', () => {
   it('lets the logos stand apart, up to six of them with more room', () => {
-    expect([1, 2, 5, 6, 7, 10].map((n) => logoPlaces(n).width)).toEqual([56, 56, 144, 174, 180, 258])
-    expect([2, 5, 6, 7, 10].map((n) => logoPlaces(n).step)).toEqual([30, 30, 30, 26, 26])
+    expect([1, 2, 5, 6, 7, 10].map((n) => logoPlaces(n).width)).toEqual([56, 56, 144, 174, 186, 267])
+    expect([2, 5, 6, 7, 10].map((n) => logoPlaces(n).step)).toEqual([30, 30, 30, 27, 27])
   })
   it('never needs more than its width, up to the ten agents of the target', () => {
     for (let n = 1; n <= 10; n++) {

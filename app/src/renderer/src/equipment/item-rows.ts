@@ -244,10 +244,10 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
 }
 
 // Where the logos of a row stand, in pixels: `tucked` from one to the next at rest, where they overlap by 4, and `step`
-// under the pointer, 6 apart for up to six agents and at least 2, the reach of the "+", for more. The width is never under
+// under the pointer, 6 apart for up to six agents and at least 3, clear of the "+", for more. The width is never under
 // the word "Agents" of the header.
 export function logoPlaces(count: number): { width: number; step: number; tucked: number } {
-  const [logo, tucked, apart, least] = [24, 20, 30, 26]
+  const [logo, tucked, apart, least] = [24, 20, 30, 27]
   const reach = (n: number, step: number) => logo + (n - 1) * step
   const width = Math.max(reach(Math.min(count, 6), apart), reach(count, least), 56)
   return { width, step: count > 1 ? Math.min(apart, (width - logo) / (count - 1)) : 0, tucked }
@@ -339,7 +339,7 @@ export function sortRows(rows: ItemRow[], sort: Sort, now: Date): ItemRow[] {
   const sign = sort.dir === 'asc' ? 1 : -1
   if (sort.by === 'name') return rows.toSorted((a, b) => sign * byName(a, b))
   if (sort.by === 'sessions') {
-    const sessions = new Map(rows.map((r) => [r.key, measuredSessions(r) ?? -1]))
+    const sessions = new Map(rows.map((r) => [r.key, certainSessions(r) ?? -1]))
     return rows.toSorted((a, b) => sign * (sessions.get(a.key)! - sessions.get(b.key)!) || byName(a, b))
   }
   const day = new Map(rows.map((r) => [r.key, lastUsed(r, now).day ?? '']))
@@ -352,21 +352,28 @@ export function measuredSessions(row: Pick<ItemRow, 'slots'>): number | null {
   return counted.length > 0 ? counted.reduce((a, b) => a + b) : null
 }
 
+// Whether an agent that has the item, or may have it, could not be counted.
+const leavesOut = (row: Pick<ItemRow, 'slots'>) => row.slots.some((s) => (holds(s) && s.cell.state !== 'counted') || s.state === 'unknown')
+
+// The same, but a 0 that leaves an agent out is not known.
+const certainSessions = (row: Pick<ItemRow, 'slots'>): number | null => {
+  const total = measuredSessions(row)
+  return total === 0 && leavesOut(row) ? null : total
+}
+
 export const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 export const sessionCount = (n: number) => `${n.toLocaleString('en')} session${n === 1 ? '' : 's'}`
 
-// The same for the Sessions column. An agent that has the item, or may have it, and could not be counted makes the total a
-// lower bound ("87+"), and a 0 not known.
+// What the Sessions column says: a total that leaves an agent out is a lower bound ("87+").
 export function sessionsShown(row: Pick<ItemRow, 'slots'>): { text: string; hint: string; muted: boolean } {
   const having = row.slots.filter((s) => holds(s) || s.state === 'unknown')
   if (having.some((s) => holds(s) && s.cell.state === 'scanning')) return { text: '…', hint: 'Scanning the session logs', muted: true }
-  const countedIn = (s: Slot) => holds(s) && s.cell.state === 'counted'
   const say = (s: Slot) =>
     s.state === 'unknown' ? 'not known' : s.cell.state === 'counted' ? s.cell.sessions.toLocaleString('en') : `unmeasurable${s.cell.state === 'unmeasurable' && s.cell.reason ? ` (${s.cell.reason})` : ''}`
   const each = having.map((s) => `${s.agent.name} ${say(s)}`).join(', ')
-  const total = measuredSessions(row)
-  const partial = !having.every(countedIn)
-  if (total === null || (partial && total === 0)) return { text: 'n/a', hint: each ? `Unmeasurable: ${each}` : 'Unmeasurable', muted: true }
+  const total = certainSessions(row)
+  if (total === null) return { text: 'n/a', hint: each ? `Unmeasurable: ${each}` : 'Unmeasurable', muted: true }
+  const partial = leavesOut(row)
   const all = partial ? `At least ${sessionCount(total)}` : sessionCount(total)
   return { text: `${compact.format(total)}${partial ? '+' : ''}`, hint: having.length > 1 ? `${all}: ${each}` : all, muted: total === 0 }
 }
