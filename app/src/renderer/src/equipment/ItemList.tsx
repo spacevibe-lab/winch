@@ -19,7 +19,7 @@ function SortHeader({ label, short, to, sort, onSort }: {
     <button
       type="button"
       aria-label={`Sort by ${label}${on ? (sort.dir === 'asc' ? ', ascending' : ', descending') : ''}`}
-      className={cn('inline-flex max-w-full items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring', on && 'text-foreground')}
+      className={cn('-my-1 inline-flex h-6 max-w-full min-w-6 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring', on && 'text-foreground')}
       onClick={() => onSort(on ? { ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : to)}
     >
       {short && <span className="truncate @[760px]/list:hidden">{short}</span>}
@@ -29,9 +29,10 @@ function SortHeader({ label, short, to, sort, onSort }: {
   )
 }
 
-export function ItemList({ words, groups, selected, sort, now, busy, onSort, onSelect, onToggle, onRemove }: {
+export function ItemList({ words, groups, sizes, selected, sort, now, busy, onSort, onSelect, onToggle, onRemove }: {
   words: KindWords
   groups: Group[]
+  sizes: Map<Group['id'], number> // how many rows belong in each group now, also while one that left it keeps its place
   selected: string | null
   sort: Sort
   now: Date
@@ -87,7 +88,7 @@ export function ItemList({ words, groups, selected, sort, now, busy, onSort, onS
           <div key={group.title} role="group" aria-label={group.title}>
             <div className="flex items-baseline gap-2 px-3 pb-1.5" aria-hidden>
               <span className={GROUP_TITLE}>{group.title}</span>
-              <span className="text-muted-foreground tabular-nums">{group.rows.length}</span>
+              <span className="text-muted-foreground tabular-nums">{sizes.get(group.id) ?? 0}</span>
             </div>
             {group.rows.map((row) => {
               const i = rows.indexOf(row)
@@ -106,12 +107,12 @@ export function ItemList({ words, groups, selected, sort, now, busy, onSort, onS
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate font-medium">{row.name}</span>
+                      <span className="truncate font-medium" title={row.name}>{row.name}</span>
                       {row.readOnly && <ReadOnlyLock hint={words.readOnly(row.readOnly)} />}
                     </span>
                     <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                       {from && <SourceIcon source={sourceOf(row)} className="size-3" />}
-                      <span className="truncate">{[from, row.description].filter(Boolean).join(' · ')}</span>
+                      <span className="truncate" title={row.description}>{[from, row.description].filter(Boolean).join(' · ')}</span>
                     </span>
                   </span>
                   {row.slots.map((slot) => (
