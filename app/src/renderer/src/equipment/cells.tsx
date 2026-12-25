@@ -6,15 +6,15 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { HookCell, ItemCell } from '@shared/wire'
 import { AgentToggle, slotTitle, type TileSlot } from './AgentTile'
-import { holds, shortAge, type LastUsed, type SlotState } from './item-rows'
+import { holds, shortAge, type ItemRow, type LastUsed, type Slot, type SlotState } from './item-rows'
 
 // A row of a list, inside a `group/listbox`: no lines between rows, and a frame around the selected one only.
 export const ROW =
   'group/row relative flex h-14 items-center gap-4 rounded-xl px-3 transition-colors duration-75 ring-inset hover:bg-card aria-selected:bg-card aria-selected:ring-1 aria-selected:ring-tile-line group-focus-visible/listbox:aria-selected:ring-2 group-focus-visible/listbox:aria-selected:ring-ring'
 
 export const COLUMN = { used: 'hidden w-24 shrink-0 @[520px]/list:block' }
-// One column per agent: its logo and right beside it its number, read as one (LB4).
-export const AGENT = 'w-16 shrink-0 @[760px]/list:w-36'
+// One column for all agents, however many there are (LB8). `placesOf` counts with the width it has for more than two.
+export const agentsColumn = (count: number) => (count > 2 ? 'w-52 shrink-0 @[760px]/list:w-76' : 'w-36 shrink-0 @[760px]/list:w-44')
 // The name of a group of rows: one size above the names under it, so that it never reads as one of them.
 export const GROUP_TITLE = 'text-lg font-medium'
 // What a row offers under the pointer; each list gives the width.
@@ -47,10 +47,10 @@ export function Short({ icon, hint, muted = false, children }: { icon?: ReactNod
 
 // `count` is what the agent's cell counts, sessions or runs; null when it counts nothing. `column` is its width.
 // `bare` leaves out the word for a figure that agent never has.
-export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ slot, count, column = AGENT, bare = false, item, busy, onToggle }: {
+export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ slot, count, column, bare = false, item, busy, onToggle }: {
   slot: S
   count: number | null
-  column?: string
+  column: string
   bare?: boolean
   item: string
   busy: boolean
@@ -59,7 +59,7 @@ export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ 
   const { cell } = slot
   if (slot.state === 'notRead') {
     return (
-      <span className={cn(column, 'flex')}>
+      <span className={cn('flex', column)}>
         <Tooltip>
           <TooltipTrigger render={<span className="flex size-6" />}>
             <AgentToggle slot={slot} item={item} busy={busy} onToggle={onToggle} />
@@ -70,7 +70,7 @@ export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ 
     )
   }
   return (
-    <span className={cn(column, 'flex items-center gap-2')}>
+    <span className={cn('flex items-center gap-2', column)}>
       <AgentToggle slot={slot} item={item} busy={busy} state={STATE_WORDS[slot.state]} invites onToggle={onToggle} />
       {holds(slot) && count !== null && <span className={cn('tabular-nums', count === 0 && 'text-muted-foreground')}>{compact.format(count)}</span>}
       {holds(slot) && count === null && !bare && (
@@ -79,6 +79,61 @@ export function AgentCell<S extends TileSlot & { cell: ItemCell | HookCell }>({ 
         </Short>
       )}
     </span>
+  )
+}
+
+// Every agent of a skill or subagent in one cell (LB8): its logo and right beside it its sessions, read as one (LB4), the
+// most used first, then the dashed logos of the agents that lack it. What does not fit is behind "+N".
+export function AgentsCell({ row, busy, onToggle }: { row: ItemRow; busy: boolean; onToggle: (slot: Slot) => void }) {
+  const slotOf = (id: string) => row.slots.find((s) => s.agent.id === id)!
+  const hidden = (at: 'narrow' | 'wide') => row.places.filter((p) => !p[at]).map((p) => slotOf(p.agent))
+  return (
+    <span className={cn('flex items-center gap-2', agentsColumn(row.slots.length))}>
+      {row.places.map((p) => {
+        if (!p.wide) return null
+        const slot = slotOf(p.agent)
+        return (
+          <AgentCell
+            key={p.agent}
+            slot={slot}
+            // An agent added under the pointer gets its figure when the pointer leaves, so that no logo beside it moves.
+            count={p.figure && slot.cell.state === 'counted' ? slot.cell.sessions : null}
+            bare={!p.figure}
+            column={cn('shrink-0', p.figure && 'min-w-16 @[760px]/list:min-w-18', !p.narrow && 'hidden @[760px]/list:flex')}
+            item={row.name}
+            busy={busy}
+            onToggle={onToggle}
+          />
+        )
+      })}
+      <MoreAgents slots={hidden('narrow')} className="@[760px]/list:hidden" />
+      <MoreAgents slots={hidden('wide')} className="hidden @[760px]/list:block" />
+    </span>
+  )
+}
+
+// The agents a row has no room for. They are read here and changed in the panel, which a click on the row opens.
+function MoreAgents({ slots, className }: { slots: Slot[]; className: string }) {
+  if (slots.length === 0) return null
+  const say = ({ state, cell }: Slot) =>
+    state === 'missing' ? 'Missing' : state === 'unknown' ? 'Not known' : cell.state === 'counted' ? `${compact.format(cell.sessions)} ${cell.sessions === 1 ? 'session' : 'sessions'}` : cell.state === 'scanning' ? 'Scanning' : 'Unmeasurable'
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className={cn('text-muted-foreground tabular-nums', className)} />}>
+        <span aria-hidden>+{slots.length}</span>
+        <span className="sr-only">{slots.map((s) => `${s.agent.name}: ${say(s)}`).join('. ')}</span>
+      </TooltipTrigger>
+      <TooltipContent className="px-3 py-2">
+        <span className="flex min-w-36 flex-col gap-1 font-normal tabular-nums">
+          {slots.map((s) => (
+            <span key={s.agent.id} className="flex justify-between gap-4">
+              <span>{s.agent.name}</span>
+              <span>{say(s)}</span>
+            </span>
+          ))}
+        </span>
+      </TooltipContent>
+    </Tooltip>
   )
 }
 

@@ -1,29 +1,29 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import { ArrowDown, ArrowUp, ChevronRight, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
-import { ACTIONS, AGENT, AgentCell, COLUMN, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from './cells'
+import { ACTIONS, AgentsCell, agentsColumn, COLUMN, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from './cells'
 import { canRemove, lastUsed, sourceOf, type Group, type ItemRow, type Slot, type Sort } from './item-rows'
 import { SourceIcon } from './SourceIcon'
 import type { KindWords } from './kind-words'
 
-function SortHeader({ label, short, to, sort, onSort }: {
+function SortHeader({ label, title, to, sort, onSort }: {
   label: string
-  short?: string // what a narrow list has room for
+  title?: string // what the order goes by, when the label does not say it
   to: Sort // the first click's order
   sort: Sort
   onSort: (s: Sort) => void
 }) {
-  const on = sort.by === to.by && (sort.by !== 'sessions' || to.by !== 'sessions' || sort.agent === to.agent)
+  const on = sort.by === to.by
   const Arrow = sort.dir === 'asc' ? ArrowUp : ArrowDown
   return (
     <button
       type="button"
+      title={title}
       aria-label={`Sort by ${label}${on ? (sort.dir === 'asc' ? ', ascending' : ', descending') : ''}`}
       className={cn('-my-1 inline-flex h-6 max-w-full min-w-6 items-center gap-1 rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring', on && 'text-foreground')}
       onClick={() => onSort(on ? { ...sort, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : to)}
     >
-      {short && <span className="truncate @[760px]/list:hidden">{short}</span>}
-      <span className={cn('truncate', short && 'hidden @[760px]/list:inline')}>{label}</span>
+      <span className="truncate">{label}</span>
       {on && <Arrow className="size-3 shrink-0" strokeWidth={1.75} aria-hidden />}
     </button>
   )
@@ -45,7 +45,6 @@ export function ItemList({ words, groups, sizes, selected, sort, now, busy, onSo
   const listRef = useRef<HTMLDivElement>(null)
   const rows = groups.flatMap((g) => g.rows)
   const at = rows.findIndex((r) => r.key === selected)
-  const agents = rows[0]?.slots.map((s) => s.agent) ?? []
 
   useEffect(() => {
     listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -65,11 +64,9 @@ export function ItemList({ words, groups, sizes, selected, sort, now, busy, onSo
         <span className="min-w-0 flex-1">
           <SortHeader label={words.column} to={{ by: 'name', dir: 'asc' }} sort={sort} onSort={onSort} />
         </span>
-        {agents.map((a) => (
-          <span key={a.id} className={AGENT}>
-            <SortHeader label={`${a.name} sessions`} short={a.name.split(' ')[0]} to={{ by: 'sessions', agent: a.id, dir: 'desc' }} sort={sort} onSort={onSort} />
-          </span>
-        ))}
+        <span className={agentsColumn(rows[0]?.slots.length ?? 0)}>
+          <SortHeader label="Agents" title="Sessions of all agents together" to={{ by: 'sessions', dir: 'desc' }} sort={sort} onSort={onSort} />
+        </span>
         <span className={COLUMN.used}>
           <SortHeader label="Last used" to={{ by: 'lastUsed', dir: 'desc' }} sort={sort} onSort={onSort} />
         </span>
@@ -115,9 +112,7 @@ export function ItemList({ words, groups, sizes, selected, sort, now, busy, onSo
                       <span className="truncate" title={row.description}>{[from, row.description].filter(Boolean).join(' · ')}</span>
                     </span>
                   </span>
-                  {row.slots.map((slot) => (
-                    <AgentCell key={slot.agent.id} slot={slot} count={slot.cell.state === 'counted' ? slot.cell.sessions : null} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
-                  ))}
+                  <AgentsCell row={row} busy={busy} onToggle={(s) => onToggle(row, s)} />
                   <LastUsedCell used={used} verb="used" now={now} />
                   <span className={cn(ACTIONS, 'w-14', ROW_ACTIONS)}>
                     {canRemove(row) && <RowAction label={`Remove ${row.name}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(row)} />}
