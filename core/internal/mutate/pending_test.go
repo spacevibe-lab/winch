@@ -321,3 +321,20 @@ func TestInterruptedRemovalOfADoubleHook(t *testing.T) {
 		t.Errorf("history %+v", got)
 	}
 }
+
+// An Undo that was cut short never calls an item undone when it is in neither place.
+func TestInterruptedUndoKeepsWhatIsLost(t *testing.T) {
+	h, r := mixedHome(t)
+	ids := []string{memberID(t, r, h.path(".claude/skills/foo")), memberID(t, r, h.path(".codex/skills/foo")), memberID(t, r, h.path(".agents/skills/foo"))}
+	entry := must(NewService(r).RemoveMany(context.Background(), IDsParams{IDs: ids})).Entry
+	first, _ := must(entriesForWriting(r))[0].Ops[0].str("to")
+	dieAtMove(t, 2, func() { _, _ = Undo(r, entry.ID) })
+	if err := os.RemoveAll(first); err != nil {
+		t.Fatal(err)
+	}
+	if got := historyOf(t, r); len(got) != 1 || got[0].Count != 2 {
+		t.Fatalf("history %+v", got)
+	}
+	_, err := Undo(r, entry.ID)
+	wantErr(t, err, 409)
+}

@@ -176,14 +176,11 @@ func moveWith(from, to string, rename func(oldpath, newpath string) error) error
 
 func copyThenRemove(from, to string) error {
 	// Whatever stands at to is whole: a core killed during the copy leaves only the temporary name beside it.
-	part, err := os.MkdirTemp(filepath.Dir(to), "."+filepath.Base(to)+".spacevibe-*.tmp")
+	part, err := unusedName(to)
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(part)
-	if err := os.Remove(part); err != nil { // only the name was wanted; copyTree makes a file, folder or link there
-		return err
-	}
 	if err := copyTree(from, part); err != nil {
 		return err
 	}
@@ -194,11 +191,30 @@ func copyThenRemove(from, to string) error {
 		return err
 	}
 	syncDir(filepath.Dir(to))
-	if err := os.RemoveAll(from); err != nil {
+	// The original goes aside first, so that one cut short halfway never stands under its own name.
+	aside, err := unusedName(from)
+	if err == nil {
+		err = os.Rename(from, aside)
+	}
+	if err == nil {
+		if err = os.RemoveAll(aside); err != nil {
+			_ = os.Rename(aside, from)
+		}
+	}
+	if err != nil {
 		// The copy is complete; keep it and report, so the user sees both rather than losing data.
 		return coreerr.NewStatus("Copied "+from+" to "+to+" but could not remove the original ("+reason(err)+").", coreerr.StatusInternalFailure)
 	}
 	return nil
+}
+
+// unusedName is a hidden temporary name beside path, with nothing there.
+func unusedName(path string) (string, error) {
+	name, err := os.MkdirTemp(filepath.Dir(path), "."+filepath.Base(path)+".spacevibe-*.tmp")
+	if err != nil {
+		return "", err
+	}
+	return name, os.Remove(name)
 }
 
 func copyTree(from, to string) error {

@@ -158,20 +158,18 @@ func (tx *Tx) recovered(entries []Entry, note ojson.Value) ([]Entry, bool) {
 	if at < 0 || entries[at].Undone {
 		return nil, false
 	}
-	left := tx.standing(entries[at].Ops)
+	var left []Op
+	for _, op := range entries[at].Ops {
+		from, moved := op.str("from")
+		// What is in neither place was not put back, as far as can be told, so it is not called undone.
+		if tx.stands(op) || (moved && !pathExists(from)) {
+			left = append(left, op)
+		}
+	}
 	if len(left) == len(entries[at].Ops) {
 		return nil, false
 	}
 	next := append([]Entry{}, entries...)
-	if len(left) == 0 {
-		// Nothing left, except what is in neither place: that was not put back, so the entry is not undone.
-		for _, op := range entries[at].Ops {
-			from, moved := op.str("from")
-			if moved && !pathExists(from) {
-				left = append(left, op)
-			}
-		}
-	}
 	if len(left) == 0 {
 		next[at] = next[at].markedUndone()
 	} else {
