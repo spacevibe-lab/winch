@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarPlus, Clock, Search } from 'lucide-react'
 import { AgentMark } from '@/components/agent-mark'
 import { PageHeader } from '@/components/page-header'
@@ -15,6 +15,7 @@ import { RemoveDialog } from './RemoveDialog'
 import { allCopies, buildItemRows, countFilters, filterRows, groupRows, holdGroups, holds, measuredCount, planRemoval, shortPath, sortRows, type Copies, type Filter, type Group, type ItemRow, type Slot, type Sort } from './item-rows'
 import { KIND_WORDS } from './kind-words'
 import { SOURCES, SourceIcon } from './SourceIcon'
+import { useHands } from './use-hands'
 
 const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
 
@@ -38,48 +39,16 @@ export function ItemPage({ kind, start, loadout, now, home }: { kind: ItemKind; 
   const byUse = loadout.rows?.usage === 'ready'
   const newOrder = useMemo((): Sort => sort ?? (byUse ? { by: 'sessions', dir: 'desc' } : { by: 'name', dir: 'asc' }), [sort, byUse])
   const newGroups = useMemo(() => groupRows(sortRows(filterRows(all, filter, query, now), newOrder, now)), [all, filter, query, newOrder, now])
-  // While the pointer is on the list, or the arrow keys move through it, only what the person picks (a filter, a word, an order) may move its rows.
-  // `:hover` also knows a list that opened or scrolled under a pointer that did not move. When the pointer leaves, the
-  // browser's own event draws the list anew: React's needs a `pointerout`, which never comes when the click replaced the
-  // icon under the pointer. The keys hold the rows until the focus leaves, or the pointer or Escape takes over: else the next
-  // press would skip the rows that moved past the selected one.
-  const list = useRef<HTMLDivElement>(null)
-  const byKeys = useRef(false)
-  const [left, setLeft] = useState(0)
-  const trackHands = useCallback((el: HTMLDivElement) => {
-    const onLeave = () => setLeft((n) => n + 1)
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.target as Element).closest('[role="listbox"]')) return // a header's keys move no selection
-      if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) byKeys.current = true
-      else if (e.key === 'Escape') letGo()
-    }
-    const letGo = () => {
-      if (!byKeys.current) return
-      byKeys.current = false
-      onLeave()
-    }
-    list.current = el
-    el.addEventListener('pointerleave', onLeave)
-    el.addEventListener('keydown', onKey)
-    el.addEventListener('focusout', letGo)
-    el.addEventListener('pointerdown', letGo)
-    return () => {
-      list.current = null
-      byKeys.current = false
-      el.removeEventListener('pointerleave', onLeave)
-      el.removeEventListener('keydown', onKey)
-      el.removeEventListener('focusout', letGo)
-      el.removeEventListener('pointerdown', letGo)
-    }
-  }, [])
+  // While a hand is on the list, only what the person picks (a filter, a word, an order) may move its rows.
+  const { track, left, holding } = useHands()
   const view = JSON.stringify([filter, query, sort])
   const shown = useRef<{ view: string; order: Sort; groups: Group[] } | null>(null)
   const { order, groups } = useMemo(() => {
     const last = shown.current
-    const held = last?.view === view && (byKeys.current || list.current?.matches(':hover')) ? holdGroups(last.groups, newGroups, all) : []
+    const held = last?.view === view && holding() ? holdGroups(last.groups, newGroups, all) : []
     return last && held.length > 0 ? { order: last.order, groups: held } : { order: newOrder, groups: newGroups }
-    // `left` stands for the `:hover` and `byKeys` read above
-  }, [left, view, newOrder, newGroups, all])
+    // `left` stands for what `holding` reads
+  }, [left, holding, view, newOrder, newGroups, all])
   useEffect(() => {
     shown.current = { view, order, groups }
   }, [view, order, groups])
@@ -205,7 +174,7 @@ export function ItemPage({ kind, start, loadout, now, home }: { kind: ItemKind; 
                       </DropdownMenu>
                     </div>
                     {rows.length > 0 ? (
-                      <div ref={trackHands}>
+                      <div ref={track}>
                         <ItemList
                           words={words}
                           groups={groups}
