@@ -51,6 +51,7 @@ func (tx *Tx) rollbackMutation(ops []Op) error {
 			failures = append(failures, err)
 		}
 	}
+	tx.dropEmptied()
 	return errors.Join(failures...)
 }
 
@@ -108,6 +109,9 @@ func (tx *Tx) Undo(id string) (string, error) {
 	}
 	entry := all[index]
 	if entry.Undone {
+		if tx.finished[id] {
+			return entry.Label, nil // the recovery of this same call ended the Undo a dead core had begun
+		}
 		return "", fail("This was already undone.", coreerr.StatusConflict)
 	}
 	for _, op := range entry.Ops {
@@ -174,6 +178,7 @@ func (tx *Tx) Undo(id string) (string, error) {
 		}
 		return "", err
 	}
+	tx.dropEmptied()
 	return entry.Label, nil
 }
 

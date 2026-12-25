@@ -66,6 +66,56 @@ type archivedJSON struct {
 	Tokens  []ModelTokens `json:"tokens"`
 }
 
+func (a ArchivedLog) toJSON() archivedJSON {
+	tokens := a.Tokens
+	if tokens == nil {
+		tokens = []ModelTokens{}
+	}
+	return archivedJSON{V: a.file.V, Stamp: a.file.Stamp, CLI: a.file.CLI, Session: a.file.Session, First: a.file.First, Rec: a.file.Rec, Tokens: tokens}
+}
+
+// log is the record in memory; ok is false for a CLI the archive never holds.
+func (j archivedJSON) log() (a ArchivedLog, ok bool) {
+	if j.CLI != Claude && j.CLI != Codex {
+		return ArchivedLog{}, false
+	}
+	rec := j.Rec
+	if rec.Skill == nil {
+		rec.Skill = map[string][]string{}
+	}
+	if rec.Agent == nil {
+		rec.Agent = map[string][]string{}
+	}
+	if rec.Hook == nil {
+		rec.Hook = map[string]HookTotals{}
+	}
+	if rec.HookDays == nil {
+		rec.HookDays = map[string]HookDays{}
+	}
+	// A record archived before ScanVersion 5 has no MCP use, and its log can no longer be read.
+	if rec.MCP == nil {
+		rec.MCP = map[string][]string{}
+	}
+	return ArchivedLog{file: cachedFile{V: j.V, Stamp: j.Stamp, CLI: j.CLI, Session: j.Session, First: j.First, Rec: rec}, Tokens: j.Tokens}, true
+}
+
+// MarshalJSON writes the record as the archive holds it, for the list of a Clean move that replaced it.
+func (a ArchivedLog) MarshalJSON() ([]byte, error) { return json.Marshal(a.toJSON()) }
+
+// UnmarshalJSON reads what MarshalJSON wrote. Its error never quotes the file.
+func (a *ArchivedLog) UnmarshalJSON(data []byte) error {
+	var j archivedJSON
+	if json.Unmarshal(data, &j) != nil {
+		return errArchiveUnreadable()
+	}
+	log, ok := j.log()
+	if !ok {
+		return errArchiveUnreadable()
+	}
+	*a = log
+	return nil
+}
+
 type archiveJSON struct {
 	V    int                     `json:"v"`
 	Logs map[string]archivedJSON `json:"logs"`
@@ -157,27 +207,11 @@ func loadArchive(dataDir string) (map[string]ArchivedLog, error) {
 	}
 	out := make(map[string]ArchivedLog, len(doc.Logs))
 	for key, a := range doc.Logs {
-		if a.CLI != Claude && a.CLI != Codex {
+		log, ok := a.log()
+		if !ok {
 			return nil, errArchiveUnreadable()
 		}
-		rec := a.Rec
-		if rec.Skill == nil {
-			rec.Skill = map[string][]string{}
-		}
-		if rec.Agent == nil {
-			rec.Agent = map[string][]string{}
-		}
-		if rec.Hook == nil {
-			rec.Hook = map[string]HookTotals{}
-		}
-		if rec.HookDays == nil {
-			rec.HookDays = map[string]HookDays{}
-		}
-		// A record archived before ScanVersion 5 has no MCP use, and its log can no longer be read.
-		if rec.MCP == nil {
-			rec.MCP = map[string][]string{}
-		}
-		out[key] = ArchivedLog{file: cachedFile{V: a.V, Stamp: a.Stamp, CLI: a.CLI, Session: a.Session, First: a.First, Rec: rec}, Tokens: a.Tokens}
+		out[key] = log
 	}
 	return out, nil
 }
@@ -189,11 +223,7 @@ func errArchiveUnreadable() error {
 func writeArchive(dataDir string, records map[string]ArchivedLog) error {
 	doc := archiveJSON{V: archiveVersion, Logs: make(map[string]archivedJSON, len(records))}
 	for key, a := range records {
-		tokens := a.Tokens
-		if tokens == nil {
-			tokens = []ModelTokens{}
-		}
-		doc.Logs[key] = archivedJSON{V: a.file.V, Stamp: a.file.Stamp, CLI: a.file.CLI, Session: a.file.Session, First: a.file.First, Rec: a.file.Rec, Tokens: tokens}
+		doc.Logs[key] = a.toJSON()
 	}
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -220,25 +250,37 @@ func AddToArchive(dataDir string, records map[string]ArchivedLog) error {
 	return writeArchive(dataDir, all)
 }
 
-// RemoveFromArchive removes the records of paths in one atomic write and returns what it removed, so a failed Undo
-// can put them back. A path with no record is skipped. The caller holds the write lock.
-func RemoveFromArchive(dataDir string, paths []string) (map[string]ArchivedLog, error) {
+// RevertArchive takes back, in one atomic write, the records one Clean move put in: added maps each path to the stamp
+// of the record the move wrote, and replaced holds the older record it wrote over, which comes back. A record with
+// another stamp was written by a later move and stays; an empty stamp (a list from before stamps were kept) matches any.
+// It returns the records it took out, so a failed Undo can put them back with AddToArchive. The caller holds the write
+// lock.
+func RevertArchive(dataDir string, added map[string]string, replaced map[string]ArchivedLog) (map[string]ArchivedLog, error) {
 	all, err := loadArchive(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	removed := map[string]ArchivedLog{}
-	for _, p := range paths {
-		if a, ok := all[p]; ok {
-			removed[p] = a
+	taken := map[string]ArchivedLog{}
+	for p, stamp := range added {
+		a, ok := all[p]
+		if !ok || (stamp != "" && a.Stamp() != stamp) {
+			continue
+		}
+		taken[p] = a
+		if old, ok := replaced[p]; ok {
+			all[p] = old
+		} else {
 			delete(all, p)
 		}
 	}
-	if len(removed) == 0 {
-		return removed, nil
+	if len(taken) == 0 {
+		return taken, nil
 	}
-	return removed, writeArchive(dataDir, all)
+	return taken, writeArchive(dataDir, all)
 }
+
+// ArchivedLogs is every record the archive holds, by path; an unreadable archive is an error.
+func ArchivedLogs(dataDir string) (map[string]ArchivedLog, error) { return loadArchive(dataDir) }
 
 // ArchivedPaths lists the paths the archive holds, sorted; an unreadable archive is an error.
 func ArchivedPaths(dataDir string) ([]string, error) {

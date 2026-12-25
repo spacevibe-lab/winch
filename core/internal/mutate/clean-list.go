@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,6 +47,19 @@ type cleanList struct {
 	V        int              `json:"v"`
 	Groups   []cleanListGroup `json:"groups"`
 	Archived []string         `json:"archived"`
+	// Stamps is the stamp of each archived record, so that only this move's own record is taken out again; a list from
+	// before stamps were kept has none. Replaced are the older records this move wrote over, which come back with it.
+	Stamps   map[string]string            `json:"stamps,omitempty"`
+	Replaced map[string]usage.ArchivedLog `json:"replaced,omitempty"`
+}
+
+// added is the archived paths with the stamp of each record, "" where the list has none.
+func (l cleanList) added() map[string]string {
+	out := make(map[string]string, len(l.Archived))
+	for _, p := range l.Archived {
+		out[p] = l.Stamps[p]
+	}
+	return out
 }
 
 func (tx *Tx) stagingRoot() string { return filepath.Join(tx.r.Data, cleanStagingName) }
@@ -78,11 +92,8 @@ func movedGroups(tx *Tx, byCLI map[string][]string) []cleanListGroup {
 	return out
 }
 
-func (tx *Tx) writeCleanList(path string, groups []cleanListGroup, archived []string) error {
-	if archived == nil {
-		archived = []string{}
-	}
-	data, err := json.Marshal(cleanList{V: cleanListVersion, Groups: groups, Archived: archived})
+func (tx *Tx) writeCleanList(path string, groups []cleanListGroup, added map[string]string, replaced map[string]usage.ArchivedLog) error {
+	data, err := json.Marshal(cleanList{V: cleanListVersion, Groups: groups, Archived: keysInOrder(added), Stamps: added, Replaced: replaced})
 	if err != nil {
 		return fail("Could not write the list of the move.", coreerr.StatusInternalFailure)
 	}
@@ -120,6 +131,7 @@ func (tx *Tx) readCleanList(path string) (cleanList, error) {
 			return cleanList{}, bad
 		}
 	}
+	// A path in Replaced alone is never used: records come back only for the archived paths checked above.
 	return l, nil
 }
 
@@ -181,7 +193,7 @@ func (tx *Tx) recoverClean() {
 			continue
 		}
 		if l, err := tx.readCleanList(list); err == nil {
-			tx.dropLiveRecords(l.Archived)
+			tx.dropLiveRecords(l)
 		}
 		_ = fsx.RemoveFile(list)
 	}
@@ -192,13 +204,14 @@ func (tx *Tx) recoverClean() {
 // folder alone: its files are never put under a root they may not have come from; clean.scan reports the folder
 // (StrandedStaging). A staged path whose place is taken again goes on into the Trash, which is what the user asked for,
 // as its own "Winch Clean <date>" folder with no Undo. While any path failed for another reason, such as a CLI folder that
-// is away, the folder stays staged and the next write tries again.
+// is away, the folder stays staged and the next write tries again. A folder whose list a journal entry names is an Undo
+// that was cut short: once every listed file is in its place, that entry is marked undone.
 func (tx *Tx) restoreStaging(staging string) {
-	todo, archived, ok := tx.stagedItems(staging)
+	todo, l, ok := tx.stagedItems(staging)
 	if !ok {
 		return
 	}
-	var stuck []string
+	left := 0
 	allTaken := true
 	for _, it := range todo {
 		root := tx.cliRoot(it.cli)
@@ -208,17 +221,20 @@ func (tx *Tx) restoreStaging(staging string) {
 			tx.putBack.Files++
 			continue
 		}
-		stuck = append(stuck, staged)
+		if taken {
+			tx.dropStaging(staged) // an empty cache folder whose place was taken again is nothing to keep
+			if !pathExists(staged) {
+				continue
+			}
+		}
+		left++
 		allTaken = allTaken && taken
 	}
-	tx.dropLiveRecords(archived)
-	tx.dropStaging(staging)
-	left := 0
-	for _, staged := range stuck {
-		if pathExists(staged) { // dropStaging takes an empty cache folder whose place was taken again
-			left++
-		}
+	tx.dropLiveRecords(l)
+	if left == 0 && !tx.finishUndo(staging, l) {
+		return // the journal could not be written: the empty folder stays, and the next write tries again
 	}
+	tx.dropStaging(staging)
 	if allTaken && pathExists(staging) && tx.trashLeftovers(staging) {
 		tx.putBack.Trashed += left
 	} else {
@@ -226,15 +242,74 @@ func (tx *Tx) restoreStaging(staging string) {
 	}
 }
 
+// finishUndo marks undone the entry whose Undo a dead core had begun with this staging folder, now that nothing is staged
+// any more. A move writes its entry only after the folder has left for the Trash, so a staging folder that an entry names
+// is an Undo's. An entry with a listed file missing from its place is left as it is. It is false only when the journal
+// had to be written and could not be.
+func (tx *Tx) finishUndo(staging string, l cleanList) bool {
+	entries, err := entriesForWriting(tx.r)
+	if err != nil {
+		return false
+	}
+	index := slices.IndexFunc(entries, func(e Entry) bool { return !e.Undone && isMoveOf(e, staging) })
+	if index < 0 || len(l.Groups) == 0 { // with no list, nothing says that every file is back
+		return true
+	}
+	for _, g := range l.Groups {
+		for _, rel := range g.Files {
+			if !pathExists(filepath.Join(g.Root, rel)) {
+				return true
+			}
+		}
+	}
+	id := entries[index].ID
+	entries[index] = entries[index].markedUndone()
+	if tx.writeJournal(entries) != nil {
+		return false
+	}
+	if tx.finished == nil {
+		tx.finished = map[string]bool{}
+	}
+	tx.finished[id] = true
+	return true
+}
+
+// isMoveOf is true for the entry of the Clean move that was staged at staging, and for no entry with another op in it.
+func isMoveOf(e Entry, staging string) bool {
+	found := false
+	for _, op := range e.Ops {
+		if list, _ := op.str("list"); filepath.Clean(list) != staging+cleanListSuffix {
+			return false
+		}
+		switch op.Type() {
+		case opUsageArchived:
+		case opSystemTrashMoved:
+			at, _ := op.str("staging")
+			found = filepath.Clean(at) == staging
+		default:
+			return false
+		}
+	}
+	return found
+}
+
+// dropEmptied removes the staging folders that an Undo emptied, once the journal no longer needs them.
+func (tx *Tx) dropEmptied() {
+	for _, staging := range tx.emptied {
+		tx.dropStaging(staging)
+	}
+	tx.emptied = nil
+}
+
 type stagedItem struct{ cli, rel string }
 
-// stagedItems is what a staging folder still holds, from its list, or from its layout when it has no list, and the
-// archived paths of the list. ok is false for a list that exists but is refused.
-func (tx *Tx) stagedItems(staging string) (items []stagedItem, archived []string, ok bool) {
+// stagedItems is what a staging folder still holds, from its list, or from its layout when it has no list, and that
+// list. ok is false for a list that exists but is refused.
+func (tx *Tx) stagedItems(staging string) (items []stagedItem, l cleanList, ok bool) {
 	list := staging + cleanListSuffix
 	l, err := tx.readCleanList(list)
 	if err != nil && pathExists(list) {
-		return nil, nil, false
+		return nil, cleanList{}, false
 	}
 	if err == nil {
 		for _, g := range l.Groups {
@@ -244,7 +319,7 @@ func (tx *Tx) stagedItems(staging string) (items []stagedItem, archived []string
 				}
 			}
 		}
-		return items, l.Archived, true
+		return items, l, true
 	}
 	for _, cli := range []string{"claude", "codex"} {
 		base := filepath.Join(staging, cli)
@@ -258,7 +333,7 @@ func (tx *Tx) stagedItems(staging string) (items []stagedItem, archived []string
 			return nil
 		})
 	}
-	return items, nil, true
+	return items, cleanList{}, true
 }
 
 // trashLeftovers renames what is left of a staging folder (paths whose place was taken again) into the Trash, under a
@@ -373,16 +448,17 @@ func StrandedStaging(r roots.Roots) []string {
 	return out
 }
 
-// dropLiveRecords removes the archive records of paths whose log is in place again: a live log counts by itself.
-func (tx *Tx) dropLiveRecords(paths []string) {
-	var live []string
-	for _, p := range paths {
-		if pathExists(p) {
-			live = append(live, p)
+// dropLiveRecords takes out the list's archive records of paths whose log is in place again, bringing back the ones they
+// replaced: a live log counts by itself.
+func (tx *Tx) dropLiveRecords(l cleanList) {
+	live := l.added()
+	for p := range live {
+		if !pathExists(p) {
+			delete(live, p)
 		}
 	}
 	if len(live) > 0 {
-		_, _ = usage.RemoveFromArchive(tx.r.Data, live)
+		_, _ = usage.RevertArchive(tx.r.Data, live, l.Replaced)
 	}
 }
 
