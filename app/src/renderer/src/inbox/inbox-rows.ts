@@ -46,6 +46,8 @@ export interface Finding {
   where: { source: Source; text: string } | null
   target: Target
   hook: HookRow | null // set where Remove is offered
+  script?: KeepId // of a hook with a missing script: the script, which can be kept for every hook that calls it
+  members?: Finding[] // the hooks of a row that stands for one missing script
 }
 
 // An id must not hold a command or a path: it is stored, and the core takes at most 1024 bytes (cyrb53, public domain).
@@ -72,15 +74,16 @@ const RESET_WITHIN = 10 * 60
 // bytes, it is one hash and any change ends it.
 const PART = 4
 const MOST_PARTS = 200
-function names(as: string, keys: string[]): KeepId {
+// `own` is the part of the list one finding stands for, where several findings share the list.
+function names(as: string, keys: string[], own = keys): KeepId {
   if (keys.length > MOST_PARTS) {
     const whole = `all:${hash([...keys].sort().join('\n'))}`
     return { as, mark: whole, covers: (kept) => kept === whole }
   }
-  const parts = keys.map((key) => hash(key).slice(-PART).padStart(PART, '0')).sort()
-  return { as, mark: parts.join(''), covers: (kept) => {
+  const part = (key: string) => hash(key).slice(-PART).padStart(PART, '0')
+  return { as, mark: keys.map(part).sort().join(''), covers: (kept) => {
     const had = new Set(kept.match(/.{4}/g))
-    return !kept.startsWith('all:') && parts.every((p) => had.has(p))
+    return !kept.startsWith('all:') && own.every((key) => had.has(part(key)))
   } }
 }
 // Smaller than this, old logs and caches are not worth a decision.
@@ -104,8 +107,13 @@ function hookFindings(rows: HookRow[]): Finding[] {
       target: { page: 'hooks' as const, selected: row.key },
     }
   }
-  const missing = rows.filter((r) => r.missingScripts.length > 0).map((row): Finding => {
+  const dead = rows.filter((r) => r.missingScripts.length > 0)
+  // By file name, not by path: a project copied to many folders has the script once in each.
+  const scriptOf = (row: HookRow) => JSON.stringify([...new Set(row.missingScripts.map(baseName))].sort())
+  const pathsOf = new Map([...Map.groupBy(dead, scriptOf)].map(([script, own]) => [script, [...new Set(own.flatMap((r) => r.missingScripts))]]))
+  const missing = dead.map((row): Finding => {
     const one = row.missingScripts.length === 1
+    const script = scriptOf(row)
     return {
       ...base(row),
       id: `hook-script:${hash(row.key)}`,
@@ -113,6 +121,7 @@ function hookFindings(rows: HookRow[]): Finding[] {
       why: `Called ${eventText(row.event) || `on ${row.event}`}, but its ${one ? 'script is' : 'scripts are'} missing`,
       state: { icon: 'missing', text: 'Missing', hint: one ? 'Its script is missing' : 'Its scripts are missing', tone: 'warn' },
       hook: row,
+      script: names(`hook-files:${hash(script)}`, pathsOf.get(script)!, row.missingScripts),
     }
   })
   const failing = rows.filter((r) => r.missingScripts.length === 0 && weekErrors(r) > 0).sort((a, b) => weekErrors(b) - weekErrors(a)).map((row): Finding => ({
@@ -273,10 +282,58 @@ export function buildFindings({ rows, registry, scanFailed, files, limits, sessi
   return JOBS.flatMap(({ key }) => all.filter((f) => f.job === key))
 }
 
+// One row for the hooks that call a missing script of the same name, where the first of them stood. Made after Keep has
+// split the findings, so that a hook kept alone leaves the row and its number.
+export function groupHooks(findings: Finding[]): Finding[] {
+  const byScript = Map.groupBy(findings.filter((f) => f.script), (f) => f.script!.as)
+  return findings.flatMap((f) => {
+    const own = f.script ? byScript.get(f.script.as)! : []
+    if (own.length < 2) return [f]
+    return own[0] === f ? [scriptRow(own)] : []
+  })
+}
+
+function scriptRow(own: Finding[]): Finding {
+  const [first] = own
+  const files = new Set(own.flatMap((f) => f.hook!.missingScripts.filter((path) => baseName(path) === first.name))).size
+  return {
+    ...first,
+    id: first.script!.as,
+    keep: first.script!,
+    tag: null,
+    why: files > 1 ? `Called by ${own.length} hooks, but its ${files} files are missing` : `Called by ${own.length} hooks, but it is missing`,
+    agents: [...new Map(own.flatMap((f) => f.agents).map((a) => [a.id, a])).values()],
+    state: { icon: 'missing', text: String(own.length), hint: `${own.length} hooks call a missing script`, tone: 'warn' },
+    where: placesText(own),
+    hook: null,
+    script: undefined,
+    // Under the script's name a hook is told apart by when it runs and by its command.
+    members: own.map((f) => ({ ...f, name: f.hook!.event, why: f.hook!.command })),
+  }
+}
+
+function placesText(own: Finding[]): Finding['where'] {
+  const places = [...new Map(own.map((f) => [JSON.stringify([f.where!.source, f.hook!.project ?? f.where!.text]), f.where!])).values()]
+  if (places.length === 1) return places[0]
+  const [{ source }] = places
+  const same = source !== 'global' && places.every((p) => p.source === source)
+  return { source, text: things(places.length, same ? source : 'place') }
+}
+
+// What a write says it was about: a hook under its script is named by its event there.
+export const saidName = (f: Finding) => (f.script && f.hook ? f.hook.name : f.name)
+
 export const storedId = ({ keep }: Finding) => (keep.mark === null ? keep.as : `${keep.as}@${keep.mark}`)
 
 // The ids a finding is kept under: more than one when it was kept again after it had grown.
-export function keptAs({ keep }: Finding, kept: string[]): string[] {
+export function keptAs({ keep, script, members }: Finding, kept: string[]): string[] {
+  if (members) return [...new Set(members.flatMap((m) => keptAs(m, kept)))]
+  return [...marksOf(keep, kept), ...(script ? marksOf(script, kept) : [])]
+}
+// Kept together with every hook that calls its script, so it cannot come back alone.
+export const keptByScript = ({ script }: Finding, kept: string[]) => script !== undefined && marksOf(script, kept).length > 0
+
+function marksOf(keep: KeepId, kept: string[]): string[] {
   if (keep.mark === null) return kept.filter((k) => k === keep.as)
   return kept.filter((k) => k.startsWith(`${keep.as}@`) && keep.covers(k.slice(keep.as.length + 1)))
 }

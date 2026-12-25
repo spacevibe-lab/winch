@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { SessionRow } from '../../src/renderer/src/activity/activity-rows'
-import { buildFindings, hash, jobHint, keptAs, STORAGE_FROM, storedId, type InboxInput } from '../../src/renderer/src/inbox/inbox-rows'
+import { buildFindings, groupHooks, hash, jobHint, keptAs, STORAGE_FROM, storedId, type InboxInput } from '../../src/renderer/src/inbox/inbox-rows'
 import { buildLimits } from '../../src/renderer/src/limits/limit-rows'
-import type { ActivitySession, CleanScan, InventoryItem, LoadoutRows, RegistryAgent } from '../../src/shared/wire'
+import type { ActivitySession, CleanScan, InventoryHook, InventoryItem, LoadoutRows, RegistryAgent } from '../../src/shared/wire'
 
 const NOW = new Date('2026-12-24T10:00:00Z')
 const seconds = NOW.getTime() / 1000
@@ -24,6 +24,35 @@ const weekly = (resetsAt: number) => buildLimits([{ cli: 'claude', state: 'measu
 const caches = (bytes: number, lock: CleanScan['clis'][0]['locks']['caches'] = null): CleanScan => ({
   clis: [{ cli: 'codex', logs: { state: 'measured', buckets: [] }, caches: [{ id: 'codex:cache', path: '/h/.codex/cache', entries: 1, files: 1, bytes }], locks: { logs: null, caches: lock } }],
   items: [],
+})
+
+const deadHook = (event: string, path: string, project: string | null = null): InventoryHook =>
+  ({
+    id: `${event}|${path}|${project}`, key: `${event}|sh ${path}`, cli: 'codex', event, matcher: null, command: `sh ${path}`, timeout: null, async: false, owner: 'user', removable: !project,
+    dead: true, paths: [path], hash: `${event}|${path}`, file: project ? `${project}/.codex/hooks.json` : '/h/.codex/hooks.json', scope: project ? 'project' : 'global', project, cliCells: { codex: { state: 'unmeasurable' } },
+  }) as unknown as InventoryHook
+const hooksOf = (...hooks: InventoryHook[]) => find({ rows: { ...rowsWith(), hooks, events: { codex: ['Start', 'Stop'] } } })
+
+describe('hooks of one missing script', () => {
+  const deck = [deadHook('Start', '/d/deck.sh'), deadHook('Stop', '/d/deck.sh'), deadHook('Stop', '/w/api/deck.sh', '/w/api')]
+
+  it('are one row, and a script one hook calls keeps the row of its hook', () => {
+    const rows = groupHooks(hooksOf(...deck, deadHook('Stop', '/d/other.sh')))
+    expect(rows.map((f) => [f.name, f.state.text, f.members?.length])).toEqual([['deck.sh', '3', 3], ['other.sh', 'Missing', undefined]])
+    expect(rows[0]).toMatchObject({ why: 'Called by 3 hooks, but its 2 files are missing', where: { text: '2 places' } })
+    expect(rows[0].members!.map((m) => [m.name, m.why])).toEqual([['Start', 'sh /d/deck.sh'], ['Stop', 'sh /d/deck.sh'], ['Stop', 'sh /w/api/deck.sh']])
+    expect(jobHint(rows, 'control')).toBe('2 scripts missing')
+  })
+
+  it('stay kept with their script, also one that calls it later, and not one whose own file went missing later', () => {
+    const [row] = groupHooks(hooksOf(...deck.slice(0, 2)))
+    const kept = [storedId(row)]
+    expect(kept[0].length).toBeLessThan(1024)
+    const later = hooksOf(...deck.slice(0, 2), deadHook('Start', '/d/deck.sh', '/w/web'), deck[2])
+    expect(later.map((f) => keptAs(f, kept).length > 0)).toEqual([true, true, true, false])
+    // Down to one hook, it is still kept.
+    expect(keptAs(hooksOf(deck[0])[0], kept)).toEqual(kept)
+  })
 })
 
 describe('Keep', () => {

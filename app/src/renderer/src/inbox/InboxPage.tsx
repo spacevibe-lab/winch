@@ -5,10 +5,10 @@ import { Button } from '@/components/ui/button'
 import { Segmented } from '@/components/ui/segmented'
 import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { Note, Notices, sentence } from '../equipment/page-parts'
-import { RemoveHookDialog } from '../hooks/HookDialogs'
-import { hookNames, idsOf } from '../hooks/hook-rows'
+import { RemoveDeadDialog, RemoveHookDialog } from '../hooks/HookDialogs'
+import { hookNames, idsOf, removableDead, type HookRow } from '../hooks/hook-rows'
 import type { Loadout } from '../loadout'
-import { countJobs, JOBS, jobHint, keptAs, storedId, type Finding, type Job, type Target } from './inbox-rows'
+import { countJobs, JOBS, jobHint, keptAs, keptByScript, saidName, storedId, type Finding, type Job, type Target } from './inbox-rows'
 import { InboxList } from './InboxList'
 import type { Inbox } from './use-inbox'
 
@@ -37,11 +37,14 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
   const anyUnknown = JOBS.some(({ key }) => unknown[key])
 
   const short = (text: string) => (home ? text.replaceAll(`${home}/`, '~/') : text)
-  const going = all.find((f) => f.id === removing)?.hook ?? null
+  const asked = all.flatMap((f) => [f, ...(f.members ?? [])]).find((f) => f.id === removing)
+  const going = asked?.hook ?? null
+  const goingAll = asked?.members ? removableDead(asked.members.map((m) => m.hook!)) : []
+  const asking = going !== null || goingAll.length > 0
   // The hook can leave the list under an open dialog; the dialog must not come back later.
   useEffect(() => {
-    if (removing && !going) setRemoving(null)
-  }, [removing, going])
+    if (removing && !asking) setRemoving(null)
+  }, [removing, asking])
 
   // A write turns off the button that had the focus, and its row leaves: the focus goes on to the row that takes its place.
   const place = useRef<number | null>(null)
@@ -51,17 +54,26 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
     if (document.activeElement === document.body) buttons[Math.min(place.current, buttons.length - 1)]?.focus()
     place.current = null
   }, [inbox.busy])
-  const hold = (f: Finding) => (place.current = content.current?.contains(document.activeElement) ? rows.indexOf(f) : null)
+  const hold = () => {
+    const own = document.activeElement?.closest('[data-finding]')?.querySelector('[data-open]')
+    const at = own ? [...(content.current?.querySelectorAll('[data-open]') ?? [])].indexOf(own) : -1
+    place.current = at < 0 ? null : at
+  }
 
   const keep = async (f: Finding) => {
     const ids = keptAs(f, inbox.keptIds)
-    hold(f)
-    if (ids.length === 0) return void (await loadout.write('findings.keep', { id: storedId(f) }, f.name))
-    for (const id of ids) if (!(await loadout.write('findings.unkeep', { id }, f.name))) return
+    hold()
+    if (ids.length === 0) return void (await loadout.write('findings.keep', { id: storedId(f) }, saidName(f)))
+    for (const id of ids) if (!(await loadout.write('findings.unkeep', { id }, saidName(f)))) return
   }
   const remove = (hook: NonNullable<Finding['hook']>, agents: string[]) => {
     setRemoving(null)
     void loadout.write('loadout.removeMany', { ids: idsOf(hook, agents) }, hookNames([hook]))
+  }
+  const removeAll = (hooks: HookRow[]) => {
+    setRemoving(null)
+    // `dead`: the core refuses when a script is back since the list was read.
+    void loadout.write('loadout.removeMany', { ids: hooks.flatMap((r) => idsOf(r, r.members.map((m) => m.cli))), dead: true }, hookNames(hooks))
   }
 
   // A 0 is said only where everything behind it was read; of what was kept, where the Keep list was.
@@ -122,15 +134,18 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
               <MetricTabs metrics={metrics} selected={picked} onSelect={(key) => setJob(key as Job | 'all')} />
               {rows.length > 0 ? (
                 <InboxList
+                  key={view} // an opened row closes with its list
                   findings={rows}
                   kept={view === 'kept'}
                   agentName={(id) => loadout.registry.find((a) => a.id === id)?.name ?? id}
                   busy={inbox.busy}
                   canKeep={inbox.canKeep}
+                  tied={(f) => view === 'kept' && keptByScript(f, inbox.keptIds)}
+                  short={short}
                   onOpen={(f) => onOpen(f.target)}
                   onKeep={(f) => void keep(f)}
                   onRemove={(f) => {
-                    hold(f)
+                    hold()
                     setRemoving(f.id)
                   }}
                 />
@@ -142,6 +157,7 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
         </div>
       </div>
       {going && <RemoveHookDialog row={going} asked={[]} busy={inbox.busy} short={short} onClose={() => setRemoving(null)} onRemove={(ids) => remove(going, ids)} />}
+      {goingAll.length > 0 && <RemoveDeadDialog rows={goingAll} busy={inbox.busy} short={short} onClose={() => setRemoving(null)} onRemove={() => removeAll(goingAll)} />}
     </>
   )
 }
