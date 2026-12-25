@@ -391,9 +391,9 @@ export function groupRows(rows: ItemRow[]): Group[] {
   return (['missing', 'unknown', 'every', 'readOnly'] as const).flatMap((g) => (by.has(g) ? [{ id: g, title: titles[g], rows: by.get(g)! }] : []))
 }
 
-// The groups as they stand on the page while the pointer is on them: every row keeps its place, whatever a scan or a write
+// The groups as they stand on the page while a hand is on them (`useHands`): every row keeps its place, whatever a scan or a write
 // changed, because a click would land on another row than the one aimed at. `all` has the rows as they are now; one that is
-// gone leaves, and a new one waits until the pointer does, because it would push down the rows after it. The logos in a row
+// gone leaves, and a new one waits until the hand does, because it would push down the rows after it. The logos in a row
 // keep their places for the same reason: a removal would otherwise bring another agent's logo under the pointer.
 export function holdGroups(shown: Group[], now: Group[], all: ItemRow[]): Group[] {
   const byKey = new Map(all.map((r) => [r.key, r]))

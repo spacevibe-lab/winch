@@ -20,8 +20,10 @@ export function useHands() {
       onLeave()
     }
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.target as Element).closest('[role="listbox"]')) return // a header's keys move no selection
-      if (MOVES.includes(e.key)) byKeys.current = true
+      const target = e.target as Element
+      if (!target.closest('[role="listbox"]')) return // a header's keys move no selection
+      // Enter and Space select on the list itself (MCP servers); on a logo in it they press the logo.
+      if (MOVES.includes(e.key) || (['Enter', ' '].includes(e.key) && target.role === 'listbox')) byKeys.current = true
       else if (e.key === 'Escape') letGo()
     }
     list.current = el

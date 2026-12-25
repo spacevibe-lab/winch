@@ -214,6 +214,7 @@ core.on('exit', (code) => process.exit(code ?? 1))
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('MCP servers', { exact: true }) }).click()
   const order = () => page.getByRole('option').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.name!))
   await page.getByRole('button', { name: /^Sort by Last used/ }).click()
+  await page.mouse.move(5, 5) // off the list, which would hold the rows too
   await page.getByRole('listbox').focus()
   await page.keyboard.press('Home')
   const before = await order()
