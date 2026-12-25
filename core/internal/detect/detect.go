@@ -7,6 +7,7 @@
 package detect
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,7 +27,9 @@ const (
 	Program State = "program"
 	// FolderOnly: its settings are there and no program was found.
 	FolderOnly State = "folderOnly"
-	// Absent: neither was found.
+	// CommandOnly: a command of its name was found but no settings, and an unrelated tool has a command of that name.
+	CommandOnly State = "commandOnly"
+	// Absent: nothing was found.
 	Absent State = "absent"
 )
 
@@ -50,7 +53,7 @@ type known struct {
 	folder string
 	// marker is a path inside folder that only this agent writes, for a folder other products use too.
 	marker string
-	// sharedName: an unrelated tool has a command of the same name, so the program counts only beside the folder.
+	// sharedName: an unrelated tool has a command of the same name, so without the folder the program proves nothing.
 	sharedName bool
 	// notIn are path elements of another product that a link of this name can lead to.
 	notIn []string
@@ -72,10 +75,17 @@ func list(r roots.Roots) []known {
 	}
 }
 
-// Read looks for every agent, in the fixed order. A path that cannot be looked at counts as there when it is a folder,
-// and as no program when it is a program.
-func Read(cfg config.Config, r roots.Roots) []Agent {
-	dirs := programDirs(cfg, r)
+// Result is what `clis.registry` adds to the registry: every agent, in the fixed order, and a sentence for each folder
+// that could not be looked into, where an agent that reads as having no program may be.
+type Result struct {
+	Found    []Agent  `json:"found"`
+	Problems []string `json:"foundProblems"`
+}
+
+// Read looks for every agent. A settings folder that cannot be looked at counts as there.
+func Read(cfg config.Config, r roots.Roots) Result {
+	s := search{within: r.Home, test: cfg.Test, denied: map[string]bool{}, problems: []string{}}
+	dirs := s.programDirs(cfg, r)
 	out := []Agent{}
 	for _, k := range list(r) {
 		a := Agent{ID: k.id, Name: k.name, State: Absent}
@@ -83,22 +93,55 @@ func Read(cfg config.Config, r roots.Roots) []Agent {
 		if !filepath.IsAbs(folder) {
 			folder = filepath.Join(r.Home, folder)
 		}
-		if fsx.PathPresence(filepath.Join(folder, k.marker)) != fsx.Missing {
+		// Claude Code's and Codex's folders have passed the guard of roots.Resolve.
+		if (filepath.IsAbs(k.folder) || s.allowed(folder)) && fsx.PathPresence(filepath.Join(folder, k.marker)) != fsx.Missing {
 			a.Folder, a.State = folder, FolderOnly
 		}
-		if !k.sharedName || a.Folder != "" {
-			if a.Program = findProgram(dirs, k); a.Program != "" {
-				a.State = Program
+		if a.Program = s.program(dirs, k); a.Program != "" {
+			a.State = Program
+			if k.sharedName && a.Folder == "" {
+				a.State = CommandOnly
 			}
 		}
 		out = append(out, a)
 	}
-	return out
+	return Result{Found: out, Problems: s.problems}
 }
 
-func findProgram(dirs []string, k known) string {
+type search struct {
+	within   string // the home folder
+	test     bool
+	denied   map[string]bool
+	problems []string
+}
+
+// allowed keeps a test inside its own home, links followed (S-R1): a test must not see what the machine it runs on has
+// installed, nor look into the real home.
+func (s *search) allowed(path string) bool {
+	if !s.test {
+		return true
+	}
+	rel, err := filepath.Rel(roots.ResolvedPath(s.within), roots.ResolvedPath(path))
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func (s *search) refused(dir string) {
+	if !s.denied[dir] {
+		s.denied[dir] = true
+		s.problems = append(s.problems, fmt.Sprintf("Could not look for agents in %s.", dir))
+	}
+}
+
+func (s *search) program(dirs []string, k known) string {
 	for _, dir := range dirs {
 		path := filepath.Join(dir, k.program)
+		if !s.allowed(path) {
+			continue
+		}
+		if fsx.PathPresence(path) == fsx.Unknown {
+			s.refused(dir)
+			continue
+		}
 		info, err := os.Stat(path) // follows links, so a link left behind by an uninstall is not a program
 		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
 			continue
@@ -115,9 +158,8 @@ func findProgram(dirs []string, k known) string {
 }
 
 // programDirs is PATH and then the folders the installers and package managers use. An app opened from the Dock gets
-// only the system's short PATH, so PATH alone would miss almost every agent. Under SPACEVIBE_TEST=1 only folders inside
-// the test's home count, or a test would see what the machine it runs on has installed.
-func programDirs(cfg config.Config, r roots.Roots) []string {
+// only the system's short PATH, so PATH alone would miss almost every agent.
+func (s *search) programDirs(cfg config.Config, r roots.Roots) []string {
 	dirs := filepath.SplitList(cfg.Path)
 	for _, dir := range []string{
 		".local/bin", ".claude/local", ".opencode/bin", ".npm-global/bin", ".bun/bin", ".volta/bin", ".asdf/shims",
@@ -131,13 +173,20 @@ func programDirs(cfg config.Config, r roots.Roots) []string {
 		{".local/share/fnm/node-versions", "installation/bin"},
 		{"Library/Application Support/fnm/node-versions", "installation/bin"},
 	} {
-		entries, _ := os.ReadDir(filepath.Join(r.Home, versions.dir)) // most Macs have none of these
+		dir := filepath.Join(r.Home, versions.dir)
+		if !s.allowed(dir) {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil && fsx.PathPresence(dir) != fsx.Missing { // most Macs have none of these
+			s.refused(dir)
+		}
 		for _, e := range entries {
-			dirs = append(dirs, filepath.Join(r.Home, versions.dir, e.Name(), versions.bin))
+			dirs = append(dirs, filepath.Join(dir, e.Name(), versions.bin))
 		}
 	}
 	dirs = append(dirs, "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/run/current-system/sw/bin")
 	return slices.DeleteFunc(dirs, func(dir string) bool {
-		return !filepath.IsAbs(dir) || (cfg.Test && !strings.HasPrefix(filepath.Clean(dir), r.Home+string(filepath.Separator)))
+		return !filepath.IsAbs(dir) || !s.allowed(dir)
 	})
 }

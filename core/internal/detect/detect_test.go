@@ -52,7 +52,7 @@ func (m *machine) read() map[cliregistry.ID]Agent {
 		m.t.Fatal(err)
 	}
 	out := map[cliregistry.ID]Agent{}
-	for _, a := range Read(m.cfg, r) {
+	for _, a := range Read(m.cfg, r).Found {
 		out[a.ID] = a
 	}
 	return out
@@ -95,7 +95,7 @@ func TestListsTheRegistryFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := Read(config.Config{Test: true}, r)
+	found := Read(config.Config{Test: true}, r).Found
 	if len(found) != 10 {
 		t.Fatalf("%d agents, want the ten of MC4", len(found))
 	}
@@ -128,7 +128,7 @@ func TestLooksWhereAShortPATHDoesNot(t *testing.T) {
 func TestANameAnotherToolUsesNeedsTheFolder(t *testing.T) {
 	m := newMachine(t)
 	m.file(".local/bin/goose", 0o755)
-	m.want("goose", Absent, "")
+	m.want("goose", CommandOnly, ".local/bin/goose")
 	m.folder(".config/goose")
 	m.want("goose", Program, ".local/bin/goose")
 }
@@ -161,13 +161,60 @@ func TestUnderTestOnlyTheTestsHomeIsSearched(t *testing.T) {
 	m := newMachine(t)
 	m.cfg.Path = "/usr/bin:" + m.home + "-other"
 	r := roots.Roots{Home: m.home}
-	for _, dir := range programDirs(m.cfg, r) {
+	s := search{within: m.home, test: true}
+	for _, dir := range s.programDirs(m.cfg, r) {
 		if rel, err := filepath.Rel(m.home, dir); err != nil || !filepath.IsLocal(rel) {
 			t.Errorf("%s is outside the test's home", dir)
 		}
 	}
-	m.cfg.Test = false
-	if dirs := programDirs(m.cfg, r); !slices.Contains(dirs, "/opt/homebrew/bin") || !slices.Contains(dirs, "/usr/bin") {
+	s.test = false
+	if dirs := s.programDirs(m.cfg, r); !slices.Contains(dirs, "/opt/homebrew/bin") || !slices.Contains(dirs, "/usr/bin") {
 		t.Errorf("the app searches only %v", dirs)
+	}
+}
+
+// A link in the test's home must not lead the search out of it, not even to a program (S-R1).
+func TestUnderTestALinkOutOfTheHomeIsNotFollowed(t *testing.T) {
+	outside := newMachine(t)
+	outside.file("bin/codex", 0o755)
+	outside.file("qwen", 0o755)
+	outside.folder("factory")
+	m := newMachine(t)
+	m.folder(".bun/bin")
+	for link, target := range map[string]string{".local": "", ".bun/bin/qwen": "qwen", ".factory": "factory"} {
+		if err := os.Symlink(filepath.Join(outside.home, target), filepath.Join(m.home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.want("codex", Absent, "")
+	m.want("qwen", Absent, "")
+	m.want("droid", Absent, "")
+}
+
+func TestAHomeWithATrailingSlash(t *testing.T) {
+	m := newMachine(t)
+	m.cfg.UserHome += "/"
+	m.file(".local/bin/claude", 0o755)
+	m.want("claude", Program, ".local/bin/claude")
+}
+
+// A folder the core may not look into is said, never passed off as holding no program.
+func TestSaysWhichFolderCouldNotBeLookedInto(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can look into every folder")
+	}
+	m := newMachine(t)
+	m.file(".local/bin/claude", 0o755)
+	bin := filepath.Join(m.home, ".local/bin")
+	if err := os.Chmod(bin, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(bin, 0o755) })
+	r, err := roots.Resolve(m.cfg, "/nonexistent-real-home")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := Read(m.cfg, r).Problems, []string{"Could not look for agents in " + bin + "."}; !slices.Equal(got, want) {
+		t.Fatalf("problems %q, want %q", got, want)
 	}
 }

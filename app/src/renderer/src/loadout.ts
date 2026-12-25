@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { CoreFailure, CoreMethod } from '@shared/methods'
-import type { FoundAgent, JournalEntryRef, LoadoutRows, RegistryAgent, UsageResult } from '@shared/wire'
+import type { FoundAgent, JournalEntryRef, LoadoutRows, Registry, RegistryAgent, UsageResult } from '@shared/wire'
 import { coreText } from './core-text'
 
 const RESCAN_AFTER_MS = 5 * 60_000
@@ -13,6 +13,7 @@ const SCAN_RUNNING = 409
 export interface LoadoutState {
   registry: RegistryAgent[]
   found: FoundAgent[]
+  foundProblems: string[]
   rows: LoadoutRows | null
   usage: UsageResult | null
   scannedAt: number | null
@@ -35,7 +36,7 @@ export interface Loadout extends LoadoutState {
   undo(entry: JournalEntryRef): Promise<void>
 }
 
-const EMPTY: LoadoutState = { registry: [], found: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null, moves: 0 }
+const EMPTY: LoadoutState = { registry: [], found: [], foundProblems: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null, moves: 0 }
 const messageOf = (error: unknown) => coreText((error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
 
 // The core runs one scan at a time and may still hold one a closed or reloaded window asked for: wait for it.
@@ -76,12 +77,12 @@ export function useLoadout(): Loadout {
   const read = useCallback(async () => {
     const turn = ++latestRead.current
     try {
-      const [{ clis, found }, rows] = await Promise.all([
-        window.winch.call<{ clis: RegistryAgent[]; found: FoundAgent[] }>('clis.registry'),
+      const [{ clis, found, foundProblems }, rows] = await Promise.all([
+        window.winch.call<Registry>('clis.registry'),
         window.winch.call<LoadoutRows>('loadout.rows'),
       ])
       // An older answer that arrives late must not replace a newer one.
-      if (turn === latestRead.current) patch({ registry: clis, found, rows, loadError: null })
+      if (turn === latestRead.current) patch({ registry: clis, found, foundProblems, rows, loadError: null })
       return rows
     } catch (error) {
       if (turn === latestRead.current) patch({ loadError: messageOf(error) })

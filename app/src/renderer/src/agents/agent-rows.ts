@@ -10,8 +10,9 @@ export interface Figure {
   why: string | null // why there is no value
 }
 // Where the page lists an agent. `folder` is one with settings on this Mac and no program found: it can be left over from
-// an agent that was removed, or belong to one installed where the core does not look.
-export type Place = 'here' | 'folder' | 'absent'
+// an agent that was removed, or belong to one installed where the core does not look. `command` is a command of its name
+// that an unrelated tool has too, with no settings beside it.
+export type Place = 'here' | 'folder' | 'command' | 'absent'
 export interface AgentRow {
   agent: RegistryAgent
   path: string | null
@@ -22,7 +23,7 @@ export interface AgentRow {
 const known = (count: number, unread: boolean): Figure =>
   count === 0 && unread ? { value: null, partial: true, why: 'Not known: some files could not be read' } : { value: count, partial: unread, why: null }
 
-const PLACES: Record<FoundAgent['state'], Place> = { program: 'here', folderOnly: 'folder', absent: 'absent' }
+const PLACES: Record<FoundAgent['state'], Place> = { program: 'here', folderOnly: 'folder', commandOnly: 'command', absent: 'absent' }
 
 // The agents Winch is built for (MC4) whose files the core does not read yet.
 export const notRead = (found: FoundAgent[], registry: RegistryAgent[]) =>

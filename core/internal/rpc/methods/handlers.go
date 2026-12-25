@@ -49,12 +49,12 @@ func (s *Services) noteFailure(name string, err error) {
 // registryResult is the `clis.registry` result: the agents the core reads, and what was found on this Mac of every
 // agent Winch is built for.
 type registryResult struct {
-	cliregistry.Result
-	Found []detect.Agent `json:"found"`
+	CLIs []cliregistry.CLI `json:"clis"`
+	detect.Result
 }
 
 func (s *Services) clisRegistry(context.Context, none) (registryResult, error) {
-	return registryResult{Result: cliregistry.Read(), Found: detect.Read(s.cfg, s.roots)}, nil
+	return registryResult{CLIs: cliregistry.All(), Result: detect.Read(s.cfg, s.roots)}, nil
 }
 
 func (s *Services) buildHandlers() map[string]rpc.Handler {

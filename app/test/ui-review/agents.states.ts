@@ -20,11 +20,12 @@ export const agentsStates: PageStates = {
     { name: 'one-agent', about: 'Codex is not on this Mac', home: (home) => [join('.local', 'bin', 'codex'), '.codex'].forEach((path) => rmSync(join(home.dir, path), { recursive: true })) },
     {
       name: 'found',
-      about: 'one agent Winch does not read yet, and two folders with no program',
+      about: 'one agent Winch does not read yet, two folders with no program and a command another tool has too',
       home: (home) => {
         rmSync(join(home.dir, '.local', 'bin', 'codex'))
         mkdirSync(join(home.dir, '.qwen'))
         addProgram(home.dir, 'opencode')
+        addProgram(home.dir, 'goose')
       },
     },
     { name: 'unreadable', about: 'the hooks of Claude Code cannot be read', home: (home) => writeFileSync(join(home.dir, '.claude', 'settings.json'), '{broken') },

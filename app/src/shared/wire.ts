@@ -12,9 +12,15 @@ export interface RegistryAgent {
 export interface FoundAgent {
   id: string
   name: string
-  state: 'program' | 'folderOnly' | 'absent'
+  state: 'program' | 'folderOnly' | 'commandOnly' | 'absent'
   program?: string
   folder?: string
+}
+
+export interface Registry {
+  clis: RegistryAgent[]
+  found: FoundAgent[]
+  foundProblems: string[] // the folders the core could not look into
 }
 
 // A skill's or subagent's cell: `counted` carries sessions. A hook's counts runs (HookCell).

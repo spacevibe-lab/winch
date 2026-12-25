@@ -59,6 +59,7 @@ export function AgentsPage({ loadout, home, onOpen }: { loadout: Loadout; home: 
   const folder = list.filter((r) => r.place === 'folder')
   const laterFolder = later.filter((r) => r.place === 'folder')
   const absent = [...list.filter((r) => r.place === 'absent').map((r) => r.agent), ...later.filter((r) => r.place === 'absent')]
+  const command = later.filter((r) => r.place === 'command')
   const count = here.length + laterHere.length
 
   const row = (r: Pick<AgentRow, 'path'> & { agent: { id: string; name: string }; figures?: AgentRow['figures'] }) => (
@@ -90,10 +91,10 @@ export function AgentsPage({ loadout, home, onOpen }: { loadout: Loadout; home: 
               <div className="flex flex-col gap-1">
                 <h1 className="text-xl font-medium">Agents</h1>
                 <p className="text-muted-foreground">
-                  {count === 0 ? 'No agent was found' : `${count} ${count === 1 ? 'agent' : 'agents'}`} on this Mac{laterHere.length > 0 && `, ${here.length} of them read by Winch`}
+                  {count === 0 ? 'No agent program' : `${count} agent ${count === 1 ? 'program' : 'programs'}`} found on this Mac
                 </p>
               </div>
-              <Notices loadout={loadout} problems={problemsOf(loadout)} home={home} />
+              <Notices loadout={loadout} problems={[...loadout.foundProblems, ...problemsOf(loadout)]} home={home} />
               <div className="@container/list">
                 <div className={cn(GRID, 'border-b px-3 pb-2 text-xs text-muted-foreground')}>
                   <span>Agent</span>
@@ -111,6 +112,11 @@ export function AgentsPage({ loadout, home, onOpen }: { loadout: Loadout; home: 
                   <Group title="Only a folder found" note="No program found: left over, or installed where Winch does not look">
                     {folder.map(row)}
                     {laterFolder.map((r) => row({ agent: r, path: r.path }))}
+                  </Group>
+                )}
+                {command.length > 0 && (
+                  <Group title="Only a command found" note="Another tool has a command of the same name, so this may not be the agent">
+                    {command.map((r) => row({ agent: r, path: r.path }))}
                   </Group>
                 )}
                 {absent.length > 0 && (
