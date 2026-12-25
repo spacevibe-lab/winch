@@ -248,13 +248,13 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - The old `ActivityFailuresList.swift` had no hover tooltip and no `Dismiss` in the context and Item menus. → Add `.help` and the action.
 - [ ] **BL-ACT-4** A hook failure links to Hooks · `P2` `ui` · from BL9
   - A failed hook in Activity is dead text. → Add `Show in Hooks`. `RD46` stands: no `Show in Limits` on Window findings.
-- [ ] **BL-ACT-5** Failures has a table head and tab counts · `P2` `ui` `decision` (`RD46`) · from BL11
+- [x] **BL-ACT-5** Failures has a table head and tab counts · `P2` `ui` `decision` (`RD46`) · from BL11
   - The tab pills now carry their counts (dark mock port, PT-R4); Failures still has no `RowTableHead`, which the dark mock does not draw either. → Decide whether a head is still wanted, or close the item.
 - [ ] **BL-ACT-6** Dismissed failures can be restored · `P2` `feature` · from BL11
   - Once the toast expires a dismissed failure is gone. → Add an "N dismissed · Restore" footer.
 - [ ] **BL-ACT-7** `Copy Command` is honest about a cut command · `P2` `bug` · from BL11
-  - On a command truncated at 120 characters the button stays enabled and fails on click. → Disable it and say the command was cut.
-- [ ] **BL-ACT-8** Narrow Activity keeps `Current tool` · `P2` `ui` · from BL11
+  - The Activity page offers no `Copy Command`, because the core reports a command normalised (a leading `cd` and line breaks dropped), masked and cut at 120 characters. → Have the core say whether the text is the whole command, and offer the button only then.
+- [x] **BL-ACT-8** Narrow Activity keeps `Current tool` · `P2` `ui` · from BL11
   - The column disappears at narrow widths. → Fold it under the row instead.
 - [x] **BL-ACT-9** Stop alert uses the singular for one session · `P2` `copy` · from BL11
   - `StopAlert.swift` used plural copy for 1 session. → Add the singular.

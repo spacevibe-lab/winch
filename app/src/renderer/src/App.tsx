@@ -4,6 +4,7 @@ import { SidebarProvider } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { PageHeader } from '@/components/page-header'
+import { ActivityPage } from './activity/ActivityPage'
 import { ItemPage } from './equipment/ItemPage'
 import { HooksPage } from './hooks/HooksPage'
 import { LimitsPage } from './limits/LimitsPage'
@@ -63,6 +64,8 @@ export function App() {
             <LimitsPage />
           ) : page === 'rules' ? (
             <RulesPage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
+          ) : page === 'activity' ? (
+            <ActivityPage agents={loadout.registry} hooks={loadout.rows?.hooks} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : (
             <>
               <PageHeader page={page} />
