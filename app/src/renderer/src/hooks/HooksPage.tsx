@@ -53,13 +53,13 @@ export function HooksPage({ start = null, loadout, now, home }: { start?: string
     : since ? `Runs from Claude Code logs since ${since}` : 'No Claude Code logs found'
   const subtitle = [runs, agents.some((a) => a.id === 'codex') && 'Codex hooks are unmeasurable'].filter(Boolean).join(' · ')
 
-  const known = (kind: Exclude<HookFilter['kind'], 'all' | 'event'>) => knownCount(kind, counts[kind], loadout.rows?.unreadable)
+  const known = (kind: Exclude<HookFilter['kind'], 'all' | 'event'>) => knownCount(kind, counts[kind], all, loadout.rows?.unreadable)
   const metrics: Metric[] = [
     { key: 'all', label: 'All hooks', value: all.length, hint: `${counts.global} global` },
     { key: 'errors', label: 'Errors', value: known('errors'), hint: 'in 7 days', icon: <TriangleAlert className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
-    { key: 'scriptMissing', label: 'Script missing', short: 'Script', value: known('scriptMissing'), icon: <FileX className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
+    { key: 'scriptMissing', label: 'Script missing', short: 'Missing', value: known('scriptMissing'), icon: <FileX className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
     { key: 'neverRan', label: 'Never ran', value: known('neverRan'), icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
-    { key: 'addedRecently', label: 'Added recently', short: 'Added', value: known('addedRecently'), icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
+    { key: 'addedRecently', label: 'Added recently', short: 'New', value: known('addedRecently'), icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
   ]
   const files = (loadout.rows?.folders ?? []).filter((f) => f.kind === 'hook' && f.copyTarget).flatMap((f) => (f.ownedBy === 'codex' ? [f.path, f.path.replace(/[^/]+$/, 'config.toml')] : [f.path])).map(short)
   const looked = `Hooks are commands an agent runs by itself at set moments, such as before it uses a tool. Winch looked in ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...files, 'your Claude Code plugins and projects'])}.`

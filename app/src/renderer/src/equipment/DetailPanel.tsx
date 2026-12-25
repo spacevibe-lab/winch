@@ -6,7 +6,8 @@ import { PanelFrame, readOnlyText } from './PanelFrame'
 import { holds, lastUsed, type ItemRow, type Slot } from './item-rows'
 
 function Folder({ path }: { path: string }) {
-  return <span className="font-mono text-xs">{path}</span>
+  // It breaks after a slash first.
+  return <span className="font-mono text-xs">{path.split(/(?<=\/)/).map((part, i) => <span key={i} className="inline-block max-w-full">{part}</span>)}</span>
 }
 
 function SlotLine({ slot, item, copyFrom, max, compares, busy, short, onToggle }: {
@@ -84,7 +85,7 @@ export function DetailPanel({ row, removeBlocked, noun, since, now, busy, short,
     >
       <div className="flex flex-col gap-1">
         <p className="break-words text-muted-foreground">{row.description || 'No description'}</p>
-        <p className="text-xs break-words text-muted-foreground">{origin}{used.day && ` · Last used ${used.label.toLowerCase()}`}</p>
+        <p className="text-xs break-words text-muted-foreground">{origin}{used.day ? ` · Last used ${used.label.toLowerCase()}` : used.state === 'neverRan' || used.state === 'addedRecently' ? ` · ${used.label}` : ''}</p>
       </div>
       <section className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-3 text-muted-foreground">

@@ -6,6 +6,9 @@ import {
   countFilters,
   filterRows,
   groupRows,
+  holdGroups,
+  holds,
+  measuredCount,
   lastUsed,
   planRemoval,
   shortAge,
@@ -203,6 +206,19 @@ describe('filters', () => {
     const shape = (rs: typeof rows) => groupRows(rs).map((g) => [g.title, g.rows.map((r) => r.name)])
     expect(shape(rows)).toEqual([['Missing in an agent', ['alone', 'fresh']], ['In every agent', ['both']]])
     expect(shape(rows.filter((r) => r.name !== 'fresh'))).toEqual([['Missing in Codex', ['alone']], ['In every agent', ['both']]])
+  })
+  it('keeps every row in its place while the pointer holds the list', () => {
+    const shown = groupRows(sortRows(rows, { by: 'name', dir: 'asc' }, NOW))
+    const later = rows.filter((r) => r.name !== 'alone').map((r) => ({ ...r, slots: rows.find((x) => x.name === 'both')!.slots }))
+    const added = { ...rows.find((r) => r.name === 'alone')!, key: 'new', name: 'new' }
+    const held = holdGroups(shown, groupRows([...later, added]), [...later, added])
+    expect(held.map((g) => [g.id, g.title, g.rows.map((r) => r.name)])).toEqual([['missing', 'Missing in Codex', ['fresh']], ['every', 'In every agent', ['both']]])
+    expect(held[0].rows[0].slots.every(holds)).toBe(true) // the row itself is the new one
+  })
+  it('does not know a figure nothing was measured for', () => {
+    const [counted, scanning, unmeasurable] = [{ state: 'counted' }, { state: 'scanning' }, { state: 'unmeasurable' }]
+    expect([measuredCount(0, [counted, unmeasurable]), measuredCount(3, [counted], true)]).toEqual([0, 3])
+    expect([measuredCount(0, [counted, scanning]), measuredCount(0, [unmeasurable]), measuredCount(0, []), measuredCount(0, [counted], true)]).toEqual([null, null, null, null])
   })
   it('filters by chip and by text together', () => {
     const names = (f: Parameters<typeof filterRows>[1], q = '') => filterRows(rows, f, q, NOW).map((r) => r.name)

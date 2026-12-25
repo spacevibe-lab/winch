@@ -73,7 +73,7 @@ for (const state of target.states) {
   test(state.name, async () => {
     const size = state.size ?? [1280, 1024]
     const home = makeFixtureHome()
-    state.home?.(home)
+    const restore = state.home?.(home)
     let core: string | undefined
     if (state.core) {
       core = join(home.dir, 'stand-in-core')
@@ -128,6 +128,7 @@ for (const state of target.states) {
     } finally {
       await app.close()
       chmodSync(home.dir, 0o755)
+      restore?.()
       home.remove()
     }
   })
