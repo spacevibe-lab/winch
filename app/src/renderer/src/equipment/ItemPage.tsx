@@ -20,9 +20,9 @@ const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
 
 // The page of one kind of equipment: its list, filters, detail panel and writes. App gives each kind its own `key`, so a
 // filter or a selection never carries over from one page to the other.
-export function ItemPage({ kind, loadout, now, home }: { kind: ItemKind; loadout: Loadout; now: Date; home: string | null }) {
+export function ItemPage({ kind, start, loadout, now, home }: { kind: ItemKind; start?: Filter; loadout: Loadout; now: Date; home: string | null }) {
   const words = KIND_WORDS[kind]
-  const [filter, setFilter] = useState<Filter>({ kind: 'all' })
+  const [filter, setFilter] = useState<Filter>(start ?? { kind: 'all' })
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort | null>(null)
   const [selected, setSelected] = useState<string | null>(null)

@@ -128,12 +128,12 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 
 ## Inbox
 
-- [ ] **BL-INBOX-1** Keeping the first Balance finding no longer hides the rest · `P1` `bug` · from BL4
-  - `Findings.swift` picks one Balance finding before it filters `facts.kept`, so keeping that one hides every other Balance gap for good. → Filter the kept Balance ids inside `Findings.balance`.
+- [x] **BL-INBOX-1** Keeping the first Balance finding no longer hides the rest · `P1` `bug` · from BL4
+  - One Balance finding was picked before the kept ones were filtered out, so keeping it hid every other gap. Shipped 2026-12-25: one finding for each kind an agent lacks, each kept on its own.
 - [x] **BL-INBOX-2** Selected row does not draw `Keep` over the evidence · `P1` `bug` · from BL4
   - A selected row in `FindingRowContent.swift` drew a transparent `Keep` over the `evidence` column. Shipped 2026-12-05: the dark mock's Inbox rows carry no buttons; Keep sits in the panel.
-- [ ] **BL-INBOX-3** `Remove` selects the next row · `P1` `bug` · from BL4
-  - `Remove` in `InboxRegion.swift` jumps the selection back to row 0. → Advance with `CurrentRow.neighbour`.
+- [x] **BL-INBOX-3** `Remove` selects the next row · `P1` `bug` · from BL4
+  - `Remove` jumped back to the first row. Shipped 2026-12-25: after Keep or Remove the focus goes to the row that takes the place of the one that left.
 - [ ] **BL-INBOX-4** Inbox and Skills share one inspector · `P2` `M` `refactor` · from BL9
   - `InboxPanel.swift` now draws Skills' agent rows (`EquipPanelFacts.agents`) and offers Keep and Remove on every kind, but it still drops `SharedFileConfirmation` ("Copy first, then remove") and spins every agent row of the item on one click. → Share one tile-toggle handler with `EquipPanel.swift`.
 - [ ] **BL-INBOX-5** `Balance is off` opens Settings · `P2` `ui` · from BL9

@@ -1,0 +1,142 @@
+import type { ReactNode } from 'react'
+import { Activity, Bot, Check, ChevronRight, Clock, FileX, Gauge, HardDrive, MessageCircleQuestion, Scale, ShieldAlert, Trash2, TriangleAlert, Undo2, Webhook, Zap, type LucideIcon } from 'lucide-react'
+import { cn } from 'cn'
+import { AgentMark } from '@/components/agent-mark'
+import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { GROUP_TITLE, ROW, Short } from '../equipment/cells'
+import { SourceIcon } from '../equipment/SourceIcon'
+import { canRemoveHook } from '../hooks/hook-rows'
+import { JOBS, type Finding, type FindingKind } from './inbox-rows'
+
+const AGENT = 'hidden w-16 shrink-0 @[520px]/list:flex'
+const STATE = 'w-22 shrink-0'
+const WHERE = 'hidden w-52 shrink-0 @[760px]/list:flex'
+const ACTS = 'w-20 shrink-0'
+
+const KIND_ICON: Record<FindingKind, LucideIcon> = { hook: Webhook, rule: Scale, skill: Zap, agent: Bot, session: Activity, limit: Gauge, storage: HardDrive }
+const STATE_ICON: Record<Exclude<Finding['state']['icon'], 'count'>, LucideIcon> = { missing: FileX, errors: TriangleAlert, open: ShieldAlert, waiting: MessageCircleQuestion, limit: Gauge, never: Clock, size: HardDrive }
+const TONE = { warn: 'text-warn', bad: 'text-destructive' }
+
+// Shown under the pointer and on keyboard focus; it stands above the button that covers the row.
+function Act({ label, hint, icon, busy, onClick }: { label: string; hint: string; icon: ReactNode; busy: boolean; onClick: () => void }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={busy}
+            aria-label={label}
+            className="relative z-10 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 [&_svg]:size-3.5 [&_svg]:stroke-[1.75]"
+            onClick={(e) => e.detail < 2 && onClick()}
+          />
+        }
+      >
+        {icon}
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+function Agents({ finding, agentName }: { finding: Finding; agentName: (id: string) => string }) {
+  return finding.agents.map(({ id, missing }) => {
+    const name = `${agentName(id)}${missing ? ': missing' : ''}`
+    return (
+      <span key={id} role="img" aria-label={name} title={name} className={cn('grid size-6 shrink-0 place-items-center rounded-md', missing ? 'border border-dashed border-tile-line text-muted-foreground/60' : 'bg-tile text-foreground')}>
+        <AgentMark id={id} name={agentName(id)} plain={missing} />
+      </span>
+    )
+  })
+}
+
+export function InboxList({ findings, kept, agentName, busy, canKeep, onOpen, onKeep, onRemove }: {
+  findings: Finding[]
+  kept: boolean // the list of kept findings
+  agentName: (id: string) => string
+  busy: boolean
+  canKeep: boolean
+  onOpen: (finding: Finding) => void
+  onKeep: (finding: Finding) => void // or stop keeping it
+  onRemove: (finding: Finding) => void
+}) {
+  return (
+    <div className="@container/list tabular-nums">
+      <div className="flex h-9 items-center gap-4 border-b px-3 text-xs text-muted-foreground" aria-hidden>
+        <span className="min-w-0 flex-1">Finding</span>
+        <span className={AGENT}>Agent</span>
+        <span className={STATE}>State</span>
+        <span className={WHERE}>Where</span>
+        <span className={ACTS} />
+      </div>
+      <div className="flex flex-col gap-6 pt-4">
+        {JOBS.map(({ key, title }) => ({ key, title, own: findings.filter((f) => f.job === key) }))
+          .filter(({ own }) => own.length > 0)
+          .map(({ key, title, own }) => (
+            <section key={key} aria-label={title}>
+              <div className="flex items-baseline gap-2 px-3 pb-1.5">
+                <h2 className={GROUP_TITLE}>{title}</h2>
+                <span className="text-muted-foreground">{own.length}</span>
+              </div>
+              <ul>
+                {own.map((f) => {
+                  const Kind = KIND_ICON[f.kind]
+                  const State = f.state.icon === 'count' ? Kind : STATE_ICON[f.state.icon]
+                  return (
+                    <li key={f.id} data-finding={f.id} className={ROW}>
+                      <span className="flex min-w-0 flex-1 items-center gap-3">
+                        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-tile text-muted-foreground" aria-hidden>
+                          <Kind className="size-4" strokeWidth={1.75} />
+                        </span>
+                        <span className="flex min-w-0 flex-col">
+                          <span className="flex min-w-0 items-center gap-2">
+                            {/* The whole row is this button's, so that a click anywhere on it opens the finding's page. */}
+                            <button
+                              type="button"
+                              data-open
+                              title={f.name}
+                              className={cn('truncate text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset', f.mono ? 'font-mono text-xs' : 'font-medium')}
+                              onClick={() => onOpen(f)}
+                            >
+                              {f.name}
+                            </button>
+                            {f.tag && (
+                              <span className="flex h-5 max-w-1/2 shrink-0 items-center rounded-sm border border-input px-1.5 font-mono text-2xs text-muted-foreground" title={`Matcher: ${f.tag}`}>
+                                <span className="truncate">{f.tag}</span>
+                              </span>
+                            )}
+                          </span>
+                          <span className="truncate text-xs text-muted-foreground" title={f.why}>{f.why}</span>
+                        </span>
+                      </span>
+                      <span className={cn(AGENT, 'gap-1')}>
+                        <Agents finding={f} agentName={agentName} />
+                      </span>
+                      <span className={cn(STATE, 'relative z-10')}>
+                        <Short icon={<State className={cn(f.state.tone && TONE[f.state.tone])} />} hint={f.state.hint}>{f.state.text}</Short>
+                      </span>
+                      <span className={cn(WHERE, 'min-w-0 items-center gap-1.5 text-muted-foreground')} title={f.where?.text}>
+                        {f.where && (
+                          <>
+                            <SourceIcon source={f.where.source} className="size-3.5" />
+                            <span className="truncate">{f.where.text}</span>
+                          </>
+                        )}
+                      </span>
+                      <span className={cn(ACTS, 'flex items-center justify-end gap-1 text-muted-foreground')}>
+                        {canKeep && (kept ? <Act label={`Stop Keeping ${f.name}`} hint="Stop Keeping" icon={<Undo2 />} busy={busy} onClick={() => onKeep(f)} /> : <Act label={`Keep ${f.name}`} hint="Keep: take it off the list" icon={<Check />} busy={busy} onClick={() => onKeep(f)} />)}
+                        {f.hook && canRemoveHook(f.hook) && <Act label={`Remove ${f.name}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(f)} />}
+                        <ChevronRight className="invisible size-3.5 shrink-0 group-hover/row:visible" strokeWidth={1.75} aria-hidden />
+                      </span>
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+      </div>
+    </div>
+  )
+}

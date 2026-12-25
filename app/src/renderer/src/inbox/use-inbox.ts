@@ -1,0 +1,170 @@
+// What the Inbox is made of, read for the whole window because the sidebar shows its number: every settings file, the usage
+// limits, the open sessions, the Keep list and, only while the page is open, the size of old logs and caches.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { CoreFailure } from '@shared/methods'
+import type { ActivityReport, CleanScan, LimitsEntry, LimitsResult } from '@shared/wire'
+import { missingSessions, sessionRows } from '../activity/activity-rows'
+import { coreText } from '../core-text'
+import { problemsOf } from '../equipment/page-parts'
+import type { Loadout } from '../loadout'
+import { buildLimits } from '../limits/limit-rows'
+import { buildFiles } from '../rules/rule-rows'
+import { useRules } from '../rules/use-rules'
+import { buildFindings, keptAs, type Finding, type Job } from './inbox-rows'
+
+const EVERY_MS = 60_000
+const SCAN_OLD_MS = 5 * 60_000
+
+interface Source<T> {
+  data: T | null
+  at: number // when it was read
+  error: string | null
+}
+const NOTHING = { data: null, at: 0, error: null }
+
+export interface Inbox {
+  open: Finding[]
+  kept: Finding[]
+  keptIds: string[]
+  canKeep: boolean
+  busy: boolean // a write runs, or its result is not on the page yet
+  readAt: number | null
+  reading: string[] // what has not been read yet
+  errors: string[] // what could not be read, a sentence each
+  problems: string[] // the files the core could not use
+  unknown: Record<Job, boolean> // there can be findings Winch does not know of
+  reload(): void
+}
+
+function useSource<T>(read: () => Promise<T>): [Source<T>, () => Promise<void>] {
+  const [source, setSource] = useState<Source<T>>(NOTHING)
+  const latest = useRef(0)
+  const ask = useRef(read)
+  const run = useCallback(async () => {
+    const turn = ++latest.current
+    try {
+      const data = await ask.current()
+      if (turn === latest.current) setSource({ data, at: Date.now(), error: null })
+    } catch (failure) {
+      const error = coreText((failure as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
+      if (turn === latest.current) setSource((s) => ({ ...s, error }))
+    }
+  }, [])
+  return [source, run]
+}
+
+export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
+  const { rows, registry, busy, scanning, scanError } = loadout
+  const rules = useRules(loadout)
+  const [kept, readKept] = useSource(async () => (await window.winch.call<{ kept: string[] }>('findings.kept')).kept)
+  const [limits, readLimits] = useSource<LimitsEntry[]>(async () => (await window.winch.call<LimitsResult>('limits.read')).limits)
+  const [activity, readActivity] = useSource(() => window.winch.call<ActivityReport>('activity.read'))
+  const [storage, readStorage] = useSource(() => window.winch.call<CleanScan>('clean.scan'))
+  const [behind, setBehind] = useState(false)
+  const scannedAt = useRef(0)
+
+  // `rows` is new after every read of the equipment: when the window gets the focus, and after each write and Undo.
+  useEffect(() => {
+    if (busy) return setBehind(true)
+    let current = true
+    void Promise.all([readKept(), readLimits(), readActivity()]).then(() => current && setBehind(false))
+    return () => void (current = false)
+  }, [rows, busy, readKept, readLimits, readActivity])
+
+  // The scan walks every log, so it is asked for only with the page open, and again when the last one is old.
+  const scanStorage = useCallback(() => {
+    if (Date.now() - scannedAt.current < SCAN_OLD_MS) return
+    scannedAt.current = Date.now()
+    void readStorage()
+  }, [readStorage])
+  const wasActive = useRef(active)
+  useEffect(() => {
+    // A write on another page can have moved what the last scan counted.
+    if (busy && !active) scannedAt.current = 0
+    if (active && !busy) scanStorage()
+  }, [active, busy, rows, scanStorage])
+
+  useEffect(() => {
+    if (!active) return void (wasActive.current = false)
+    const read = () => void Promise.all([readLimits(), readActivity()])
+    if (!wasActive.current) read()
+    wasActive.current = true
+    const timer = setInterval(() => {
+      read()
+      scanStorage()
+    }, EVERY_MS)
+    return () => clearInterval(timer)
+  }, [active, readLimits, readActivity, scanStorage])
+
+  const claude = rows?.roots.claude
+  const files = useMemo(() => (claude && rules.snapshots ? buildFiles(rules.snapshots, `${claude}/settings.json`) : []), [claude, rules.snapshots])
+  const scanFailed = scanError !== null && !scanning
+  const findings = useMemo(
+    () =>
+      buildFindings(
+        {
+          rows,
+          registry,
+          scanFailed,
+          files,
+          limits: buildLimits(limits.data ?? [], registry, now.getTime() / 1000),
+          sessions: activity.data ? sessionRows(activity.data) : [],
+          sessionsAt: activity.at,
+          scan: storage.data,
+        },
+        now,
+      ),
+    [rows, registry, scanFailed, files, limits.data, activity, storage.data, now],
+  )
+
+  const keptIds = kept.data ?? []
+  const isKept = (f: Finding) => keptAs(f, keptIds) !== null
+  const logs = !scanFailed && (scanning || rows?.usage === 'scanning')
+  const waits = (source: { error: string | null; data: unknown }) => source.data === null && source.error === null
+  const reading = [
+    logs && 'session logs',
+    !rules.snapshots && !rules.error && 'rules',
+    waits(limits) && 'limits',
+    waits(activity) && 'open sessions',
+    waits(storage) && 'old logs and caches',
+  ].filter((what) => what !== false)
+  const errors = [
+    rules.error && `Rules could not be read. ${rules.error}`,
+    limits.error && `Limits could not be read. ${limits.error}`,
+    activity.error && `Open sessions could not be read. ${activity.error}`,
+    storage.error && `Old logs and caches could not be measured. ${storage.error}`,
+    kept.error && `What you kept could not be read, so every finding shows as open. ${kept.error}`,
+  ].filter((text): text is string => Boolean(text))
+  const unseen = activity.data && missingSessions(activity.data)
+  const problems = [...new Set([...problemsOf(loadout), ...files.flatMap((f) => f.problems), ...(unseen ? [unseen] : []), ...(storage.data?.problems ?? [])])]
+  const unread = (kind: 'skill' | 'agent' | 'hook') => Object.values(rows?.unreadable ?? {}).some((kinds) => kinds.includes(kind))
+  const noLogs = logs || scanFailed
+  const items = unread('skill') || unread('agent')
+
+  return {
+    open: findings.filter((f) => !isKept(f)),
+    kept: findings.filter(isKept),
+    keptIds,
+    canKeep: kept.data !== null && kept.error === null,
+    busy: busy || behind || rules.busy,
+    readAt: activity.at || null,
+    reading,
+    errors,
+    problems,
+    unknown: {
+      control: noLogs || rules.error !== null || !rules.snapshots || files.some((f) => !f.known) || unread('hook'),
+      balance: !rows || items,
+      watch: !limits.data || limits.error !== null || limits.data.some((l) => l.state === 'unreadable') || !activity.data || activity.error !== null || Boolean(unseen),
+      clean: noLogs || items || !storage.data || storage.error !== null || (storage.data.problems ?? []).length > 0,
+    },
+    reload: () => {
+      void loadout.reload()
+      void rules.reload()
+      void readKept()
+      void readLimits()
+      void readActivity()
+      scannedAt.current = 0
+      scanStorage()
+    },
+  }
+}
