@@ -1,3 +1,5 @@
+import type { LoginItem } from './login-item'
+
 // The core's method table (docs/internals/core-protocol.md, core/internal/rpc/methods.go `AllMethods`), minus
 // `initialize`, which the main process owns. The preload bridge forwards only these names (EL-R2).
 export const CORE_METHODS = [
@@ -94,5 +96,7 @@ export interface AppIdentity extends CoreIdentity {
 export interface WinchBridge {
   call<T = unknown>(method: CoreMethod, params?: Record<string, unknown>): Promise<T>
   identity(): Promise<AppIdentity>
+  loginItem(): Promise<LoginItem>
+  setLoginItem(on: boolean): Promise<LoginItem>
   on(name: CoreNotification, listener: (params: unknown) => void): () => void
 }

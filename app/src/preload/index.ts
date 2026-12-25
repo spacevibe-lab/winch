@@ -18,6 +18,12 @@ const bridge: WinchBridge = {
   async identity() {
     return unwrap(await ipcRenderer.invoke('core:identity'))
   },
+  async loginItem() {
+    return unwrap(await ipcRenderer.invoke('login-item:read'))
+  },
+  async setLoginItem(on) {
+    return unwrap(await ipcRenderer.invoke('login-item:set', on))
+  },
   on(name, listener) {
     if (!(CORE_NOTIFICATIONS as readonly string[]).includes(name)) return () => {}
     const handler = (_event: unknown, method: string, params: unknown) => {
