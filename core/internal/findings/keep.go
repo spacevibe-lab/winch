@@ -1,6 +1,6 @@
 // Package findings stores the user's Keep list: the Inbox findings the user chose to keep, so they leave the count
 // and stay kept across restarts (spec RD26, "Inferred, not decided": Keep is stored). The ids are the shell's
-// (Sources/Winch/Shell/Findings.swift); the core checks their length and characters and never reads meaning
+// (app/src/renderer/src/inbox/inbox-rows.ts); the core checks their length and characters and never reads meaning
 // into them. The list lives in <data>/kept-findings.json; every change is one journaled file edit, so journal.undo
 // restores the list as it was.
 package findings

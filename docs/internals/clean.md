@@ -35,7 +35,7 @@ Left out, with the reason: Claude `file-history/` (checkpoint restore of past se
 
 ## Runtime path
 
-`clean.scan`: one Activity read and one process list for the locks, then per CLI the logs (`logs.Walk`, each kept only as a regular file under the root with no link on the way) counted into the three age buckets, the allowlisted cache folders entry by entry, and the size of every removable Skill and Subagent row from `inventory.ReadMembers`. It writes nothing and keeps no cache: every call walks every log and every cache tree, so a shell calls it on demand (the page opening, Scan Again, after a write), never on a periodic refresh.
+`clean.scan`: one Activity read and one process list for the locks, then per CLI the logs (`logs.Walk`, each kept only as a regular file under the root with no link on the way) counted into the three age buckets, the allowlisted cache folders entry by entry, and the size of every removable Skill and Subagent row from `inventory.ReadMembers`. A logs or cache folder that is a link, or that it could not read, is named in `problems` ([scan-problems.go](../../core/internal/clean/scan-problems.go)), so it never looks empty. It writes nothing and keeps no cache: every call walks every log and every cache tree, so a shell calls it on demand (the page opening, Scan Again, after a write, coming back to the window after a while), never on a periodic refresh.
 
 `clean.move`:
 

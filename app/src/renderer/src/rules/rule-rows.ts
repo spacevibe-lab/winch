@@ -115,7 +115,6 @@ export function countRules(files: RuleFile[]) {
     all: rows.length,
     files: files.filter((f) => f.rows.length > 0).length,
     open: open.length,
-    openFiles: new Set(open.map((r) => r.file.key)).size,
     allow: of('allow'),
     ask: of('ask'),
     deny: of('deny'),
@@ -124,12 +123,6 @@ export function countRules(files: RuleFile[]) {
 }
 
 const some = (n: number, noun: string) => `${n} ${n === 1 ? noun : `${noun}s`}`
-
-export function headline(c: ReturnType<typeof countRules>): string {
-  if (c.open > 0) return `${some(c.open, 'rule')} in ${some(c.openFiles, 'file')} ${c.open === 1 ? 'allows' : 'allow'} a whole tool without asking${c.unknown ? ', in the files Winch could read' : ''}`
-  // Not "a whole tool": an MCP server's or another tool's rule is never counted as one.
-  return `No rule ${c.unknown ? 'in the files Winch could read ' : ''}allows a whole file, command or web tool without asking`
-}
 
 // Claude Code skips an allow rule whose * comes before the end of the server's name (its permissions page, 2026-12-24).
 export const skippedAllow = (rule: string) => rule.startsWith('mcp__') && (rule.slice(5).split('__')[0].includes('*'))

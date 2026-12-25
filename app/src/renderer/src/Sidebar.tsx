@@ -7,13 +7,14 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/components/ui/sidebar'
 import type { LoadoutState } from './loadout'
 import { NAV_GROUPS, SETTINGS_PAGE, type PageDef, type PageKey } from './pages'
 
-function NavItem({ page, active, onSelect }: { page: PageDef; active: boolean; onSelect: (key: PageKey) => void }) {
+function NavItem({ page, active, count = 0, onSelect }: { page: PageDef; active: boolean; count?: number; onSelect: (key: PageKey) => void }) {
   const Icon = page.icon
   return (
     <SidebarMenuItem>
@@ -21,6 +22,7 @@ function NavItem({ page, active, onSelect }: { page: PageDef; active: boolean; o
         <Icon strokeWidth={1.75} />
         <span>{page.label}</span>
       </SidebarMenuButton>
+      {count > 0 && <SidebarMenuBadge className="text-muted-foreground">{count}</SidebarMenuBadge>}
     </SidebarMenuItem>
   )
 }
@@ -37,10 +39,11 @@ function scanText({ scannedAt, scanning, scanError }: Scan, now: Date): string {
 }
 
 // The window's sidebar: traffic-light row, brand row, pages grouped by job, Settings pinned to the bottom.
-export function AppSidebar({ active, onSelect, scan, now }: {
+export function AppSidebar({ active, onSelect, scan, findings, now }: {
   active: PageKey
   onSelect: (key: PageKey) => void
   scan: Scan
+  findings: number // the open ones of the Inbox
   now: Date
 }) {
   return (
@@ -60,7 +63,7 @@ export function AppSidebar({ active, onSelect, scan, now }: {
             {group.label && <SidebarGroupLabel>{group.label}</SidebarGroupLabel>}
             <SidebarMenu>
               {group.pages.map((p) => (
-                <NavItem key={p.key} page={p} active={active === p.key} onSelect={onSelect} />
+                <NavItem key={p.key} page={p} active={active === p.key} count={p.key === 'inbox' ? findings : 0} onSelect={onSelect} />
               ))}
             </SidebarMenu>
           </SidebarGroup>

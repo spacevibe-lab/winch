@@ -53,7 +53,7 @@ func status(err error) int {
 	return 0
 }
 
-// The ids the shell builds (Findings.swift): a row key with a project path, a hook failure, a rule, a Window, a session.
+// The ids the shell builds (inbox-rows.ts): a row key with a project path, a hook failure, a rule, a Window, a session.
 var shellIDs = []string{
 	"skill:/Users/someone/Dự án/payments-web:lint",
 	"hook::43c00ce9a764:fail",
