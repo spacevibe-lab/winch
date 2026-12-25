@@ -47,7 +47,10 @@ type codexTokens struct{ input, output, cacheRead float64 }
 type logState struct {
 	// onUsage, when set, gets each addition to metrics with the id of its message ("" when it has none) and the time of its
 	// record (0 when it has none).
-	onUsage          func(model, id string, at float64, added usage)
+	onUsage func(model, id string, at float64, added usage)
+	// tokensOnly is for a whole log read for its tokens: only the lines that can change metrics, the model, cwd,
+	// worktreeOriginal or the fork's copy are parsed, and nothing else of the state is right.
+	tokensOnly       bool
 	cli              CLI
 	invalid          int
 	cwd              string

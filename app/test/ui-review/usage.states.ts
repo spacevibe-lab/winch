@@ -1,12 +1,13 @@
 // The Usage page (US1) in every state a person can meet.
 import { expect } from '@playwright/test'
 import { fiveAgentsCore } from '../five-agents-core'
+import { slowScanCore } from '../slow-scan-core'
 import { clearLogs, writeEdgeUsage, writeTypicalUsage } from '../usage-home'
 import type { PageStates } from './states'
 
 export const usageStates: PageStates = {
   label: 'Usage',
-  ready: (page) => expect(page.locator('main h1')).toHaveText(/^(Usage|No usage yet)$/),
+  ready: (page) => expect(page.locator('main h1')).toHaveText(/^(Usage|No usage yet|Reading the session logs…)$/),
   moving: (page) => [page.locator('main')],
   states: [
     { name: 'list', about: 'thirty days of two agents, by project, with one model that has no price', home: writeTypicalUsage },
@@ -30,6 +31,7 @@ export const usageStates: PageStates = {
     { name: 'edge-small', about: 'the same in the smallest window', size: [960, 600], home: writeEdgeUsage },
     { name: 'empty', about: 'the agents have no logs', home: clearLogs },
     { name: 'no-match', about: 'a filter that matches nothing', home: writeTypicalUsage, go: (page) => page.getByRole('textbox', { name: 'Filter projects' }).fill('zzz') },
+    { name: 'first-read', about: 'the first read of the logs, a fifth of the way', home: writeTypicalUsage, core: slowScanCore('/nonexistent/go'), go: (page) => expect(page.getByRole('progressbar')).toBeVisible() },
     { name: 'core-failed', about: 'the core does not start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.locator('main h1')).toHaveText('Usage could not be read', { timeout: 30_000 }) },
   ],
 }

@@ -118,6 +118,7 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 | Usage: no figure is shown when the history is empty, a day before the history begins says "Not known", and in the cost chart a day at no known price is a dashed stub. | PRODUCT.md, waits for the owner's eye |
 | Usage: lines under the list say what the figures leave out: use before the history begins, models without a price, logs that could not be read, logs Clean moved before the history read them, and records without a time. | PRODUCT.md, BL-TOKENS-2 |
 | Usage: the history is Winch's own file and outlives the logs. It is read after every log scan, not only when the page is open. | BL-TOKENS-1, [tokens.md](../internals/tokens.md) |
+| Usage: during the first read of the logs the page says how many of them it has read, with a bar. | asked on 2026-12-25 to be made faster and to show its progress; the form waits for the owner's eye |
 | Inbox is built after the pages it summarizes. | agent's choice, 2026-12-15 |
 | Inbox: a script that is gone is "Missing" and a failing hook says errors out of runs, as LB6 has it on Hooks. Remove is offered only for a hook whose script is missing; every other finding is decided on its page. | LB6, agent's choice, waits for the owner's eye |
 | Inbox: old logs and caches are a finding from 100 MB on. What a plugin or a project owns is not counted as missing or never ran (RD26), so Skills can list more under Never ran. | agent's choice, waits for the owner's eye |
