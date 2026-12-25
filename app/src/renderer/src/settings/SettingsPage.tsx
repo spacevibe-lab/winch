@@ -103,7 +103,7 @@ function Change({ row, now, busy, onUndo }: { row: ChangeRow; now: Date; busy: b
   )
 }
 
-// The core does not check an added skill or subagent for later edits: its Undo takes the item away as it is now, edits and all, also when
+// The core does not check an added skill, subagent or hook for later edits: its Undo takes the item away as it is now, edits and all, also when
 // no other agent has it any more. In a toast that is seconds old; here the change can be weeks old, so it asks.
 function UndoDialog({ row, onClose, onUndo }: { row: ChangeRow; onClose: () => void; onUndo: () => void }) {
   return (

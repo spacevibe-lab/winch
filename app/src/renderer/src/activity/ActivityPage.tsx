@@ -36,7 +36,7 @@ const NO_HOOKS: InventoryHook[] = []
 
 const icon = (Icon: typeof CircleHelp, ink = '') => <Icon className={`size-3.5 shrink-0 ${ink}`} strokeWidth={1.75} aria-hidden />
 
-let stopRunning = false // also while the page is closed and opened again: one Stop at a time
+let stopRunning: string | null = null // the row being stopped, also while the page is closed and opened again: one Stop at a time
 
 type View = 'sessions' | 'failures'
 
@@ -79,13 +79,14 @@ export function ActivityPage({ start = null, agents, hooks = NO_HOOKS, now, home
     setView(next)
   }
 
-  const stop = async ({ session: s, title }: SessionRow) => {
+  const stop = async ({ key, session: s, title }: SessionRow) => {
     setAsking(null)
     if (stopRunning) {
-      toast.warning(`${title} was not stopped`, { description: 'Winch is still stopping another session. Try again in a moment.' })
+      if (stopRunning === key) toast(`Winch is already stopping ${title}`)
+      else toast.warning(`${title} was not stopped`, { description: 'Winch is still stopping another session. Try again in a moment.' })
       return
     }
-    stopRunning = true
+    stopRunning = key
     setStopping(true)
     try {
       const { exited } = await window.winch.call<{ exited: boolean }>('activity.stop', { cli: s.cli, id: s.id })
@@ -94,7 +95,7 @@ export function ActivityPage({ start = null, agents, hooks = NO_HOOKS, now, home
     } catch (failure) {
       toast.error((failure as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.', { description: title })
     } finally {
-      stopRunning = false
+      stopRunning = null
       await refresh()
       setStopping(false)
     }
