@@ -49,6 +49,7 @@ export function ItemPage({ kind, start, loadout, now, home }: { kind: ItemKind; 
   const trackHands = useCallback((el: HTMLDivElement) => {
     const onLeave = () => setLeft((n) => n + 1)
     const onKey = (e: KeyboardEvent) => {
+      if (!(e.target as Element).closest('[role="listbox"]')) return // a header's keys move no selection
       if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) byKeys.current = true
       else if (e.key === 'Escape') letGo()
     }
