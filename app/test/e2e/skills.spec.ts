@@ -262,15 +262,16 @@ test('a click on a lit logo removes, a click on it again copies, and each is und
   expect(existsSync(skillFile('claude', 'explain'))).toBe(false)
 })
 
-test('does not move the rows under the pointer when the scan ends', async () => {
-  // A core that takes its time to scan the logs.
+// Skills, with a core that takes its time to scan the logs, so that the list is there before its order by use.
+async function openSlow() {
   const slow = join(home.dir, 'slow-core')
   writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"usage.scan"'*) sleep 8 ;; esac\n  printf '%s\\n' "$line"\ndone | '${coreBinary()}' "$@"\n`)
   chmodSync(slow, 0o755)
-  app = await launchApp(home.env, { core: slow })
-  page = await app.firstWindow()
-  await page.setViewportSize({ width: 1280, height: 1024 })
-  await goToSkills()
+  await open(slow)
+}
+
+test('does not move the rows under the pointer when the scan ends', async () => {
+  await openSlow()
   const names = () => page.getByRole('option').evaluateAll((all) => all.map((o) => o.getAttribute('data-name')))
   await row('review-change').hover(NAME)
   const before = await names()
@@ -279,6 +280,24 @@ test('does not move the rows under the pointer when the scan ends', async () => 
   await expect(row('ponytail')).toContainText('142')
   expect(await names()).toEqual(before)
   await page.mouse.move(5, 5)
+  await expect(page.getByRole('option').first()).toHaveAttribute('data-name', 'ponytail')
+  expect(await names()).not.toEqual(before)
+})
+
+test('does not move the rows while the arrow keys go through them', async () => {
+  await openSlow()
+  const names = () => page.getByRole('option').evaluateAll((all) => all.map((o) => o.getAttribute('data-name')))
+  await expect(page.getByRole('option').first()).toBeVisible()
+  await page.getByRole('listbox', { name: 'Skills' }).focus()
+  await page.keyboard.press('Home')
+  const before = await names()
+  await expect(page.getByText('Scanning logs…')).toBeVisible()
+  await expect(page.getByText('Logs scanned just now')).toBeVisible({ timeout: 20_000 })
+  await expect(row('ponytail')).toContainText('142')
+  expect(await names()).toEqual(before)
+  await page.keyboard.press('ArrowDown') // the row that was next when the person looked
+  await expect(row(before[1]!)).toHaveAttribute('aria-selected', 'true')
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('option').first()).toHaveAttribute('data-name', 'ponytail')
   expect(await names()).not.toEqual(before)
 })
