@@ -234,6 +234,12 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - A core that dies during the Undo of a move leaves an entry whose next Undo puts the files back but answers that they are no longer in the Trash, each time. → When every listed file is back in its place, mark the entry undone and say so.
 - [x] **BL-CLEAN-11** A log written during a move stays · `P2` `bug` · from the second review of the Storage page
   - The age of a log is checked before its usage is saved, and the file is compared only with that later reading, so an old session resumed in between can lose its fresh log to the Trash (Undo brings it back); the `.jsonl.zst` twin of a changed rollout moves alone. → Compare with the size and time of the plan just before each rename.
+- [ ] **BL-CLEAN-12** A log moved twice keeps its newer usage · `P2` `bug` · from the review of BL-CLEAN-8
+  - A log put back by hand from the Trash, resumed and moved again keeps its first archive record, so the usage written since is lost. → Replace a record whose stamp differs, and let Undo and a rollback bring the older one back.
+- [ ] **BL-CLEAN-13** A cache entry is checked again before it moves · `P3` `bug` · from the review of BL-CLEAN-8
+  - A `memory` folder or SQLite file made inside a cache entry after the plan goes to the Trash with it (Undo brings it back). → Run `holdsKeptOut` just before the rename.
+- [ ] **BL-CLEAN-14** A twin newer than its rollout counts · `P3` `bug` · from the review of BL-CLEAN-8
+  - Only the plain rollout's age is read, and a `.jsonl.zst` made after the plan is not seen, so it can be left alone. → Take the age of the newest of the pair and look for both twin names before the rename.
 
 ## Limits
 

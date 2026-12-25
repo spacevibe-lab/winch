@@ -166,3 +166,45 @@ func TestMoveAfterACrashTakesTheStagedFiles(t *testing.T) {
 		t.Fatalf("moved %+v", res.Moved)
 	}
 }
+
+// A file that cannot go back for now, with its place free, stays staged for the next try and never goes to the Trash.
+func TestPutBackKeepsWhatHasNoFolderYet(t *testing.T) {
+	h := newHome(t)
+	h.write(".claude/projects/p/a.jsonl", claudeLog("x"), 100)
+	before := h.tree()
+	h.crashAfterStaging("claude")
+	if err := os.Rename(h.path(".claude"), h.path("away")); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.svc.PutBack(context.Background())
+	if err != nil || res.Files != 0 || res.Trashed != 0 || res.Left != 1 || len(h.trashItems()) != 0 {
+		t.Fatalf("put back %+v %v, trash %v", res, err, h.trashItems())
+	}
+	if err := os.Rename(h.path("away"), h.path(".claude")); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = h.svc.PutBack(context.Background()); err != nil || res.Files != 1 {
+		t.Fatalf("second try %+v %v", res, err)
+	}
+	sameFiles(t, before, h.tree())
+}
+
+// An empty cache folder whose place was taken again leaves nothing behind, so nothing is counted as left.
+func TestPutBackOfAnEmptyFolderLeavesNothing(t *testing.T) {
+	h := newHome(t)
+	h.write(".claude/projects/p/a.jsonl", claudeLog("x"), 100)
+	staging := h.crashAfterStaging("claude")
+	list := `{"v":1,"groups":[{"cli":"claude","root":"` + h.r.Claude.Root + `","files":["projects/p/a.jsonl","session-env/e"]}],"archived":[]}`
+	if err := os.WriteFile(staging+".json", []byte(list), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{staging + "/claude/session-env/e", h.path(".claude/session-env/e")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := h.svc.PutBack(context.Background())
+	if err != nil || res.Files != 1 || res.Trashed != 0 || res.Left != 0 || h.scan().Interrupted != nil {
+		t.Fatalf("put back %+v %v", res, err)
+	}
+}

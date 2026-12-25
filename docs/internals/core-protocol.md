@@ -334,7 +334,7 @@ type CleanScan = {
   interrupted?: { path: string, files: number }[] // omitted when empty and while any core holds the write lock; staging folders a dead core left, with the logs and cache entries still in them
 }
 type CleanLock = { reason: "sessions" | "processes" | "processUnknown", sessions: string[], message: string }   // sessions: Activity session ids
-type CleanPutBackResult = { files: number, trashed: number, left: number }   // logs and cache entries: back in place, sent on to the Trash because they could not go back, still staged
+type CleanPutBackResult = { files: number, trashed: number, left: number }   // logs and cache entries: back in place, sent on to the Trash because their place was taken again, still staged
 type LogPick = { cli: Cli, olderThanDays: 30 | 90 | 180 }
 type CleanMoveResult = {
   entry: JournalEntryRef | null,                  // null only if nothing moved, which is answered as an error instead

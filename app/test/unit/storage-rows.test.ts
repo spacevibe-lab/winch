@@ -129,7 +129,7 @@ describe('the move', () => {
     expect(putBackText({ files: 3, trashed: 0, left: 0 })).toEqual({ done: 'Put back 3 files', partial: null })
     expect(putBackText({ files: 0, trashed: 1, left: 2 })).toEqual({
       done: 'Put back 0 files',
-      partial: "1 file could not go back and went to the Trash. 2 files could not go back and stay in Winch's folder.",
+      partial: "1 file had a newer one in its place and went to the Trash. 2 files could not go back and stay in Winch's folder.",
     })
     expect(putBackText({ files: 0, trashed: 0, left: 0 }).done).toBe('The files are already back')
   })

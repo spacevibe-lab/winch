@@ -191,26 +191,35 @@ func (tx *Tx) recoverClean() {
 // list at all. A list that exists but is refused (unreadable, or naming a root that is not its CLI's now) leaves the
 // folder alone: its files are never put under a root they may not have come from; clean.scan reports the folder
 // (StrandedStaging). A staged path whose place is taken again goes on into the Trash, which is what the user asked for,
-// as its own "Winch Clean <date>" folder with no Undo.
+// as its own "Winch Clean <date>" folder with no Undo. While any path failed for another reason, such as a CLI folder that
+// is away, the folder stays staged and the next write tries again.
 func (tx *Tx) restoreStaging(staging string) {
 	todo, archived, ok := tx.stagedItems(staging)
 	if !ok {
 		return
 	}
-	left := 0
+	var stuck []string
+	allTaken := true
 	for _, it := range todo {
 		root := tx.cliRoot(it.cli)
-		from := filepath.Join(root, it.rel)
-		if pathExists(from) || mkdirBelow(root, it.rel) != nil ||
-			fsx.RenameSameVolume(filepath.Join(staging, it.cli, it.rel), from) != nil {
-			left++
+		staged, from := filepath.Join(staging, it.cli, it.rel), filepath.Join(root, it.rel)
+		taken := pathExists(from)
+		if !taken && mkdirBelow(root, it.rel) == nil && fsx.RenameSameVolume(staged, from) == nil {
+			tx.putBack.Files++
 			continue
 		}
-		tx.putBack.Files++
+		stuck = append(stuck, staged)
+		allTaken = allTaken && taken
 	}
 	tx.dropLiveRecords(archived)
 	tx.dropStaging(staging)
-	if pathExists(staging) && tx.trashLeftovers(staging) {
+	left := 0
+	for _, staged := range stuck {
+		if pathExists(staged) { // dropStaging takes an empty cache folder whose place was taken again
+			left++
+		}
+	}
+	if allTaken && pathExists(staging) && tx.trashLeftovers(staging) {
 		tx.putBack.Trashed += left
 	} else {
 		tx.putBack.Left += left
@@ -273,7 +282,7 @@ type StagedFolder struct {
 }
 
 // PutBackResult counts the logs and cache entries of the interrupted moves: back in their place, sent on to the Trash
-// because they could not go back, or still staged.
+// because their place was taken again, or still staged.
 type PutBackResult struct {
 	Files   int `json:"files"`
 	Trashed int `json:"trashed"`
@@ -324,7 +333,9 @@ func PutBackInterrupted(r roots.Roots) {
 
 // PutBackStaged is clean.putBack: the recovery every write runs first, asked for by itself, and what it did.
 func PutBackStaged(ctx context.Context, r roots.Roots) (PutBackResult, error) {
-	return lockedContext(ctx, r, func(tx *Tx) (PutBackResult, error) {
+	// Not lockedContext: the recovery is the whole write here, so a cancel after it answers what it did.
+	return fsx.WithWriteLockValueContext(ctx, r.Data, func() (PutBackResult, error) {
+		tx := begin(r)
 		// An unreadable journal stops the recovery, so it is said instead of "nothing to put back".
 		if err := tx.PrepareMutation(); err != nil {
 			return PutBackResult{}, err

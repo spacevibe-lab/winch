@@ -40,6 +40,7 @@ const icon = (Icon: typeof Lock) => <Icon className="size-3.5 shrink-0" strokeWi
 export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadout; home: string | null; onOpenActivity: () => void }) {
   const { scan, scanning, error, progress, rescan, clearProgress } = useStorage(loadout.busy)
   const [filter, setFilter] = useState<StorageFilter>('all')
+  const [triedPutBack, setTriedPutBack] = useState(false)
   const [picked, setPicked] = useState<Picks>(NO_PICKS)
 
   const roots = loadout.rows?.roots ?? NO_ROOTS
@@ -68,7 +69,10 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
     if (moved) setPicked((p) => withoutPicks(p, picks))
   }
 
-  const putBack = () => loadout.write('clean.putBack', {}, undefined, (answer) => putBackText(answer as CleanPutBackResult))
+  const putBack = async () => {
+    await loadout.write('clean.putBack', {}, undefined, (answer) => putBackText(answer as CleanPutBackResult))
+    setTriedPutBack(true)
+  }
 
   const rowsIn = (key: StorageFilter) => {
     const { logs: l, caches: c } = filterStorage(logs, caches, key)
@@ -83,7 +87,8 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
     text: byteText(count[key].bytes),
   })
   const filesHint = (n: number) => (n > 0 ? fileText(n) : undefined)
-  // Files a dead core left on their way to the Trash are in no figure here, so a move waits until they are back.
+  // Files a dead core left on their way to the Trash are in no figure here, so a move waits until the person has
+  // tried to put them back. One that cannot go back must not hold up the others.
   const interrupted = scan?.interrupted ?? []
   const unread = interrupted.length > 0 || logs.some((r) => r.state === 'unreadable') || (scan?.problems ?? []).length > 0
   const metrics = [
@@ -115,7 +120,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
                     {scanning ? 'Scanning…' : 'Scan Again'}
                   </Button>
                   {!nothing && (
-                    <Button size="lg" disabled={!anyPicked || busy || interrupted.length > 0} onClick={(e) => e.detail < 2 && void move()}>
+                    <Button size="lg" disabled={!anyPicked || busy || (interrupted.length > 0 && !triedPutBack)} onClick={(e) => e.detail < 2 && void move()}>
                       <Trash2 strokeWidth={1.75} />
                       {loadout.busy ? (progress ? progressText(progress) : 'Working…') : anyPicked ? `Move ${byteText(size.bytes)} to Trash` : 'Move to Trash'}
                     </Button>
@@ -126,7 +131,7 @@ export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadou
               {interrupted.length > 0 && (
                 <section className="flex items-center justify-between gap-4 rounded-xl border bg-card px-4 py-3" aria-label="Interrupted move">
                   <div className="flex min-w-0 flex-col gap-1">
-                    <h2 className="font-medium">A move to the Trash was cut short</h2>
+                    <h2 className="font-medium">A move was cut short</h2>
                     {interrupted.map(({ path, files }) => (
                       <p key={path} className="text-xs break-words text-muted-foreground">
                         {fileText(files)} {files === 1 ? 'is' : 'are'} held in <span className="font-mono text-2xs">{shortPath(path, home)}</span>

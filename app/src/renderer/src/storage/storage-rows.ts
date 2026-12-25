@@ -152,7 +152,7 @@ export function progressText({ phase, done, total }: CleanProgress): string {
 // What the put-back of an interrupted move did, for its toast.
 export function putBackText({ files, trashed, left }: CleanPutBackResult): { done: string; partial: string | null } {
   const partial = [
-    trashed > 0 && `${fileText(trashed)} could not go back and went to the Trash.`,
+    trashed > 0 && `${fileText(trashed)} had a newer one in its place and went to the Trash.`,
     left > 0 && `${fileText(left)} could not go back and ${left === 1 ? 'stays' : 'stay'} in Winch's folder.`,
   ].filter(Boolean)
   const nothing = files + trashed + left === 0
