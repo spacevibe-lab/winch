@@ -37,7 +37,7 @@ export function AgentTile({ slot, className }: { slot: TileSlot; className?: str
         'relative grid size-6 shrink-0 place-items-center rounded-md',
         has ? 'text-foreground' : slot.state === 'missing' ? 'text-muted-foreground/60' : 'text-muted-foreground',
         // A `look` (turned off, waiting) has the item, but it does not run: an outline in place of the fill.
-        slot.look ? 'border border-tile-line bg-logo-missing' : has ? 'bg-logo' : 'bg-logo-missing',
+        slot.look ? 'border border-tile-line bg-logo-missing' : has ? 'bg-logo' : 'bg-logo-missing group-hover/row:bg-logo-missing-hover group-aria-selected/row:bg-logo-missing-hover',
         className,
       )}
     >
@@ -127,7 +127,7 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
       >
         <AgentTile
           slot={slot}
-          className={cn('group-hover/toggle:hidden', invites && adds && 'group-hover/row:bg-logo-missing-hover group-hover/row:text-muted-foreground')}
+          className={cn('group-hover/toggle:hidden', invites && adds && 'group-hover/row:text-muted-foreground')}
         />
         {invites && adds && (
           <span className="absolute -right-0.5 -bottom-0.5 hidden size-3 place-items-center rounded-full bg-foreground text-background group-hover/row:grid group-hover/toggle:hidden" aria-hidden>
@@ -171,7 +171,7 @@ export function AgentStrip<S extends TileSlot>({ slots, item, busy, stateOf, onT
           key={slot.agent.id}
           className={cn(
             'absolute top-0 flex rounded-md ring-1 ring-background transition-transform duration-150 group-hover/row:translate-x-0 group-hover/row:ring-card group-aria-selected/row:ring-card motion-reduce:transition-none -translate-x-(--tuck)',
-            (slot.state === 'via' || slot.look === 'waiting') && 'z-1', // the sign on its corner stays whole
+            (slot.state === 'via' || slot.look) && 'z-1', // the sign on its corner, or its outline, stays whole
           )}
           style={{ left: i * step, '--tuck': `${i * (step - tucked)}px` } as CSSProperties}
         >

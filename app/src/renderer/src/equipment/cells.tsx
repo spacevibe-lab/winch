@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { HookCell } from '@shared/wire'
 import { AgentToggle, type TileSlot } from './AgentTile'
-import { holds, measuredSessions, shortAge, type ItemRow, type LastUsed, type Slot, type SlotState } from './item-rows'
+import { compact, holds, sessionCount, sessionsShown, shortAge, type ItemRow, type LastUsed, type Slot, type SlotState } from './item-rows'
 
 // A row of a list, inside a `group/listbox`: no lines between rows, and a frame around the selected one only.
 export const ROW =
@@ -19,9 +19,9 @@ export const GROUP_TITLE = 'text-lg font-medium'
 export const ACTIONS = 'hidden shrink-0 @[760px]/list:flex'
 export const ROW_ACTIONS = 'invisible items-center justify-end gap-1 text-muted-foreground group-hover/row:visible'
 
-const STATE_WORDS: Partial<Record<SlotState, string>> = { has: 'Has it', via: "Reads another agent's folder", missing: 'Missing', unknown: 'Not known' }
+export { compact } from './item-rows'
 
-export const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+const STATE_WORDS: Partial<Record<SlotState, string>> = { has: 'Has it', via: "Reads another agent's folder", missing: 'Missing', unknown: 'Not known' }
 
 // An icon with a figure or one word right beside it, and the full words in a hint.
 export function Short({ icon, hint, muted = false, children }: { icon?: ReactNode; hint: string; muted?: boolean; children: string }) {
@@ -42,8 +42,6 @@ export function Short({ icon, hint, muted = false, children }: { icon?: ReactNod
     </Tooltip>
   )
 }
-
-const counted = (n: number, unit: string) => `${n.toLocaleString('en')} ${unit}${n === 1 ? '' : 's'}`
 
 // `count` is what the agent's cell counts; null when it counts nothing. `column` is its width. `bare` leaves out the word
 // for a figure that agent never has.
@@ -72,18 +70,14 @@ export function AgentCell<S extends TileSlot & { cell: HookCell }>({ slot, count
 
 // What a skill's or subagent's logo says before what a click does: how often that agent used it, where the logs say.
 export const useOf = ({ state, cell }: Slot): string | null =>
-  (holds({ state }) && cell.state === 'counted' ? `${state === 'via' ? `${STATE_WORDS.via}, ` : ''}${counted(cell.sessions, 'session')}` : STATE_WORDS[state]) ?? null
+  (holds({ state }) && cell.state === 'counted' ? `${state === 'via' ? `${STATE_WORDS.via}, ` : ''}${sessionCount(cell.sessions)}` : STATE_WORDS[state]) ?? null
 
-// The sessions of all agents together; whose they are is in the hint, where more than one agent has the item.
+// The sessions of all agents together; whose they are is in the hint.
 export function SessionsCell({ row }: { row: ItemRow }) {
-  const having = row.slots.filter(holds)
-  const total = measuredSessions(row)
-  const scanning = having.some((s) => s.cell.state === 'scanning')
-  const each = having.map(({ agent, cell }) => `${agent.name} ${cell.state === 'counted' ? cell.sessions.toLocaleString('en') : 'unmeasurable'}`)
-  const hint = scanning ? 'Scanning the session logs' : total === null ? 'Unmeasurable' : each.length > 1 ? `${counted(total, 'session')}: ${each.join(', ')}` : counted(total, 'session')
+  const { text, hint, muted } = sessionsShown(row)
   return (
     <span className={COLUMN.sessions}>
-      <Short hint={hint} muted={!total}>{scanning ? '…' : total === null ? 'n/a' : compact.format(total)}</Short>
+      <Short hint={hint} muted={muted}>{text}</Short>
     </span>
   )
 }

@@ -244,12 +244,12 @@ function toggleOf(row: PlainRow, slot: PlainSlot, copies: Copies): Toggle {
 }
 
 // Where the logos of a row stand, in pixels: `tucked` from one to the next at rest, where they overlap by 4, and `step`
-// under the pointer. Up to six stand 6 apart; more of them share that width, or the one they take at rest. The width is
-// never under the word "Agents" of the header.
+// under the pointer, 6 apart for up to six agents and at least 2, the reach of the "+", for more. The width is never under
+// the word "Agents" of the header.
 export function logoPlaces(count: number): { width: number; step: number; tucked: number } {
-  const [logo, tucked, apart] = [24, 20, 30]
+  const [logo, tucked, apart, least] = [24, 20, 30, 26]
   const reach = (n: number, step: number) => logo + (n - 1) * step
-  const width = Math.max(reach(Math.min(count, 6), apart), reach(count, tucked), 56)
+  const width = Math.max(reach(Math.min(count, 6), apart), reach(count, least), 56)
   return { width, step: count > 1 ? Math.min(apart, (width - logo) / (count - 1)) : 0, tucked }
 }
 
@@ -350,6 +350,25 @@ export function sortRows(rows: ItemRow[], sort: Sort, now: Date): ItemRow[] {
 export function measuredSessions(row: Pick<ItemRow, 'slots'>): number | null {
   const counted = row.slots.flatMap((s) => (holds(s) && s.cell.state === 'counted' ? s.cell.sessions : []))
   return counted.length > 0 ? counted.reduce((a, b) => a + b) : null
+}
+
+export const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
+export const sessionCount = (n: number) => `${n.toLocaleString('en')} session${n === 1 ? '' : 's'}`
+
+// The same for the Sessions column. An agent that has the item, or may have it, and could not be counted makes the total a
+// lower bound ("87+"), and a 0 not known.
+export function sessionsShown(row: Pick<ItemRow, 'slots'>): { text: string; hint: string; muted: boolean } {
+  const having = row.slots.filter((s) => holds(s) || s.state === 'unknown')
+  if (having.some((s) => holds(s) && s.cell.state === 'scanning')) return { text: '…', hint: 'Scanning the session logs', muted: true }
+  const countedIn = (s: Slot) => holds(s) && s.cell.state === 'counted'
+  const say = (s: Slot) =>
+    s.state === 'unknown' ? 'not known' : s.cell.state === 'counted' ? s.cell.sessions.toLocaleString('en') : `unmeasurable${s.cell.state === 'unmeasurable' && s.cell.reason ? ` (${s.cell.reason})` : ''}`
+  const each = having.map((s) => `${s.agent.name} ${say(s)}`).join(', ')
+  const total = measuredSessions(row)
+  const partial = !having.every(countedIn)
+  if (total === null || (partial && total === 0)) return { text: 'n/a', hint: each ? `Unmeasurable: ${each}` : 'Unmeasurable', muted: true }
+  const all = partial ? `At least ${sessionCount(total)}` : sessionCount(total)
+  return { text: `${compact.format(total)}${partial ? '+' : ''}`, hint: having.length > 1 ? `${all}: ${each}` : all, muted: total === 0 }
 }
 
 // The list in the order of what there is to do: what an agent lacks comes first, what cannot be changed here comes last.

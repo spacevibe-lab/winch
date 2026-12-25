@@ -11,6 +11,7 @@ import {
   logoPlaces,
   measuredCount,
   measuredSessions,
+  sessionsShown,
   lastUsed,
   planRemoval,
   shortAge,
@@ -223,6 +224,18 @@ describe('filters', () => {
     expect(measuredSessions({ slots: [slot('has', ran(4, null)), slot('has', { state: 'unmeasurable', reason: '' })] })).toBe(4)
     expect(measuredSessions({ slots: [slot('has', { state: 'unmeasurable', reason: '' })] })).toBeNull()
   })
+  it('says a total that leaves an agent out as a lower bound, and a 0 like that as not known', () => {
+    const slot = (name: string, state: string, cell: object) => ({ agent: { id: name, name, supports }, state, cell }) as never
+    const shown = (...slots: never[]) => { const { text, hint } = sessionsShown({ slots }); return [text, hint] }
+    const lost = { state: 'unmeasurable', reason: 'No logs' }
+    expect(shown(slot('A', 'has', ran(1200, null)), slot('B', 'has', ran(3, null)))).toEqual(['1.2K', '1,203 sessions: A 1,200, B 3'])
+    expect(shown(slot('A', 'has', ran(1, null)), slot('B', 'missing', missing))).toEqual(['1', '1 session'])
+    expect(shown(slot('A', 'has', ran(87, null)), slot('B', 'has', lost))).toEqual(['87+', 'At least 87 sessions: A 87, B unmeasurable (No logs)'])
+    expect(shown(slot('A', 'has', ran(87, null)), slot('B', 'unknown', { state: 'unknown' }))).toEqual(['87+', 'At least 87 sessions: A 87, B not known'])
+    expect(shown(slot('A', 'has', ran(0, null)), slot('B', 'has', lost))).toEqual(['n/a', 'Unmeasurable: A 0, B unmeasurable (No logs)'])
+    expect(shown(slot('A', 'has', ran(0, null)))).toEqual(['0', '0 sessions'])
+    expect(shown(slot('A', 'has', { state: 'scanning' }), slot('B', 'has', ran(3, null)))).toEqual(['…', 'Scanning the session logs'])
+  })
   it('does not know a figure nothing was measured for', () => {
     const [counted, scanning, unmeasurable] = [{ state: 'counted' }, { state: 'scanning' }, { state: 'unmeasurable' }]
     expect([measuredCount(0, [counted, unmeasurable]), measuredCount(3, [counted], true)]).toEqual([0, 3])
@@ -410,9 +423,9 @@ describe('what a click on a logo does', () => {
 })
 
 describe('logoPlaces', () => {
-  it('lets up to six logos stand apart, and more of them share that width', () => {
-    expect([1, 2, 5, 6, 7, 10].map((n) => logoPlaces(n).width)).toEqual([56, 56, 144, 174, 174, 204])
-    expect([2, 5, 6, 7, 10].map((n) => logoPlaces(n).step)).toEqual([30, 30, 30, 25, 20])
+  it('lets the logos stand apart, up to six of them with more room', () => {
+    expect([1, 2, 5, 6, 7, 10].map((n) => logoPlaces(n).width)).toEqual([56, 56, 144, 174, 180, 258])
+    expect([2, 5, 6, 7, 10].map((n) => logoPlaces(n).step)).toEqual([30, 30, 30, 26, 26])
   })
   it('never needs more than its width, up to the ten agents of the target', () => {
     for (let n = 1; n <= 10; n++) {
