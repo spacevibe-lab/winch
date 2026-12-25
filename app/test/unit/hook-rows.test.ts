@@ -145,9 +145,18 @@ it('counts and filters by errors, script, run state and event', () => {
 
 it('does not know a 0 that an unread hook file could change', () => {
   const codex = { codex: ['hook' as const] }
-  expect([knownCount('scriptMissing', 0, codex), knownCount('errors', 0, codex), knownCount('scriptMissing', 2, codex)]).toEqual([null, 0, 2])
-  expect([knownCount('errors', 0, { claude: ['hook'] }), knownCount('neverRan', 0, { claude: ['hook'] })]).toEqual([null, null])
-  expect([knownCount('scriptMissing', 0, { codex: ['skill'] }), knownCount('scriptMissing', 0)]).toEqual([0, 0])
+  const counted = rowsOf(hook('claude', 'Stop', '~/a.sh', { cliCells: { claude: ran(2, null), codex: unmeasurable } }))
+  expect([knownCount('scriptMissing', 0, counted, codex), knownCount('errors', 0, counted, codex), knownCount('scriptMissing', 2, counted, codex)]).toEqual([null, 0, 2])
+  expect([knownCount('errors', 0, counted, { claude: ['hook'] }), knownCount('neverRan', 0, counted, { claude: ['hook'] })]).toEqual([null, null])
+  expect([knownCount('scriptMissing', 0, counted, { codex: ['skill'] }), knownCount('scriptMissing', 0, counted)]).toEqual([0, 0])
+})
+
+it('does not know a figure of runs that nothing was measured for', () => {
+  const codexOnly = rowsOf(hook('codex', 'Stop', '~/a.sh', { cliCells: { claude: { state: 'missing' }, codex: unmeasurable } }))
+  const scanning = rowsOf(hook('claude', 'Stop', '~/a.sh', { cliCells: { claude: { state: 'scanning' }, codex: unmeasurable } }))
+  for (const rows of [codexOnly, scanning]) {
+    expect([knownCount('errors', 0, rows), knownCount('neverRan', 0, rows), knownCount('addedRecently', 0, rows), knownCount('scriptMissing', 0, rows)]).toEqual([null, null, null, 0])
+  }
 })
 
 it('groups what goes by file, and shortens the names in a toast', () => {
