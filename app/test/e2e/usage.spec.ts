@@ -1,8 +1,9 @@
 // The Usage page of the built app on a synthetic home (US1): the core's own scan, history and query.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { failedScanCore } from '../failed-scan-core'
 import { fiveAgentsCore } from '../five-agents-core'
 import { launchApp } from '../launch'
 import { clearLogs, writeClaudeUse, writeCodexUse } from '../usage-home'
@@ -15,9 +16,10 @@ let page: Page
 const figure = (name: string | RegExp) => page.getByRole('group', { name: 'Summary' }).getByRole('button', { name })
 const row = (key: string) => page.locator(`[data-usage="${key}"]`)
 
-async function open(title = 'Usage', core?: string) {
+async function open(title = 'Usage', core?: string, before?: () => Promise<void>) {
   app = await launchApp(home.env, { core })
   page = await app.firstWindow()
+  await before?.()
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Usage', { exact: true }) }).click()
   await expect(page.locator('main h1')).toHaveText(title)
 }
@@ -102,7 +104,12 @@ test('shows no figure when the history is empty', async () => {
 test('says that a broken history cannot be read, leaves it alone, and reads it again when it is repaired', async () => {
   const ledger = join(home.dir, '.spacevibe', 'token-ledger.json')
   writeFileSync(ledger, '{"broken')
-  await open('Usage could not be read')
+  const [core, scanFailed] = [join(home.dir, 'failed-scan-core'), join(home.dir, 'scan-failed')]
+  writeFileSync(core, failedScanCore(scanFailed))
+  chmodSync(core, 0o755)
+  // The app scans after it has read the logs, and the page scans too when it opens before that. A scan that runs after the
+  // repair would mend the page before the click, so the page opens once the app's one scan has failed.
+  await open('Usage could not be read', core, () => expect.poll(() => existsSync(scanFailed)).toBe(true))
   await expect(page.locator('main')).toContainText('token-ledger.json')
   expect(readFileSync(ledger, 'utf8')).toBe('{"broken')
   writeFileSync(ledger, '{"v":1,"scannedAt":0,"logs":{}}')
