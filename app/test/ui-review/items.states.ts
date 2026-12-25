@@ -2,6 +2,7 @@
 import { expect, type Page } from '@playwright/test'
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fiveAgentsItems } from '../five-agents-items'
 import type { FixtureHome } from '../fixture'
 import type { PageStates, State } from './states'
 
@@ -39,6 +40,8 @@ function states(kind: Kind, on: { noun: string; missing: string; both: string; r
     { name: 'list-small', about: 'the list in the smallest window', size: [960, 600] },
     { name: 'panel-small', about: 'the panel over the list in the smallest window', size: [960, 600], go: select(on.missing) },
     { name: 'list-wide', about: 'the list in a wide window', size: [1728, 1000] },
+    { name: 'five-agents', about: 'five agents in the one column: three figures, dashed logos and "+N"', core: fiveAgentsItems() },
+    { name: 'five-agents-small', about: 'the same in the smallest window: two figures', size: [960, 600], core: fiveAgentsItems() },
     { name: 'missing', about: 'the Missing in Codex figure clicked', go: metric(/^Missing in Codex/) },
     { name: 'never-ran', about: 'the Never ran figure clicked', go: metric(/^Never ran/) },
     { name: 'row-hover', about: 'the pointer on a row', pointer: true, go: (page) => row(page, on.missing).hover({ position: { x: 300, y: 10 } }) },
