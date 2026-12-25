@@ -284,10 +284,10 @@ export function buildFindings({ rows, registry, scanFailed, files, limits, sessi
 
 // One row for the hooks that call a missing script of the same name, where the first of them stood. Made after Keep has
 // split the findings, so that a hook kept alone leaves the row and its number.
-export function groupHooks(findings: Finding[]): Finding[] {
-  const byScript = Map.groupBy(findings.filter((f) => f.script), (f) => f.script!.as)
+export function groupHooks(findings: Finding[], shares: (f: Finding) => boolean = () => true): Finding[] {
+  const byScript = Map.groupBy(findings.filter((f) => f.script && shares(f)), (f) => f.script!.as)
   return findings.flatMap((f) => {
-    const own = f.script ? byScript.get(f.script.as)! : []
+    const own = (f.script && shares(f) && byScript.get(f.script.as)) || []
     if (own.length < 2) return [f]
     return own[0] === f ? [scriptRow(own)] : []
   })
@@ -327,10 +327,11 @@ export const storedId = ({ keep }: Finding) => (keep.mark === null ? keep.as : `
 
 // The ids a finding is kept under: more than one when it was kept again after it had grown.
 export function keptAs({ keep, script, members }: Finding, kept: string[]): string[] {
-  if (members) return [...new Set(members.flatMap((m) => keptAs(m, kept)))]
+  // A row is kept by its script alone: a hook that was also kept by itself stays kept, as before the row was.
+  if (members) return [...new Set(members.flatMap((m) => (m.script ? marksOf(m.script, kept) : [])))]
   return [...marksOf(keep, kept), ...(script ? marksOf(script, kept) : [])]
 }
-// Kept together with every hook that calls its script, so it cannot come back alone.
+// Kept together with every hook that calls its script. In Kept only these share a row, so that the row comes back in one step.
 export const keptByScript = ({ script }: Finding, kept: string[]) => script !== undefined && marksOf(script, kept).length > 0
 
 function marksOf(keep: KeepId, kept: string[]): string[] {

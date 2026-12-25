@@ -58,7 +58,6 @@ interface RowProps {
   agentName: (id: string) => string
   busy: boolean
   canKeep: boolean
-  tied: (finding: Finding) => boolean // kept with its whole script, so not to be freed alone
   short: (text: string) => string
   onOpen: (finding: Finding) => void
   onKeep: (finding: Finding) => void // or stop keeping it
@@ -67,7 +66,7 @@ interface RowProps {
 
 // `member`: a hook in the opened row of its missing script, which says once what is wrong with all of them.
 function Row({ finding: f, member = false, open = false, onToggle, ...rest }: RowProps & { finding: Finding; member?: boolean; open?: boolean; onToggle?: () => void }) {
-  const { kept, agentName, busy, canKeep, tied, short, onOpen, onKeep, onRemove } = rest
+  const { kept, agentName, busy, canKeep, short, onOpen, onKeep, onRemove } = rest
   const Kind = KIND_ICON[f.kind]
   const State = f.state.icon === 'count' ? Kind : STATE_ICON[f.state.icon]
   const said = member ? `${saidName(f)} on ${f.name}` : f.name
@@ -115,7 +114,7 @@ function Row({ finding: f, member = false, open = false, onToggle, ...rest }: Ro
           )}
         </span>
         <span className={cn(ACTS, 'flex items-center justify-end gap-1 text-muted-foreground')}>
-          {canKeep && !(member && tied(f)) && (kept ? <Act label={`Stop Keeping ${said}`} hint="Stop Keeping" icon={<Undo2 />} busy={busy} onClick={() => onKeep(f)} /> : <Act label={`Keep ${said}`} hint="Keep: take it off the list" icon={<Check />} busy={busy} onClick={() => onKeep(f)} />)}
+          {canKeep && !(member && kept) && (kept ? <Act label={`Stop Keeping ${said}`} hint="Stop Keeping" icon={<Undo2 />} busy={busy} onClick={() => onKeep(f)} /> : <Act label={`Keep ${said}`} hint="Keep: take it off the list" icon={<Check />} busy={busy} onClick={() => onKeep(f)} />)}
           {(f.members ?? [f]).some((m) => m.hook && canRemoveHook(m.hook)) && <Act label={`Remove ${said}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(f)} />}
           {f.members ? (
             <ChevronDown className={cn('size-3.5 shrink-0', open && 'rotate-180')} strokeWidth={1.75} aria-hidden />

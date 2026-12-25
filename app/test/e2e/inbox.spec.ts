@@ -182,16 +182,19 @@ test('keeps a missing script with every hook that calls it, or one hook of it al
   await expect(page.locator('[data-slot="sidebar-menu-badge"]')).toHaveText(String(all - 1))
   expect(kept()).toHaveLength(2)
 
+  await expect(button('Kept 1')).toBeVisible()
   await button('Kept 1').click()
   await expect(row(REPEATED)).toContainText('Called by 12 hooks')
   await button(REPEATED).click()
   await expect(hooks).toHaveCount(12)
   await expect(hooks.getByRole('button', { name: /^Stop Keeping/ })).toHaveCount(0) // they come back together
   await button(`Stop Keeping ${REPEATED}`).click()
-  await expect(button('Kept')).toBeVisible()
+  await expect(hooks).toHaveCount(0)
+  await expect(row(REPEATED)).toContainText('Called when a session starts') // kept by itself before, so still kept
+  await expect(button('Kept 1')).toBeVisible()
+  expect(kept()).toHaveLength(1)
   await button('Open').click()
-  await expect(row(REPEATED).first()).toContainText('Called by 12 hooks')
-  expect(kept()).toHaveLength(0)
+  await expect(row(REPEATED).first()).toContainText('Called by 11 hooks')
 })
 
 test('removes every hook of a missing script that Winch may change, and Undo puts them back', async () => {
@@ -203,6 +206,8 @@ test('removes every hook of a missing script that Winch may change, and Undo put
   await button(`Remove ${REPEATED}…`).click()
   const dialog = page.getByRole('alertdialog')
   await expect(dialog).toContainText('Remove 8 hooks?')
+  await expect(dialog).toContainText('4 more stay, in files Winch does not change.')
+  await expect(dialog.getByRole('listitem').first()).toContainText('--pane 1')
   await dialog.getByRole('button', { name: 'Remove' }).click()
   await expect(row(REPEATED)).toContainText('Called by 4 hooks, but its 2 files are missing')
   await expect(row(REPEATED)).toContainText('2 projects')
@@ -211,6 +216,21 @@ test('removes every hook of a missing script that Winch may change, and Undo put
   await button('Undo').click()
   await expect(row(REPEATED)).toContainText('Called by 12 hooks')
   expect(readFileSync(file, 'utf8')).toBe(before)
+})
+
+test('moves the focus to the hook that is left when an opened script loses one of two', async () => {
+  const file = join(home.dir, '.claude', 'settings.json')
+  const config = JSON.parse(readFileSync(file, 'utf8'))
+  const command = `sh '${join(home.dir, 'gone', 'pair.sh')}'`
+  config.hooks.SessionStart.push({ hooks: [{ type: 'command', command }] })
+  config.hooks.Stop.push({ hooks: [{ type: 'command', command }] })
+  writeFileSync(file, JSON.stringify(config))
+  await open()
+  await button('pair.sh').press('Enter')
+  await button('Keep pair.sh on Stop').focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('list', { name: 'Hooks that call pair.sh' })).toHaveCount(0)
+  await expect(button('pair.sh')).toBeFocused()
 })
 
 test('says that nothing needs you only when everything was read', async () => {

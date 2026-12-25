@@ -8,7 +8,7 @@ import { Note, Notices, sentence } from '../equipment/page-parts'
 import { RemoveDeadDialog, RemoveHookDialog } from '../hooks/HookDialogs'
 import { hookNames, idsOf, removableDead, type HookRow } from '../hooks/hook-rows'
 import type { Loadout } from '../loadout'
-import { countJobs, JOBS, jobHint, keptAs, keptByScript, saidName, storedId, type Finding, type Job, type Target } from './inbox-rows'
+import { countJobs, JOBS, jobHint, keptAs, saidName, storedId, type Finding, type Job, type Target } from './inbox-rows'
 import { InboxList } from './InboxList'
 import type { Inbox } from './use-inbox'
 
@@ -55,7 +55,10 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
     place.current = null
   }, [inbox.busy])
   const hold = () => {
-    const own = document.activeElement?.closest('[data-finding]')?.querySelector('[data-open]')
+    const row = document.activeElement?.closest('[data-finding]')
+    const script = row?.parentElement?.closest('[data-finding]')
+    // With one of its two hooks gone, an opened script is a plain row again.
+    const own = (script?.querySelectorAll('[data-finding]').length === 2 ? script : row)?.querySelector('[data-open]')
     const at = own ? [...(content.current?.querySelectorAll('[data-open]') ?? [])].indexOf(own) : -1
     place.current = at < 0 ? null : at
   }
@@ -70,10 +73,10 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
     setRemoving(null)
     void loadout.write('loadout.removeMany', { ids: idsOf(hook, agents) }, hookNames([hook]))
   }
-  const removeAll = (hooks: HookRow[]) => {
+  const removeAll = (hooks: HookRow[], name: string) => {
     setRemoving(null)
     // `dead`: the core refuses when a script is back since the list was read.
-    void loadout.write('loadout.removeMany', { ids: hooks.flatMap((r) => idsOf(r, r.members.map((m) => m.cli))), dead: true }, hookNames(hooks))
+    void loadout.write('loadout.removeMany', { ids: hooks.flatMap((r) => idsOf(r, r.members.map((m) => m.cli))), dead: true }, hooks.length === 1 ? name : `${name}, ${hooks.length} hooks`)
   }
 
   // A 0 is said only where everything behind it was read; of what was kept, where the Keep list was.
@@ -140,7 +143,6 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
                   agentName={(id) => loadout.registry.find((a) => a.id === id)?.name ?? id}
                   busy={inbox.busy}
                   canKeep={inbox.canKeep}
-                  tied={(f) => view === 'kept' && keptByScript(f, inbox.keptIds)}
                   short={short}
                   onOpen={(f) => onOpen(f.target)}
                   onKeep={(f) => void keep(f)}
@@ -157,7 +159,7 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
         </div>
       </div>
       {going && <RemoveHookDialog row={going} asked={[]} busy={inbox.busy} short={short} onClose={() => setRemoving(null)} onRemove={(ids) => remove(going, ids)} />}
-      {goingAll.length > 0 && <RemoveDeadDialog rows={goingAll} busy={inbox.busy} short={short} onClose={() => setRemoving(null)} onRemove={() => removeAll(goingAll)} />}
+      {goingAll.length > 0 && <RemoveDeadDialog rows={goingAll} left={asked!.members!.length - goingAll.length} busy={inbox.busy} short={short} onClose={() => setRemoving(null)} onRemove={() => removeAll(goingAll, asked!.name)} />}
     </>
   )
 }
