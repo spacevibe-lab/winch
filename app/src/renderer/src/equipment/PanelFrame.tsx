@@ -7,11 +7,12 @@ export const readOnlyText = (readOnly: 'plugin' | 'project' | null, why: string)
   readOnly ? `Read-only: it belongs to a ${readOnly}.` : `Cannot be removed: ${why}`
 
 // The selected row's panel: docked on the right of a wide page, laid over the list on a narrow one.
-export function PanelFrame({ name, mono = false, removeBlocked, busy, onClose, onRemove, children }: {
+export function PanelFrame({ name, mono = false, removeBlocked, busy, writing = busy, onClose, onRemove, children }: {
   name: string
   mono?: boolean // the name is a file or a command
   removeBlocked?: string | null // the sentence that says why Remove is not offered; null when it is
-  busy: boolean
+  busy: boolean // the controls are off
+  writing?: boolean // they are off for a write, not only while the list is read again
   onClose: () => void
   onRemove?: () => void // nothing here can be removed without it, so there is no footer
   children: ReactNode
@@ -22,8 +23,8 @@ export function PanelFrame({ name, mono = false, removeBlocked, busy, onClose, o
   // has ended: the panel takes it before that frame, so where the focus ends does not depend on it.
   useLayoutEffect(() => {
     const at = document.activeElement
-    if (at?.matches(':disabled') ? panel.current?.contains(at) : !busy && at === document.body) panel.current?.focus({ preventScroll: true })
-  }, [busy])
+    if (at?.matches(':disabled') ? writing && panel.current?.contains(at) : !busy && at === document.body) panel.current?.focus({ preventScroll: true })
+  }, [busy, writing])
   // A toast that closes takes the focus with it, to the page itself; Escape has to work from there too.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && document.activeElement === document.body && onClose()
