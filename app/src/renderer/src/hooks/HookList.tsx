@@ -27,12 +27,13 @@ const ACTIONS = 'hidden w-14 shrink-0 @[880px]/list:flex'
 
 function ProblemsCell({ row }: { row: HookRow }) {
   const errors = weekErrors(row)
+  const scanning = row.slots.some((s) => holds(s) && s.cell.state === 'scanning')
   const gone = row.missingScripts.length > 0
   return (
     <span className={cn(PROBLEMS, 'flex flex-wrap items-center gap-x-3')}>
       {errors > 0 && <Short icon={<TriangleAlert className="text-warn" />} hint={`${errorText(errors)} in ${weekRuns(row)} runs, last 7 days`}>{`${compact.format(errors)} / ${compact.format(weekRuns(row))}`}</Short>}
       {gone && <Short icon={<FileX className="text-warn" />} hint={row.missingScripts.length === 1 ? 'Its script is missing' : 'Its scripts are missing'}>Missing</Short>}
-      {errors === 0 && !gone && (countedCell(row) ? <Short hint="No errors in 7 days" muted>0</Short> : <Short hint="Errors are unmeasurable" muted>n/a</Short>)}
+      {errors === 0 && !gone && (scanning ? <Short hint="Scanning the session logs" muted>…</Short> : countedCell(row) ? <Short hint="No errors in 7 days" muted>0</Short> : <Short hint="Errors are unmeasurable" muted>n/a</Short>)}
     </span>
   )
 }
@@ -90,6 +91,7 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
           <div key={event} role="group" aria-labelledby={`event-${event}`}>
             <div id={`event-${event}`} className="flex items-baseline gap-2 px-3 pb-1.5">
               <span className={GROUP_TITLE}>{event}</span>
+              <span className="text-muted-foreground tabular-nums">{own.length}</span>
               <span className="truncate text-xs text-muted-foreground">{eventText(event)}</span>
             </div>
             {own.map((row) => {
@@ -111,7 +113,7 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
                     <span className="flex items-center gap-2">
                       <span className="truncate font-mono text-xs" title={row.name}>{row.name}</span>
                       {row.matcher && (
-                        <span className="flex h-5 max-w-1/2 shrink-0 items-center rounded-sm border border-input px-1.5 font-mono text-2xs text-muted-foreground" title={`Matcher: ${row.matcher}`}>
+                        <span className={cn('flex h-5 items-center rounded-sm border border-input px-1.5 font-mono text-2xs text-muted-foreground', row.matcher.length > 6 ? 'min-w-12 shrink-[20]' : 'shrink-0')} title={`Matcher: ${row.matcher}`}>
                           <span className="truncate">{row.matcher}</span>
                         </span>
                       )}
@@ -119,7 +121,7 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
                     </span>
                     <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                       {from && <SourceIcon source={hookSource(row)} className="size-3" />}
-                      <span className="truncate">{[from, command !== row.name && command].filter(Boolean).join(' · ') || 'Global'}</span>
+                      <span className="truncate" title={command}>{[from, command !== row.name && command].filter(Boolean).join(' · ') || 'Global'}</span>
                     </span>
                   </span>
                   <span className={cn(RUNS, 'flex items-center gap-2')}>
