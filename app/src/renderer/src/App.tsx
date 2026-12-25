@@ -11,6 +11,7 @@ import { LimitsPage } from './limits/LimitsPage'
 import { useLoadout } from './loadout'
 import { ALL_PAGES, type PageKey } from './pages'
 import { RulesPage } from './rules/RulesPage'
+import { SettingsPage } from './settings/SettingsPage'
 import { AppSidebar } from './Sidebar'
 import { StoragePage } from './storage/StoragePage'
 
@@ -69,6 +70,8 @@ export function App() {
             <ActivityPage agents={loadout.registry} hooks={loadout.rows?.hooks} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'storage' ? (
             <StoragePage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} onOpenActivity={() => setPage('activity')} />
+          ) : page === 'settings' ? (
+            <SettingsPage loadout={loadout} identity={core.kind === 'ready' ? core.identity : null} now={now} />
           ) : (
             <>
               <PageHeader page={page} />
