@@ -43,6 +43,7 @@ export function McpList({ rows: sorted, projects, selected, sort, now, busy, sho
   }, [selected])
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.target !== e.currentTarget && (e.key === 'Enter' || e.key === ' ')) return // they press the button in the row
     const to = { ArrowDown: Math.min(cursor + 1, rows.length - 1), ArrowUp: Math.max(cursor - 1, 0), Enter: cursor, ' ': cursor, Home: 0, End: rows.length - 1 }[e.key]
     if (e.key === 'Escape') onSelect(null)
     if (to === undefined) return

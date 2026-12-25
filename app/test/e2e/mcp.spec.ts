@@ -196,7 +196,7 @@ test('keeps the rows in place under a still pointer, and the panel on a row that
   await expect(row('linear')).toHaveCount(0)
 })
 
-test('keeps the rows in place while the arrow keys go through them', async () => {
+for (const key of ['Home', 'Enter']) test(`keeps the rows in place while the keys go through them, from ${key}`, async () => {
   // A core that starts the scan of the logs late and answers everything else at once: the page waits for its own read.
   const late = join(home.dir, 'late-core')
   writeFileSync(late, `#!${process.execPath}
@@ -216,7 +216,7 @@ core.on('exit', (code) => process.exit(code ?? 1))
   await page.getByRole('button', { name: /^Sort by Last used/ }).click()
   await page.mouse.move(5, 5) // off the list, which would hold the rows too
   await page.getByRole('listbox').focus()
-  await page.keyboard.press('Home')
+  await page.keyboard.press(key)
   const before = await order()
   await expect(page.getByText('Scanning logs…')).toBeVisible()
   await expect(page.getByText('Logs scanned just now')).toBeVisible({ timeout: 20_000 })

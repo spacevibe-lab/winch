@@ -6,7 +6,8 @@ const MOVES = ['ArrowDown', 'ArrowUp', 'Home', 'End']
 // write may move its rows, because the next click would land on another row than the one aimed at, and the next key would
 // skip the rows that moved past the selected one. The keys hold it until the focus leaves, a click takes over or Escape.
 // `track` is the ref of the element around the list, and `left` changes when a hand lets go, to draw the list anew.
-export function useHands() {
+// `enterSelects` says that Enter and Space select a row of this list too.
+export function useHands({ enterSelects = false } = {}) {
   const list = useRef<HTMLDivElement>(null)
   const byKeys = useRef(false)
   const [left, setLeft] = useState(0)
@@ -22,8 +23,7 @@ export function useHands() {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as Element
       if (!target.closest('[role="listbox"]')) return // a header's keys move no selection
-      // Enter and Space select on the list itself (MCP servers); on a logo in it they press the logo.
-      if (MOVES.includes(e.key) || (['Enter', ' '].includes(e.key) && target.role === 'listbox')) byKeys.current = true
+      if (MOVES.includes(e.key) || (enterSelects && ['Enter', ' '].includes(e.key) && target.role === 'listbox')) byKeys.current = true
       else if (e.key === 'Escape') letGo()
     }
     list.current = el
@@ -39,7 +39,7 @@ export function useHands() {
       el.removeEventListener('focusout', letGo)
       el.removeEventListener('pointerdown', letGo)
     }
-  }, [])
+  }, [enterSelects])
   const holding = useCallback(() => byKeys.current || (list.current?.matches(':hover') ?? false), [])
   return { track, left, holding }
 }
