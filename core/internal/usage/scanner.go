@@ -186,12 +186,12 @@ func scanFile(ctx context.Context, t target, stamp, fallbackDay string, maxLine 
 	if readErr != nil {
 		return cachedFile{}, false, ctx.Err()
 	}
-	return cachedFile{V: ScanVersion, Stamp: stamp, CLI: t.cli, Session: sessionID(t.path), First: first, Rec: rec}, true, nil
+	return cachedFile{V: ScanVersion, Stamp: stamp, CLI: t.cli, Session: SessionID(t.path), First: first, Rec: rec}, true, nil
 }
 
-// sessionID: a subagent log belongs to the session of the folder that holds subagents/; any other log is its
+// SessionID is the session a log belongs to: a subagent log belongs to the session of the folder that holds subagents/; any other log is its
 // own session.
-func sessionID(path string) string {
+func SessionID(path string) string {
 	parts := strings.Split(filepath.ToSlash(path), "/")
 	for i := len(parts) - 1; i > 0; i-- {
 		if parts[i] == "subagents" {

@@ -24,7 +24,7 @@ func tokenText(d float64) string {
 
 // codexUsage adds a token_count row's usage to the model. A row copied from the parent of a fork (copied) is the
 // parent's usage: it moves the running total and the totals seen, and adds nothing.
-func codexUsage(st *logState, info jv, model string, copied bool) {
+func codexUsage(st *logState, info jv, model string, at float64, copied bool) {
 	u := info.field("total_token_usage")
 	if !u.truthy() {
 		return
@@ -57,10 +57,9 @@ func codexUsage(st *logState, info jv, model string, copied bool) {
 	}
 	metric, _ := st.metrics.Get(model)
 	// Codex input includes cached tokens and output includes reasoning tokens.
-	metric.Input += math.Max(0, delta.input-delta.cacheRead)
-	metric.CacheRead += delta.cacheRead
-	metric.Output += delta.output
-	st.metrics.Set(model, metric)
+	added := usage{Input: math.Max(0, delta.input-delta.cacheRead), CacheRead: delta.cacheRead, Output: delta.output}
+	st.metrics.Set(model, addUsage(metric, added))
+	st.used(model, "", at, added)
 	st.cumulative = &total
 }
 
@@ -250,7 +249,7 @@ func foldCodexLine(st *logState, line []byte) {
 				st.firstPrompt = cleanTitle(message)
 			}
 		case "token_count":
-			codexUsage(st, p.field("info"), st.model, false)
+			codexUsage(st, p.field("info"), st.model, at, false)
 		}
 	case "response_item":
 		codexResponse(st, p, at)
@@ -281,7 +280,7 @@ func foldCodexCopied(st *logState, line []byte) {
 		}
 	case "event_msg":
 		if t, _ := p.field("type").str(); t == "token_count" {
-			codexUsage(st, p.field("info"), st.model, true)
+			codexUsage(st, p.field("info"), st.model, timestampOf(r), true)
 		}
 	}
 }

@@ -52,6 +52,8 @@ var AllMethods = []string{
 	"rules.removeMany",
 	"rules.check",
 	"limits.read",
+	"tokens.scan",
+	"tokens.query",
 	"findings.kept",
 	"findings.keep",
 	"findings.unkeep",

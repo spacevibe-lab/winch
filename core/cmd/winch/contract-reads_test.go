@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -138,6 +139,53 @@ func readCases(t *testing.T) {
 			t.Fatalf("the fixture home gave %d items and %d hooks", len(rows.Items), len(rows.Hooks))
 		}
 		c.finish("usage_scan_progress")
+	})
+
+	t.Run("tokens_scan_then_query", func(t *testing.T) {
+		c := startCore(t, shippedBin)
+		log := filepath.Join(c.home, ".claude", "projects", "work", "session.jsonl")
+		if err := os.MkdirAll(filepath.Dir(log), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(log, []byte(`{"type":"assistant","timestamp":"2026-01-02T03:04:05Z","cwd":"/work","message":{"id":"m","model":"m","usage":{"input_tokens":5}}}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c.initialize()
+		for i, params := range []string{`{"days":0,"timeZone":"UTC"}`, `{"days":30,"timeZone":"Mars/Base"}`} {
+			if got := c.status(c.call(fmt.Sprintf(`"bad%d"`, i), "tokens.query", params)); got != 400 {
+				t.Fatalf("%s: status %d", params, got)
+			}
+		}
+		c.wantError(c.call("3", "tokens.query", `{"days":30,"offset":7}`), -32602)
+		type answer struct {
+			ScannedAt *float64          `json:"scannedAt"`
+			Days      []json.RawMessage `json:"days"`
+			Projects  []json.RawMessage `json:"projects"`
+		}
+		var before, after answer
+		decodeInto(t, c.ok(c.call("4", "tokens.query", `{"days":30,"timeZone":"UTC"}`)), &before)
+		if before.ScannedAt != nil || len(before.Days) != 30 || before.Projects == nil {
+			t.Fatalf("before a scan: %+v", before)
+		}
+		c.send(request("5", "tokens.scan", `{}`))
+		notes := 0
+		for {
+			line := c.recv()
+			if strings.Contains(line, `"method":"tokens/progress"`) {
+				notes++
+				continue
+			}
+			var res struct{ Logs, Read int }
+			decodeInto(t, c.ok(parseReply(t, line)), &res)
+			if notes == 0 || res.Logs != 1 || res.Read != 1 {
+				t.Fatalf("%d notes, %+v", notes, res)
+			}
+			break
+		}
+		decodeInto(t, c.ok(c.call("6", "tokens.query", `{"days":30,"timeZone":"UTC"}`)), &after)
+		if after.ScannedAt == nil {
+			t.Fatal("a finished scan is not reported")
+		}
 	})
 
 	t.Run("clis_registry", func(t *testing.T) {

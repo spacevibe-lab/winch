@@ -19,6 +19,8 @@ import { RulesPage } from './rules/RulesPage'
 import { SettingsPage } from './settings/SettingsPage'
 import { AppSidebar } from './Sidebar'
 import { StoragePage } from './storage/StoragePage'
+import { UsagePage } from './usage/UsagePage'
+import { useTokenScan } from './usage/use-usage'
 
 type CoreState = { kind: 'starting' } | { kind: 'ready'; identity: AppIdentity } | { kind: 'failed'; message: string }
 
@@ -28,6 +30,7 @@ export function App() {
   const [core, setCore] = useState<CoreState>({ kind: 'starting' })
   const [now, setNow] = useState(() => new Date())
   const loadout = useLoadout()
+  const tokenScan = useTokenScan(loadout.scannedAt)
   const inbox = useInbox(loadout, page === 'inbox', now)
   const setPage = useCallback((next: PageKey) => {
     setTarget(null)
@@ -83,6 +86,8 @@ export function App() {
             <McpPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} onOpenRules={() => setPage('rules')} />
           ) : page === 'limits' ? (
             <LimitsPage start={target?.page === 'limits' ? target.filter : undefined} />
+          ) : page === 'usage' ? (
+            <UsagePage scan={tokenScan} registry={loadout.registry} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'rules' ? (
             <RulesPage start={target?.page === 'rules' ? target.selected : undefined} loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'activity' ? (

@@ -11,6 +11,7 @@ import { mcpStates } from './mcp.states'
 import { rulesStates } from './rules.states'
 import { settingsStates } from './settings.states'
 import { storageStates } from './storage.states'
+import { usageStates } from './usage.states'
 
 export interface State {
   name: string
@@ -30,4 +31,4 @@ export interface PageStates {
   moving: (page: Page) => Locator[] // changes with the date; covered in the approved pictures
 }
 
-export const PAGES: Record<string, PageStates> = { activity: activityStates, agents: agentsStates, skills: skillsStates, subagents: subagentsStates, hooks: hooksStates, inbox: inboxStates, limits: limitsStates, mcp: mcpStates, rules: rulesStates, settings: settingsStates, storage: storageStates }
+export const PAGES: Record<string, PageStates> = { activity: activityStates, agents: agentsStates, skills: skillsStates, subagents: subagentsStates, hooks: hooksStates, inbox: inboxStates, limits: limitsStates, mcp: mcpStates, rules: rulesStates, settings: settingsStates, storage: storageStates, usage: usageStates }

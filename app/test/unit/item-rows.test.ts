@@ -10,6 +10,7 @@ import {
   holds,
   measuredCount,
   lastUsed,
+  placesOf,
   planRemoval,
   shortAge,
   shortPath,
@@ -230,9 +231,11 @@ describe('filters', () => {
     expect(sortRows(rows, { by: 'name', dir: 'asc' }, NOW).map((r) => r.name)).toEqual(['alone', 'both', 'fresh'])
     expect(sortRows(rows, { by: 'lastUsed', dir: 'desc' }, NOW)[0].name).toBe('both')
   })
-  it('sorts by the sessions of one agent, and an agent without the item goes last', () => {
-    const by = (agent: string) => sortRows(rows, { by: 'sessions', agent, dir: 'desc' }, NOW).at(-1)!.name
-    expect([by('claude'), by('codex')]).toEqual(['fresh', 'alone'])
+  it('sorts by the sessions of all agents together, and what has no number last', () => {
+    const cells = (claude: ItemCell, codex: ItemCell) => ({ claude, codex })
+    const two = (name: string, claude: ItemCell, codex: ItemCell) => [item(name, 'claude', cells(claude, codex)), item(name, 'codex', cells(claude, codex))]
+    const all = rowsOf(loadout([...two('split', ran(5, null), ran(6, null)), ...two('one', ran(10, null), ran(0, null)), ...two('none', ran(0, null), ran(0, null)), ...two('a', { state: 'scanning' }, { state: 'scanning' })]))
+    expect(sortRows(all, { by: 'sessions', dir: 'desc' }, NOW).map((r) => r.name)).toEqual(['split', 'one', 'none', 'a'])
   })
 })
 
@@ -396,5 +399,47 @@ describe('what a click on a logo does', () => {
     expect(toggles([plugin]).claude).toEqual({ does: 'none', why: 'Read-only: it belongs to a plugin' })
     const project = claude({ removable: false, scope: 'project', project: '/h/work/acme', folder: '/h/work/acme/.claude/skills' })
     expect(toggles([project]).claude).toEqual({ does: 'none', why: 'Read-only: it belongs to a project' })
+  })
+})
+
+describe('placesOf', () => {
+  // One letter per agent: a figure is one that has it with that many sessions, "-" lacks it, "?" is not known, "x" is not read.
+  const places = (...marks: (number | '-' | '?' | 'x')[]) =>
+    placesOf(marks.map((m, i) => ({
+      agent: { id: `a${i}`, name: `A${i}`, supports },
+      state: typeof m === 'number' ? 'has' : m === '-' ? 'missing' : m === '?' ? 'unknown' : 'notRead',
+      cell: typeof m === 'number' ? ran(m, null) : missing,
+      copyTo: m === '-' ? '/h' : null,
+    })))
+  const drawn = (at: 'narrow' | 'wide', ...marks: Parameters<typeof places>) => places(...marks).filter((p) => p[at]).map((p) => p.agent)
+
+  it('puts the most used first, then who lacks it, and leaves out an agent that is not read', () => {
+    expect(places('-', 4, 'x', '?', 90).map((p) => [p.agent, p.figure])).toEqual([['a4', true], ['a1', true], ['a0', false], ['a3', false]])
+  })
+  it('draws every agent while there is room', () => {
+    for (const marks of [[1, 2], [1, '-'], [1, '-', '-', '-', '-'], [1, 2, '-', '-']] as Parameters<typeof places>[]) {
+      expect(drawn('narrow', ...marks)).toHaveLength(marks.length)
+      expect(drawn('wide', ...marks)).toHaveLength(marks.length)
+    }
+  })
+  it('keeps three figures in a wide list and two in a narrow one, and still offers an agent that lacks it', () => {
+    expect(drawn('wide', 5, 4, 3, 2, 1)).toEqual(['a0', 'a1', 'a2'])
+    expect(drawn('narrow', 5, 4, 3, 2, 1)).toEqual(['a0', 'a1'])
+    expect(drawn('wide', 5, 4, 3, 2, '-')).toEqual(['a0', 'a1', 'a2', 'a4'])
+    expect(drawn('narrow', 5, 4, 3, '-', '-')).toEqual(['a0', 'a1', 'a3'])
+  })
+  it('gives the last place to an agent that can be given the item', () => {
+    expect(drawn('narrow', 5, 4, 3, '?', '-')).toEqual(['a0', 'a1', 'a4'])
+  })
+  it('never draws more than fits, up to the ten agents of the target', () => {
+    for (let has = 0; has <= 10; has++) for (let lacks = 0; has + lacks <= 10; lacks++) {
+      const marks = [...Array(has).fill(1), ...Array(lacks).fill('-')]
+      for (const [at, room, figure] of [['wide', 304, 80], ['narrow', 208, 72]] as const) {
+        const shown = places(...marks).filter((p) => p[at])
+        const width = shown.reduce((sum, p) => sum + (p.figure ? figure : 32), 0) + (shown.length < marks.length ? 32 : 0) - 8
+        expect(width, `${has} have it, ${lacks} lack it, ${at}`).toBeLessThanOrEqual(room)
+      }
+      expect(places(...marks).every((p) => p.wide || !p.narrow)).toBe(true) // a narrow list draws no more than a wide one
+    }
   })
 })
