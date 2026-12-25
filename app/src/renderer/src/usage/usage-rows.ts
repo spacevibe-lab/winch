@@ -21,6 +21,9 @@ export function costHint(row: UsageAmount): string {
   return `Estimated ${money(row.usd)}${row.unpricedTokens > 0 ? `, without ${amount(row.unpricedTokens)} tokens that have no known price` : ''}`
 }
 
+// The most expensive first, and what has no price last, by its tokens.
+export const byCost = <A extends UsageAmount>(parts: A[]): A[] => [...parts].sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || b.tokens - a.tokens)
+
 export const valueOf = (row: UsageAmount, measure: Measure): number => (measure === 'cost' ? (row.usd ?? 0) : row[measure])
 
 export function valueText(row: UsageAmount, measure: Measure): string {

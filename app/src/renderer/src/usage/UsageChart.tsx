@@ -52,7 +52,7 @@ export function UsageChart({ days, since, measure, label, agents }: { days: Usag
         <div className="mt-2 flex">
           {days.map((d, i) => (
             <span key={d.key} className="relative h-4 flex-1">
-              {labelled(i, days.length) && <span className={cn('absolute whitespace-nowrap', days.length > 7 && i === days.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2')}>{dayName(d.key)}</span>}
+              {labelled(i, days.length) && <span className={cn('absolute whitespace-nowrap', days.length > 7 && i === days.length - 1 ? '-right-2' : 'left-1/2 -translate-x-1/2')}>{dayName(d.key)}</span>}
             </span>
           ))}
         </div>

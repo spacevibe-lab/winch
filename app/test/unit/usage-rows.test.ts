@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { age, costHint, dayName, labelled, matching, money, nameOf, ticks, tickText, valueText } from '../../src/renderer/src/usage/usage-rows'
+import { age, byCost, costHint, dayName, labelled, matching, money, nameOf, ticks, tickText, valueText } from '../../src/renderer/src/usage/usage-rows'
 import type { UsageRow } from '../../src/shared/wire'
 
 const row = (over: Partial<UsageRow> = {}): UsageRow => ({ key: 'k', name: 'acme', path: '/w/acme', usd: 12, tokens: 1_200_000, unpricedTokens: 0, sessions: 2, clis: [], lastAt: null, ...over })
@@ -42,6 +42,11 @@ it('writes a day without moving it to another time zone, and an age in one unit'
   expect(dayName('2026-12-24')).toBe('Dec 24')
   const min = 60_000
   expect([0, 5 * min, 90 * min, 49 * 60 * min].map((ms) => age(1e12 - ms, 1e12))).toEqual(['Now', '5m', '1h', '2d'])
+})
+
+it('puts the agent that cost the most first, and one without a price after every cost', () => {
+  const part = (cli: string, usd: number | null, tokens: number) => ({ cli, usd, tokens, unpricedTokens: 0, sessions: 1 })
+  expect(byCost([part('a', null, 5), part('b', 0, 1), part('c', null, 9), part('d', 7, 1)]).map((p) => p.cli)).toEqual(['d', 'b', 'c', 'a'])
 })
 
 it('filters by what a row shows', () => {

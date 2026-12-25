@@ -1,8 +1,9 @@
 // The Usage page of the built app on a synthetic home (US1): the core's own scan, history and query.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
+import { fiveAgentsCore } from '../five-agents-core'
 import { launchApp } from '../launch'
 import { clearLogs, writeClaudeUse, writeCodexUse } from '../usage-home'
 
@@ -14,8 +15,8 @@ let page: Page
 const figure = (name: string | RegExp) => page.getByRole('group', { name: 'Summary' }).getByRole('button', { name })
 const row = (key: string) => page.locator(`[data-usage="${key}"]`)
 
-async function open(title = 'Usage') {
-  app = await launchApp(home.env)
+async function open(title = 'Usage', core?: string) {
+  app = await launchApp(home.env, { core })
   page = await app.firstWindow()
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Usage', { exact: true }) }).click()
   await expect(page.locator('main h1')).toHaveText(title)
@@ -70,6 +71,24 @@ test('keeps the history when the logs are gone', async () => {
   clearLogs(home)
   await open()
   await expect(figure('Tokens: 3.5M')).toBeVisible()
+})
+
+test('keeps one column however many agents there are, and names the rest in the hint of "+N"', async () => {
+  const core = join(home.dir, 'five-agents-core')
+  writeFileSync(core, fiveAgentsCore)
+  chmodSync(core, 0o755)
+  await open('Usage', core)
+  await page.setViewportSize({ width: 1280, height: 1024 })
+  const first = page.locator('[data-usage]').first()
+  await expect(page.getByRole('columnheader')).toHaveText([/^Project/, /^Est. cost/, 'Agents', 'Tokens', 'Last used'])
+  await expect(first.locator('[data-agent]:visible')).toHaveCount(3)
+  await first.getByText('+2', { exact: true }).hover()
+  const hint = page.locator('[data-slot="tooltip-content"][data-open]')
+  await expect(hint).toContainText(/Cursor CLI\$/)
+  await expect(hint).toContainText(/Qwen Code\$/)
+  await page.setViewportSize({ width: 960, height: 600 })
+  await expect(first.locator('[data-agent]:visible')).toHaveCount(2)
+  await expect(first.getByText('+3', { exact: true })).toBeVisible()
 })
 
 test('shows no figure when the history is empty', async () => {

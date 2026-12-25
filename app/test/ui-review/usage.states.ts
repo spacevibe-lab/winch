@@ -1,5 +1,6 @@
 // The Usage page (US1) in every state a person can meet.
 import { expect } from '@playwright/test'
+import { fiveAgentsCore } from '../five-agents-core'
 import { clearLogs, writeEdgeUsage, writeTypicalUsage } from '../usage-home'
 import type { PageStates } from './states'
 
@@ -15,6 +16,8 @@ export const usageStates: PageStates = {
       await page.locator('[data-day]').nth(13).hover()
       await expect(page.locator('[data-slot="tooltip-content"]')).toBeVisible()
     } },
+    { name: 'five-agents', about: 'five agents: three costs and "+N" in a row', home: writeTypicalUsage, core: fiveAgentsCore },
+    { name: 'five-agents-small', about: 'the same in the smallest window: two costs and "+N"', size: [960, 600], home: writeTypicalUsage, core: fiveAgentsCore, go: (page) => page.locator('[data-usage]').last().scrollIntoViewIfNeeded() },
     { name: 'models', about: 'by model, the tokens in the chart', home: writeTypicalUsage, go: async (page) => {
       await page.getByRole('button', { name: 'Models' }).click()
       await page.getByRole('button', { name: /^Tokens/ }).click()
