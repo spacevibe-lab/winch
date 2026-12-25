@@ -47,20 +47,23 @@ export function InboxPage({ inbox, loadout, now, home, onOpen }: { inbox: Inbox;
   }, [removing, asking])
 
   // A write turns off the button that had the focus, and its row leaves: the focus goes on to the row that takes its place.
-  const place = useRef<number | null>(null)
+  const place = useRef<{ at: number; left: string | undefined } | null>(null)
   useEffect(() => {
     if (inbox.busy || place.current === null) return
-    const buttons = content.current?.querySelectorAll<HTMLElement>('[data-open]') ?? []
-    if (document.activeElement === document.body) buttons[Math.min(place.current, buttons.length - 1)]?.focus()
+    const { at, left } = place.current
+    const buttons = [...(content.current?.querySelectorAll<HTMLElement>('[data-open]') ?? [])]
+    const next = buttons.find((b) => left !== undefined && b.closest<HTMLElement>('[data-finding]')?.dataset.finding === left) ?? buttons[Math.min(at, buttons.length - 1)]
+    if (document.activeElement === document.body) next?.focus()
     place.current = null
   }, [inbox.busy])
   const hold = () => {
     const row = document.activeElement?.closest('[data-finding]')
-    const script = row?.parentElement?.closest('[data-finding]')
-    // With one of its two hooks gone, an opened script is a plain row again.
-    const own = (script?.querySelectorAll('[data-finding]').length === 2 ? script : row)?.querySelector('[data-open]')
+    const own = row?.querySelector('[data-open]')
+    // With one of its two hooks gone, an opened script is the plain row of the other, which can stand elsewhere.
+    const hooks = [...(row?.parentElement?.closest('[data-finding]')?.querySelectorAll<HTMLElement>('[data-finding]') ?? [])]
+    const left = hooks.length === 2 ? hooks.find((h) => h !== row)?.dataset.finding : undefined
     const at = own ? [...(content.current?.querySelectorAll('[data-open]') ?? [])].indexOf(own) : -1
-    place.current = at < 0 ? null : at
+    place.current = at < 0 ? null : { at, left }
   }
 
   const keep = async (f: Finding) => {

@@ -218,7 +218,7 @@ test('removes every hook of a missing script that Winch may change, and Undo put
   expect(readFileSync(file, 'utf8')).toBe(before)
 })
 
-test('moves the focus to the hook that is left when an opened script loses one of two', async () => {
+for (const event of ['SessionStart', 'Stop']) test(`moves the focus to the hook that is left when an opened script of two loses the one on ${event}`, async () => {
   const file = join(home.dir, '.claude', 'settings.json')
   const config = JSON.parse(readFileSync(file, 'utf8'))
   const command = `sh '${join(home.dir, 'gone', 'pair.sh')}'`
@@ -227,7 +227,7 @@ test('moves the focus to the hook that is left when an opened script loses one o
   writeFileSync(file, JSON.stringify(config))
   await open()
   await button('pair.sh').press('Enter')
-  await button('Keep pair.sh on Stop').focus()
+  await button(`Keep pair.sh on ${event}`).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('list', { name: 'Hooks that call pair.sh' })).toHaveCount(0)
   await expect(button('pair.sh')).toBeFocused()
