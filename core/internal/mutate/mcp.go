@@ -133,14 +133,17 @@ func (tx *Tx) copyMCP(ctx context.Context, id string, to usage.CLI) (Entry, erro
 	path := []string{"mcpServers", server.Name}
 	var edit *Op
 	wrote := ""
+	as := func(edit Op) []Op { return []Op{mcpOp(to, mcpAdded, path, edit, member("wrote", ojson.String(wrote)))} }
+	text := "Copied the MCP server " + server.Name + " to " + label(to)
+	tx.named(text)
 	if to == usage.Claude {
-		edit, err = tx.ApplyJSON(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+		wrote = valueHash(converted.JSON)
+		edit, err = tx.applyJSONAs(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 			if _, there := doc.Get(steps(path)...); there {
 				return nil, fail(mcpChangedMessage, coreerr.StatusConflict)
 			}
 			return mcpLayout(doc.Set(steps(path), converted.JSON))
-		})
-		wrote = valueHash(converted.JSON)
+		}, as)
 	} else {
 		path[0] = "mcp_servers"
 		edit, err = tx.applyTOML(func(data []byte) ([]byte, error) {
@@ -151,7 +154,7 @@ func (tx *Tx) copyMCP(ctx context.Context, id string, to usage.CLI) (Entry, erro
 			table, err := toml.ExtractTable(next, path)
 			wrote = hashes.SHA256Hex(table)
 			return next, err
-		})
+		}, as)
 	}
 	if err != nil {
 		return Entry{}, err
@@ -159,8 +162,7 @@ func (tx *Tx) copyMCP(ctx context.Context, id string, to usage.CLI) (Entry, erro
 	if edit == nil {
 		return Entry{}, fail(mcpChangedMessage, coreerr.StatusConflict)
 	}
-	op := mcpOp(to, mcpAdded, path, *edit, member("wrote", ojson.String(wrote)))
-	return tx.RecordMutation("Copied the MCP server "+server.Name+" to "+label(to), []Op{op})
+	return tx.RecordMutation(text, as(*edit))
 }
 
 func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI) (Entry, error) {
@@ -171,6 +173,8 @@ func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI) (Ent
 	if server.Source != mcp.User && server.Source != mcp.Local {
 		return Entry{}, fail("Winch does not remove the MCP servers of a plugin or a shared project file.", coreerr.StatusForbidden)
 	}
+	text := "Removed the MCP server " + server.Name + " from " + labels(agents)
+	tx.named(text)
 	var ops []Op
 	for _, agent := range agents {
 		entry := server.Claude
@@ -181,12 +185,13 @@ func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI) (Ent
 			return Entry{}, tx.afterRollback(ops, fail(mcpChangedMessage, coreerr.StatusConflict))
 		}
 		path := []string{"mcpServers", server.Name}
+		as := func(edit Op) []Op { return []Op{mcpOp(agent, mcpRemoved, path, edit)} }
 		var edit *Op
 		if agent == usage.Claude {
 			if server.Source == mcp.Local {
 				path = append([]string{"projects", server.Project}, path...)
 			}
-			edit, err = tx.ApplyJSON(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+			edit, err = tx.applyJSONAs(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 				next, err := mcpLayout(doc.Remove(steps(path)))
 				if err != nil {
 					return nil, err
@@ -195,13 +200,13 @@ func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI) (Ent
 					return nil, fail("~/.claude.json has two MCP servers named "+server.Name+". Take one out by hand first.", coreerr.StatusConflict)
 				}
 				return next, nil
-			})
+			}, as)
 		} else {
 			path[0] = "mcp_servers"
 			edit, err = tx.applyTOML(func(data []byte) ([]byte, error) {
 				next, _, err := toml.RemoveTable(data, path)
 				return next, err
-			})
+			}, as)
 		}
 		if err == nil && edit == nil {
 			err = fail(mcpChangedMessage, coreerr.StatusConflict)
@@ -209,9 +214,9 @@ func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI) (Ent
 		if err != nil {
 			return Entry{}, tx.afterRollback(ops, err)
 		}
-		ops = append(ops, mcpOp(agent, mcpRemoved, path, *edit))
+		ops = append(ops, as(*edit)...)
 	}
-	return tx.RecordMutation("Removed the MCP server "+server.Name+" from "+labels(agents), ops)
+	return tx.RecordMutation(text, ops)
 }
 
 func (tx *Tx) switchMCP(ctx context.Context, id string, agent usage.CLI, project string, enabled bool) (Entry, error) {
@@ -238,15 +243,19 @@ func (tx *Tx) switchMCP(ctx context.Context, id string, agent usage.CLI, project
 			had = v
 		}
 		path := []string{"mcp_servers", server.Name}
-		edit, err := tx.applyTOML(func(data []byte) ([]byte, error) { return toml.SetBool(data, path, "enabled", enabled) })
+		as := func(edit Op) []Op {
+			return []Op{mcpOp(agent, mcpSwitch, path, edit, member("had", had), member("now", ojson.Bool(enabled)))}
+		}
+		text := word + " the MCP server " + server.Name + " in Codex"
+		tx.named(text)
+		edit, err := tx.applyTOML(func(data []byte) ([]byte, error) { return toml.SetBool(data, path, "enabled", enabled) }, as)
 		if err != nil {
 			return Entry{}, err
 		}
 		if edit == nil {
 			return Entry{}, fail(mcpChangedMessage, coreerr.StatusConflict)
 		}
-		op := mcpOp(agent, mcpSwitch, path, *edit, member("had", had), member("now", ojson.Bool(enabled)))
-		return tx.RecordMutation(word+" the MCP server "+server.Name+" in Codex", []Op{op})
+		return tx.RecordMutation(text, as(*edit))
 	}
 
 	if server.Claude == nil || server.Source == mcp.Shared || (server.Source == mcp.Local && server.Project != project) {
@@ -264,17 +273,21 @@ func (tx *Tx) switchMCP(ctx context.Context, id string, agent usage.CLI, project
 		change = mcpOn
 	}
 	path := []string{"projects", project, "disabledMcpServers"}
-	edit, err := tx.ApplyJSON(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+	as := func(edit Op) []Op {
+		return []Op{mcpOp(agent, change, path, edit, member("token", ojson.String(server.Token())))}
+	}
+	text := word + " the MCP server " + server.Name + " in " + filepath.Base(project)
+	tx.named(text)
+	edit, err := tx.applyJSONAs(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 		return listed(doc, path, server.Token(), !enabled)
-	})
+	}, as)
 	if err != nil {
 		return Entry{}, err
 	}
 	if edit == nil {
 		return Entry{}, fail(mcpChangedMessage, coreerr.StatusConflict)
 	}
-	op := mcpOp(agent, change, path, *edit, member("token", ojson.String(server.Token())))
-	return tx.RecordMutation(word+" the MCP server "+server.Name+" in "+filepath.Base(project), []Op{op})
+	return tx.RecordMutation(text, as(*edit))
 }
 
 // listed puts the token in the list at path, or takes every copy of it out.
@@ -320,8 +333,8 @@ func mcpLayout(doc *ojson.Document, err error) (*ojson.Document, error) {
 }
 
 // applyTOML edits Codex's config.toml. Whatever the editor cannot do safely is refused with one sentence.
-func (tx *Tx) applyTOML(change func(data []byte) ([]byte, error)) (*Op, error) {
-	return tx.Apply(inventory.CodexConfig(tx.r), nil, func(text *string) (*string, error) {
+func (tx *Tx) applyTOML(change func(data []byte) ([]byte, error), as func(edit Op) []Op) (*Op, error) {
+	return tx.applyAs(inventory.CodexConfig(tx.r), nil, func(text *string) (*string, error) {
 		next, err := change([]byte(deref(text)))
 		if err != nil {
 			return nil, fail("Winch cannot change this MCP server in Codex's config.toml safely, because of the way the file is written. Nothing was changed.", coreerr.StatusConflict)
@@ -331,7 +344,7 @@ func (tx *Tx) applyTOML(change func(data []byte) ([]byte, error)) (*Op, error) {
 		}
 		out := string(next)
 		return &out, nil
-	})
+	}, as)
 }
 
 func valueHash(v ojson.Value) string {
@@ -390,7 +403,7 @@ func (tx *Tx) undoMCP(op Op) (putBack, error) {
 	if agent == string(usage.Codex) {
 		file = inventory.CodexConfig(tx.r)
 	}
-	return tx.reversible(file, func() (*Op, error) {
+	return tx.reversible(func() (*Op, error) {
 		if agent == string(usage.Codex) {
 			return tx.applyTOMLUndo(op, change, path, savedCopy)
 		}
@@ -495,7 +508,7 @@ func (tx *Tx) applyTOMLUndo(op Op, change string, path []string, savedCopy func(
 			return toml.SetBool(data, path, "enabled", on)
 		}
 		return toml.RemoveKey(data, path, "enabled")
-	})
+	}, nil)
 	if err != nil && refusal != nil {
 		return nil, refusal
 	}

@@ -375,6 +375,7 @@ func (s *Store) edit(scope Scope, label func() string, change func(file string, 
 		if err := tx.PrepareMutation(); err != nil {
 			return err
 		}
+		tx.Name(label)
 		op, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) { return change(file, doc) })
 		if err != nil || op == nil {
 			return err

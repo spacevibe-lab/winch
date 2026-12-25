@@ -13,30 +13,51 @@ type Tx struct {
 	r roots.Roots
 	// putBack is what recoverClean did when the lock was taken.
 	putBack PutBackResult
+
+	// The note of the change in progress (pending.go). entryID and entryAt are set by PrepareMutation.
+	entryID, entryAt string
+	label            func() string
+	intended         []Op
+	pending          bool // the note is on disk
+	broken           bool // a rollback failed, so the note stays
+	stuck            bool // a dead core's note could not be recorded yet
 }
 
 // WithLock runs fn under the one write lock (in-process mutex plus the flock on <data>/write.lock) with a
 // handle for the locked steps. If the lock cannot be taken, fn does not run.
 func WithLock(r roots.Roots, fn func(tx *Tx) error) error {
-	return fsx.WithWriteLock(r.Data, func() error { return fn(begin(r)) })
+	return fsx.WithWriteLock(r.Data, func() error { return run(r, fn) })
 }
 
 // WithLockContext is WithLock for a request that can be cancelled: while it waits for the lock, a cancelled ctx ends
 // the wait with context.Canceled and fn does not run (fsx.WithWriteLockContext).
 func WithLockContext(ctx context.Context, r roots.Roots, fn func(tx *Tx) error) error {
-	return fsx.WithWriteLockContext(ctx, r.Data, func() error { return fn(begin(r)) })
+	return fsx.WithWriteLockContext(ctx, r.Data, func() error { return run(r, fn) })
 }
 
 // locked is WithLock for a body that returns a value.
 func locked[T any](r roots.Roots, fn func(tx *Tx) (T, error)) (T, error) {
-	return fsx.WithWriteLockValue(r.Data, func() (T, error) { return fn(begin(r)) })
+	return fsx.WithWriteLockValue(r.Data, func() (T, error) {
+		tx := begin(r)
+		out, err := fn(tx)
+		tx.settle()
+		return out, err
+	})
+}
+
+func run(r roots.Roots, fn func(tx *Tx) error) error {
+	tx := begin(r)
+	err := fn(tx)
+	tx.settle()
+	return err
 }
 
 // begin is the handle of a lock just taken. Before any write body runs, it puts back what a core that died part way
 // through a Clean move left in <data>/clean (clean-list.go, recoverClean): the next write of any kind sees the CLI
-// folders whole.
+// folders whole. A change or an Undo such a core left unrecorded is recorded first (pending.go).
 func begin(r roots.Roots) *Tx {
 	tx := &Tx{r: r}
+	tx.recoverPending()
 	tx.recoverClean()
 	return tx
 }
@@ -51,6 +72,8 @@ func lockedContext[T any](ctx context.Context, r roots.Roots, fn func(tx *Tx) (T
 			var zero T
 			return zero, err
 		}
-		return fn(tx)
+		out, err := fn(tx)
+		tx.settle()
+		return out, err
 	})
 }
