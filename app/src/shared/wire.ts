@@ -310,6 +310,14 @@ export interface CleanScan {
   }[]
   items: { key: string; bytes: number }[]
   problems?: string[]
+  interrupted?: { path: string; files: number }[] // folders a move that was cut short left files in, for clean.putBack
+}
+
+// Files back in their place, sent on to the Trash because their place was taken again, and still in Winch's folder.
+export interface CleanPutBackResult {
+  files: number
+  trashed: number
+  left: number
 }
 
 export interface CleanMoveResult {

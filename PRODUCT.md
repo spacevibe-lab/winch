@@ -39,7 +39,7 @@ Neutral (PD10). Winch reports facts and figures and leaves the decision to the p
 - **Usage is evidence.** An item ran or never ran. A fresh install carries the note "added recently" instead of a state. What an agent does not log is unmeasurable, never zero ([Never ran](GLOSSARY.md#usage)).
 - **Cost is an estimate** at API-equivalent rates and says so. A model with no price is unmeasurable, never 0.
 - **Nothing is executed.** A hook, a bundled script or an MCP server command is shown and written, never run by Winch.
-- **Fixes appear on demand.** A row reports state. Its fix (Remove, Add, Change to Ask) shows when the person hovers or clicks that row, never as a standing call to action (PD11). Every write has Undo. Stop in Activity is the one write without Undo, and its confirmation names the pid and the consequence.
+- **Fixes appear on demand.** A row reports state. Its fix (Remove, Add, Change to Ask) shows when the person hovers or clicks that row, never as a standing call to action (PD11). Every write has Undo. Stop in Activity is the one action without Undo, and its confirmation names the pid and the consequence; Put Files Back in Storage has none either, because it only finishes a move that was cut short.
 - **One word, one meaning.** Terms are fixed in [GLOSSARY.md](GLOSSARY.md); never a generic "item" in a label.
 - **Colour, one meaning** (FE-C2, FE-C4). Green, amber and red are only for state: fine, needs attention, danger. Agent identity colours and the blue accent use other hue families.
 - **One primary datum per card.** It is 20px and answers the card's question. Everything else is 13px or smaller. A number shows once, where it answers a question. Comparisons are read on bars (D56, D61, D71).

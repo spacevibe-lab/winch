@@ -80,6 +80,7 @@ func (s *Services) buildHandlers() map[string]rpc.Handler {
 		"findings.unkeep":         typed(s, "findings.unkeep", s.findings.Unkeep),
 		"clean.scan":              typed(s, "clean.scan", func(ctx context.Context, _ none) (clean.ScanResult, error) { return s.clean.Scan(ctx) }),
 		"clean.move":              s.cleanMove,
+		"clean.putBack":           typed(s, "clean.putBack", func(ctx context.Context, _ none) (mutate.PutBackResult, error) { return s.clean.PutBack(ctx) }),
 		"mcp.rows":                typed(s, "mcp.rows", s.mcpRows),
 		"mcp.copy":                typed(s, "mcp.copy", s.mutate.MCPCopy),
 		"mcp.remove":              typed(s, "mcp.remove", s.mutate.MCPRemove),

@@ -163,3 +163,13 @@ func (h *home) trashItems() []string {
 func claudeLog(skill string) string {
 	return `{"type":"assistant","timestamp":"2026-01-02T10:00:00.000Z","message":{"model":"claude-opus-4-1","id":"m1","usage":{"input_tokens":10,"output_tokens":5},"content":[{"type":"tool_use","name":"Skill","input":{"skill":"` + skill + `"}}]}}` + "\n"
 }
+
+// stamp is the stamp of a log under the Claude root, as a plan records it.
+func (h *home) stamp(rel string) string {
+	h.t.Helper()
+	s, ok := usage.StampOf(filepath.Join(h.r.Claude.Root, rel))
+	if !ok {
+		h.t.Fatalf("no file at %s", rel)
+	}
+	return s
+}

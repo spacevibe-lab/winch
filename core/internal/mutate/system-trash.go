@@ -45,9 +45,13 @@ type TrashFile struct {
 	CLI string
 	// Rel is the path under that CLI's root, clean and relative.
 	Rel string
-	// Log is true for a session log: it must still be a regular file, and when Archive is set its stamp must still be
-	// the one that record was read at.
+	// Log is true for a session log: it must still be a regular file, with the stamp it was picked at and, when Archive
+	// is set, the one that record was read at.
 	Log bool
+	// Stamp is usage.StampOf the log when it was picked: a log written since then is no longer old, so it stays.
+	Stamp string
+	// Twin is true for a compressed twin, which follows its rollout in the plan: they move together or stay together.
+	Twin bool
 	// Archive is the usage record of a log (CL-R3); nil for a cache entry, a twin or a log that could not be read.
 	Archive *usage.ArchivedLog
 }
@@ -213,15 +217,26 @@ func MoveToSystemTrash(ctx context.Context, tx *Tx, plan TrashPlan, progress fun
 
 	var bytes int64
 	var firstErr error
+	var held error // why the last rollout stayed: its twins stay with it
 	for i, f := range plan.Files {
-		if ctx.Err() != nil {
+		if !f.Twin && ctx.Err() != nil {
 			out.Cancelled = true
 			for _, rest := range plan.Files[i:] {
 				out.stay(rest.Group, "The move was cancelled before this file.")
 			}
 			break
 		}
-		size, err := m.moveOne(f)
+		var size int64
+		err := held
+		if !f.Twin {
+			err = m.twinsUnchanged(plan.Files[i+1:])
+		}
+		if err == nil {
+			size, err = m.moveOne(f)
+		}
+		if !f.Twin {
+			held = err
+		}
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -312,10 +327,8 @@ func (m *move) moveOne(f TrashFile) (int64, error) {
 		if !info.Mode().IsRegular() {
 			return 0, fail(from+" is not a plain file, so it was left in place.", coreerr.StatusConflict)
 		}
-		if f.Archive != nil {
-			if stamp, ok := usage.StampOf(from); !ok || stamp != f.Archive.Stamp() {
-				return 0, fail(from+" changed after it was read, so it was left in place.", coreerr.StatusConflict)
-			}
+		if stamp := usage.StampFrom(info); stamp != f.Stamp || (f.Archive != nil && stamp != f.Archive.Stamp()) {
+			return 0, changedLog(from)
 		}
 	}
 	size := fsx.AllocatedBytes(info)
@@ -335,6 +348,24 @@ func (m *move) moveOne(f TrashFile) (int64, error) {
 	m.dirs[filepath.Dir(from)] = true
 	m.dirs[filepath.Dir(to)] = true
 	return size, nil
+}
+
+func changedLog(path string) error {
+	return fail(path+" changed after it was read, so it was left in place.", coreerr.StatusConflict)
+}
+
+// twinsUnchanged checks the twins at the head of rest before their rollout moves, so a changed twin keeps both.
+func (m *move) twinsUnchanged(rest []TrashFile) error {
+	for _, f := range rest {
+		if !f.Twin {
+			break
+		}
+		path := filepath.Join(m.tx.cliRoot(f.CLI), f.Rel)
+		if stamp, ok := usage.StampOf(path); !ok || stamp != f.Stamp {
+			return changedLog(path)
+		}
+	}
+	return nil
 }
 
 // undoStart ends a move that moved nothing: the records it added and the list go, the empty staging folder goes.

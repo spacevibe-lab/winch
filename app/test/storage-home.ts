@@ -1,5 +1,5 @@
 // Old session logs and caches in a fixture home, for the Storage tests and its UI review.
-import { existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { noSessions } from './activity-home'
 import type { FixtureHome } from './fixture'
@@ -32,6 +32,16 @@ export function addStorage(home: FixtureHome): void {
 export function freeStorage(home: FixtureHome): void {
   addStorage(home)
   noSessions(home)
+}
+
+// What a core that died during a move leaves: a log in Winch's staging folder, and gone from its own. It answers that folder.
+export function interruptMove(home: FixtureHome): string {
+  freeStorage(home)
+  const staging = join(home.dir, '.spacevibe', 'clean', '1700000000000-0a1b2c3d')
+  const staged = join(staging, 'claude', OLD_CLAUDE_LOG.slice('.claude/'.length))
+  mkdirSync(dirname(staged), { recursive: true })
+  renameSync(join(home.dir, OLD_CLAUDE_LOG), staged)
+  return staging
 }
 
 // What the Trash of a test holds; the core never uses the real one under SPACEVIBE_TEST (S-R1).

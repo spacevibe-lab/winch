@@ -59,6 +59,7 @@ var AllMethods = []string{
 	"findings.unkeep",
 	"clean.scan",
 	"clean.move",
+	"clean.putBack",
 	"mcp.rows",
 	"mcp.copy",
 	"mcp.remove",
