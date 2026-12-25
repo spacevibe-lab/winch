@@ -235,11 +235,11 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
 
 - [ ] **BL-LIMITS-1** Install command is visible before it is copied · `P2` `ui` · from BL11
   - `LimitsFrame.swift` hides the status-line install command behind a blind `Copy Install Command`. → Show a read-only `CommandBlock` above the button; it stays copy-only (`S-R4`, `RD24`).
-- [ ] **BL-LIMITS-2** Stale readings do not read `Unmeasurable` · `P2` `ui` `decision` (`RD-R2`, `RD30`) · from BL11
+- [x] **BL-LIMITS-2** Stale readings do not read `Unmeasurable` · `P2` `ui` `decision` (`RD-R2`, `RD30`) · from BL11
   - When every window is stale (over 6 h) the hero tile shows `?` and `Unmeasurable` right above readable rows. → Show "Last reading Nh ago" and the `/usage` refresh hint.
 - [x] **BL-LIMITS-3** Countdown and pace note agree · `P2` `bug` · from BL11
   - The 1 s countdown (`41:05`) and the 60 s `isBehind` note (`Faster than time · 42m`) duplicate and drift. → Omit the span from the note while the countdown is active.
-- [ ] **BL-LIMITS-4** Meter tooltip gives pace figures · `P2` `ui` · from BL11
+- [x] **BL-LIMITS-4** Meter tooltip gives pace figures · `P2` `ui` · from BL11
   - The audit recorded the fix only. → Add concrete pace figures to the meter tooltip.
 
 ## Activity
