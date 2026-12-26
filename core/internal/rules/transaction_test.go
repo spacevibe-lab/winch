@@ -87,14 +87,15 @@ func TestPersistenceFailureRestoresRuleWrite(t *testing.T) {
 	}
 	sb := seedTransaction(t)
 	before := sb.contents()
-	// Preflight can read the journal and mutations can save backups in the existing writable trash. Only creating the
-	// atomic journal temp file fails, after the settings mutation completed.
+	// Preflight can read the journal and mutations can save backups in the existing writable trash. The note of the
+	// change (mutate/pending.go) cannot be written, so the settings file is never touched. A journal write that fails
+	// after the change is tested in mutate.
 	if err := os.Chmod(sb.r.Data, 0o500); err != nil {
 		t.Fatal(err)
 	}
 	defer os.Chmod(sb.r.Data, 0o700)
 	m := wantErr(t, sb.ruleOperation(), 500)
-	if !strings.Contains(m, "journal.json.spacevibe-") || m == mutate.RollbackFailureMessage {
+	if !strings.Contains(m, "pending.json.spacevibe-") || m == mutate.RollbackFailureMessage {
 		t.Errorf("message %q", m)
 	}
 	if !sameContents(sb.contents(), before) || sb.read(".spacevibe/journal.json") != "[]" {

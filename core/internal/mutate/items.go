@@ -205,6 +205,7 @@ func (tx *Tx) addSkill(clis []usage.CLI, name, description, body string) (Entry,
 	}
 	clis = dedupe(clis)
 	text := skillText(name, description, body)
+	tx.named("Added skill " + name + " to " + labels(clis))
 	ops, err := tx.createAll(clis, func(cli usage.CLI) (createPlan, error) {
 		dir := filepath.Join(tx.cliRoots(cli).Skills, name)
 		if err := need(!pathExists(dir), label(cli)+" already has a skill named "+name+".", coreerr.StatusConflict); err != nil {
@@ -237,6 +238,7 @@ func (tx *Tx) addAgent(clis []usage.CLI, name, description, instructions string)
 		return Entry{}, err
 	}
 	clis = dedupe(clis)
+	tx.named("Added agent " + name + " to " + labels(clis))
 	ops, err := tx.createAll(clis, func(cli usage.CLI) (createPlan, error) {
 		return tx.agentPlan(cli, name, description, instructions, false)
 	})
@@ -265,18 +267,19 @@ func (tx *Tx) removeFile(item inventory.Item) (Entry, error) {
 	if roots.ResolvedPath(filepath.Dir(textjs.Normalize(item.Path))) != roots.ResolvedPath(base) {
 		return Entry{}, outside
 	}
-	op, err := removePath(tx.r, item.Path)
+	text := "Removed " + string(item.Kind) + " " + item.Name + " from " + label(item.CLI)
+	tx.named(text)
+	ops, err := tx.removePaths([]string{item.Path})
 	if err != nil {
 		return Entry{}, err
 	}
-	text := "Removed " + string(item.Kind) + " " + item.Name + " from " + label(item.CLI)
 	// RB-E2 finding F4: the v5 fields leave ~/.agents/skills out, so the v5 list shows Codex without the skill once
 	// its own copy is gone. Codex still reads the shared copy; the label (the Undo toast) says so. That copy stays:
 	// removing it is loadout.removeFrom's, which names its readers.
 	if item.CLI == inventory.Codex && item.Kind == inventory.KindSkill && tx.sharedSkillExists(item.Entry) {
 		text += "; Codex still reads it from ~/.agents/skills"
 	}
-	return tx.RecordMutation(text, []Op{op})
+	return tx.RecordMutation(text, ops)
 }
 
 // sharedSkillExists is true when ~/.agents/skills holds a skill folder with that name (its SKILL.md is there).
@@ -315,6 +318,7 @@ func (tx *Tx) copyItem(item inventory.Item) (Entry, error) {
 			return Entry{}, err
 		}
 		source := fsx.RealPath(item.Path)
+		tx.named("Copied skill " + name + " to " + label(target))
 		ops, err := tx.createAll([]usage.CLI{target}, func(usage.CLI) (createPlan, error) {
 			tree, err := listSkillFolder(source)
 			if err != nil {
@@ -336,6 +340,7 @@ func (tx *Tx) copyItem(item inventory.Item) (Entry, error) {
 	}
 	description, instructions := agentFields(strings.HasSuffix(item.Path, ".toml"), textjs.Repair(string(data)))
 	description = nonBlank(description, item.Description)
+	tx.named("Copied agent " + name + " to " + label(target))
 	ops, err := tx.createAll([]usage.CLI{target}, func(cli usage.CLI) (createPlan, error) {
 		return tx.agentPlan(cli, name, description, instructions, true)
 	})
@@ -383,6 +388,13 @@ func (tx *Tx) createAll(clis []usage.CLI, plan func(usage.CLI) (createPlan, erro
 			return nil, err
 		}
 		plans = append(plans, p)
+	}
+	planned := make([]Op, len(plans))
+	for i, p := range plans {
+		planned[i] = Created(p.path)
+	}
+	if err := tx.intend(planned...); err != nil {
+		return nil, err
 	}
 	var ops []Op
 	for _, p := range plans {

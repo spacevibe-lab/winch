@@ -236,8 +236,8 @@ func TestFileOpsUndoInReverse(t *testing.T) {
 	link := home.symlink(filepath.Dir(shared), ".claude/skills/b")
 	fresh := home.write(".claude/skills/c/SKILL.md", "c")
 
-	removedDir := must(removePath(r, skillDir))
-	removedLink := must(removePath(r, link))
+	removed := must(locked(r, func(tx *Tx) ([]Op, error) { return tx.removePaths([]string{skillDir, link}) }))
+	removedDir, removedLink := removed[0], removed[1]
 	if removedDir.Type() != "moved" || removedLink.Type() != "link-removed" {
 		t.Fatalf("types %q %q", removedDir.Type(), removedLink.Type())
 	}

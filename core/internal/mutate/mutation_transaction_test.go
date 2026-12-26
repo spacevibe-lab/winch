@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"winch.spacevibe.dev/core/internal/coreerr"
+	"winch.spacevibe.dev/core/internal/fsx"
 	"winch.spacevibe.dev/core/internal/inventory"
 	"winch.spacevibe.dev/core/internal/ojson"
 	"winch.spacevibe.dev/core/internal/roots"
@@ -152,23 +153,24 @@ func slicesEqual(a, b []string) bool {
 
 // Swift: MutationTransactionTests.swift "journal persistence failure restores every mutation, including shared hook backups"
 func TestPersistenceFailureRestoresEveryMutation(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores folder permissions")
-	}
+	old := saveJournal
+	defer func() { saveJournal = old }()
 	for _, op := range allOperations {
 		t.Run(string(op), func(t *testing.T) {
 			h, r := seedTransaction(t)
 			before := contents(t, r)
-			// Preflight can read the journal and mutations can save backups in the existing writable trash. Only
-			// creating the atomic journal temp file fails, after the config mutation completed.
-			if err := os.Chmod(r.Data, 0o500); err != nil {
-				t.Fatal(err)
+			reached := 0
+			saveJournal = func(string, []byte, os.FileMode, fsx.AtomicWriteOptions) error {
+				reached++
+				return fail("Could not write the journal.", 500)
 			}
-			defer os.Chmod(r.Data, 0o700)
 			err := runOperation(t, op, r)
-			m := wantErr(t, err, 500)
-			if !strings.Contains(m, "journal.json.spacevibe-") || m == RollbackFailureMessage {
-				t.Errorf("message %q", m)
+			saveJournal = old
+			if m := wantErr(t, err, 500); m != "Could not write the journal." || reached != 1 {
+				t.Errorf("message %q, %d journal writes", m, reached)
+			}
+			if exists(pendingPath(r)) {
+				t.Error("the note of the change is still there")
 			}
 			if !sameContents(contents(t, r), before) || h.read(".spacevibe/journal.json") != "[]" {
 				t.Error("the mutation was not restored")

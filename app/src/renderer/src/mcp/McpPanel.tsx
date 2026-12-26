@@ -194,7 +194,7 @@ function AgentLine({ row, slot, projects, now, busy, names, onToggle, onEnabled 
     <li className="flex min-h-13 items-start gap-3 border-b py-2.5 last:border-b-0" data-agent={agent.id}>
       {/* A missing agent's line has its own Add button, so the logo is not a second stop for the Tab key. */}
       <span className="mt-0.5 flex">
-        {slot.state === 'notRead' ? <span className="size-6" /> : <AgentToggle slot={slot} item={row.name} busy={busy} tabbable={!copy} onToggle={onToggle} />}
+        <AgentToggle slot={slot} item={row.name} busy={busy} tabbable={!copy} onToggle={onToggle} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center justify-between gap-3">
@@ -282,11 +282,12 @@ function Rules({ server, names, onOpenRules }: { server: McpServer; names: Names
   )
 }
 
-export function McpPanel({ row, projects, now, busy, short, onClose, onToggle, onEnabled, onRemove, onOpenRules }: {
+export function McpPanel({ row, projects, now, busy, writing, short, onClose, onToggle, onEnabled, onRemove, onOpenRules }: {
   row: McpRow
   projects: string[]
   now: Date
   busy: boolean
+  writing: boolean
   short: (text: string) => string
   onClose: () => void
   onToggle: (slot: McpSlot) => void
@@ -303,7 +304,7 @@ export function McpPanel({ row, projects, now, busy, short, onClose, onToggle, o
   const defined = row.slots.filter((s) => s.cell.definition)
   const copies = row.slots.some((s) => s.toggle.does === 'copy')
   return (
-    <PanelFrame name={row.name} busy={busy} removeBlocked={blocked} onRemove={onRemove} onClose={onClose}>
+    <PanelFrame name={row.name} busy={busy} writing={writing} removeBlocked={blocked} onRemove={onRemove} onClose={onClose}>
       {row.differs ? (
         defined.map((slot) => (
           <section key={slot.agent.id} className="flex flex-col gap-3" aria-label={`Definition in ${slot.agent.name}`}>
