@@ -2,7 +2,8 @@
 import { expect, type Page } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addFindings, clearHome } from '../inbox-home'
+import type { FixtureHome } from '../fixture'
+import { addFindings, addRepeatedHooks, clearHome, REPEATED } from '../inbox-home'
 import { writeEdgeLimits } from '../limits-home'
 import type { PageStates } from './states'
 
@@ -12,6 +13,11 @@ const keep = async (page: Page) => {
   await page.getByRole('button', { name: 'Keep Skills missing in Codex' }).click()
   await expect(page.getByRole('button', { name: 'Kept 1' })).toBeVisible()
 }
+const manyHooks = (home: FixtureHome) => {
+  addFindings(home)
+  addRepeatedHooks(home, 57)
+}
+const openScript = (page: Page) => page.getByRole('button', { name: REPEATED, exact: true }).click()
 
 export const inboxStates: PageStates = {
   label: 'Inbox',
@@ -37,6 +43,14 @@ export const inboxStates: PageStates = {
     { name: 'remove', about: 'the dialog that removes a hook', home: addFindings, go: async (page) => {
       await row(page, 'its script is missing').hover()
       await row(page, 'its script is missing').getByRole('button', { name: /^Remove / }).click()
+      await expect(page.getByRole('alertdialog')).toBeVisible()
+    } },
+    { name: 'script', about: 'one missing script that 232 hooks call', home: manyHooks },
+    { name: 'script-open', about: 'the same row opened', home: manyHooks, go: openScript },
+    { name: 'script-small', about: 'the same row opened in the smallest window', size: [960, 600], home: manyHooks, go: openScript },
+    { name: 'script-remove', about: 'the dialog that removes the hooks of one missing script', home: manyHooks, go: async (page) => {
+      await row(page, REPEATED).hover()
+      await page.getByRole('button', { name: `Remove ${REPEATED}…` }).click()
       await expect(page.getByRole('alertdialog')).toBeVisible()
     } },
     { name: 'keep-toast', about: 'a finding was just kept', home: addFindings, go: keep },
