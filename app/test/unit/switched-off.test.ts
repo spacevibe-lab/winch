@@ -64,6 +64,12 @@ describe('MCP servers', () => {
     expect(left.servers.map((s) => [s.name, s.offHas])).toEqual([['both', 'other'], ['mine', undefined]])
   })
 
+  it('names the agents that are off and hold the server, for the removal the core checks', () => {
+    const held: McpCell = { ...on, definition: { transport: 'stdio' } as McpCell['definition'] }
+    const left = mcpWithout({ ...data, servers: [server('both', held, held), server('mine', held, missing)] }, ['codex'], ROOTS)
+    expect(left.servers.map((s) => [s.name, s.offKeep])).toEqual([['both', ['codex']], ['mine', []]])
+  })
+
   it('drops the rules with Claude Code, and its files that could not be read', () => {
     const left = mcpWithout(data, ['claude'], ROOTS)
     expect(left).toMatchObject({ agents: ['codex'], claudeRead: true, rulesRead: true })

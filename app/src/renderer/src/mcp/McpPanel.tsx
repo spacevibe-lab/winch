@@ -282,12 +282,11 @@ function Rules({ server, names, onOpenRules }: { server: McpServer; names: Names
   )
 }
 
-export function McpPanel({ row, projects, now, busy, writing, short, onClose, onToggle, onEnabled, onRemove, onOpenRules }: {
+export function McpPanel({ row, projects, now, busy, short, onClose, onToggle, onEnabled, onRemove, onOpenRules }: {
   row: McpRow
   projects: string[]
   now: Date
   busy: boolean
-  writing: boolean
   short: (text: string) => string
   onClose: () => void
   onToggle: (slot: McpSlot) => void
@@ -304,7 +303,7 @@ export function McpPanel({ row, projects, now, busy, writing, short, onClose, on
   const defined = row.slots.filter((s) => s.cell.definition)
   const copies = row.slots.some((s) => s.toggle.does === 'copy')
   return (
-    <PanelFrame name={row.name} busy={busy} writing={writing} removeBlocked={blocked} onRemove={onRemove} onClose={onClose}>
+    <PanelFrame name={row.name} busy={busy} removeBlocked={blocked} onRemove={onRemove} onClose={onClose}>
       {row.differs ? (
         defined.map((slot) => (
           <section key={slot.agent.id} className="flex flex-col gap-3" aria-label={`Definition in ${slot.agent.name}`}>

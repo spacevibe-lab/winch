@@ -48,7 +48,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
     if (removing && !dialogRow) setRemoving(null)
   }, [removing, dialogRow])
 
-  const busy = loadout.busy || mcp.stale
+  const { busy } = mcp
   const problems = [...new Set([...(mcp.data?.problems ?? []), ...(loadout.usage?.problems ?? [])])]
   const reload = async () => {
     await Promise.all([loadout.reload(), mcp.reload()])
@@ -89,7 +89,11 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
 
   const remove = (r: McpRow, agentIds: string[]) => {
     setRemoving(null)
-    void loadout.write('mcp.remove', { id: r.key, agents: agentIds })
+    // The files change outside Winch: the core refuses when other agents keep the server by now than the list says, so the
+    // last one never loses it unasked.
+    const shown = Object.entries(r.server.cells).flatMap(([id, cell]) => (cell.definition && !agentIds.includes(id) ? id : []))
+    const stillHave = [...shown, ...(r.server.offKeep ?? [])]
+    void loadout.write('mcp.remove', { id: r.key, agents: agentIds, expect: { stillHave } })
   }
   const toggle = (r: McpRow, { agent, toggle }: McpSlot) => {
     if (toggle.does === 'copy') void loadout.write('mcp.copy', { id: r.key, to: agent.id })
@@ -197,7 +201,6 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
               projects={projects}
               now={now}
               busy={busy}
-              writing={loadout.busy}
               short={short}
               onClose={() => setSelected(null)}
               onToggle={(slot) => toggle(row, slot)}

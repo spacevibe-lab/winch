@@ -10,11 +10,13 @@
 {"dir":"recv","json":{"error":{"code":-32000,"data":{"message":"Pick at least one CLI.","status":400},"message":"Pick at least one CLI."},"id":12,"jsonrpc":"2.0"}}
 {"dir":"send","json":{"id":13,"jsonrpc":"2.0","method":"mcp.setEnabled","params":{"agent":"claude","enabled":false,"id":"$MCP_BOTH","project":"/etc"}}}
 {"dir":"recv","json":{"error":{"code":-32000,"data":{"message":"Claude Code does not know that project.","status":404},"message":"Claude Code does not know that project."},"id":13,"jsonrpc":"2.0"}}
+{"dir":"send","json":{"id":14,"jsonrpc":"2.0","method":"mcp.remove","params":{"agents":["claude"],"expect":{"stillHave":[]},"id":"$MCP_BOTH"}}}
+{"dir":"recv","json":{"error":{"code":-32000,"data":{"message":"sv-both changed since the list was read, so nothing was removed. Look at it again first.","status":409},"message":"sv-both changed since the list was read, so nothing was removed. Look at it again first."},"id":14,"jsonrpc":"2.0"}}
 {"dir":"send","json":{"id":20,"jsonrpc":"2.0","method":"mcp.copy","params":{"id":"$MCP_REMOTE","to":"codex"}}}
 {"dir":"recv","json":{"id":20,"jsonrpc":"2.0","result":{"entry":{"at":"$TIME","count":1,"id":"$ENTRY_0","label":"Copied the MCP server sv-remote to Codex","undone":false}}}}
 {"dir":"send","json":{"id":21,"jsonrpc":"2.0","method":"journal.undo","params":{"id":"$ENTRY_0"}}}
 {"dir":"recv","json":{"id":21,"jsonrpc":"2.0","result":{"label":"Copied the MCP server sv-remote to Codex"}}}
-{"dir":"send","json":{"id":22,"jsonrpc":"2.0","method":"mcp.remove","params":{"agents":["claude","codex"],"id":"$MCP_BOTH"}}}
+{"dir":"send","json":{"id":22,"jsonrpc":"2.0","method":"mcp.remove","params":{"agents":["claude","codex"],"expect":{"stillHave":[]},"id":"$MCP_BOTH"}}}
 {"dir":"recv","json":{"id":22,"jsonrpc":"2.0","result":{"entry":{"at":"$TIME","count":2,"id":"$ENTRY_1","label":"Removed the MCP server sv-both from Claude Code and Codex","undone":false}}}}
 {"dir":"send","json":{"id":23,"jsonrpc":"2.0","method":"journal.undo","params":{"id":"$ENTRY_1"}}}
 {"dir":"recv","json":{"id":23,"jsonrpc":"2.0","result":{"label":"Removed the MCP server sv-both from Claude Code and Codex"}}}
