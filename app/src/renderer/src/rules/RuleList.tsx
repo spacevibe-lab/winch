@@ -4,7 +4,7 @@ import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { ACTIONS, GROUP_TITLE, ROW, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
 import { SourceIcon } from '../equipment/SourceIcon'
-import { STATE_LABEL, WHOLE_TOOL, type RuleFile, type RuleRow } from './rule-rows'
+import { STATE_LABEL, WHOLE_TOOL, type RuleFile, type RuleRow, type Section } from './rule-rows'
 import { VerdictTile } from './VerdictIcon'
 
 const VERDICT = 'w-20 shrink-0'
@@ -12,7 +12,7 @@ const VERDICT = 'w-20 shrink-0'
 const COVERS = 'hidden w-44 shrink-0 truncate text-xs text-muted-foreground @[620px]/list:block'
 
 export function RuleList({ sections, selectedRow, selectedFile, busy, short, onSelectRow, onSelectFile, onAsk, onRemove, onEnterPanel }: {
-  sections: { file: RuleFile; rows: RuleRow[] }[]
+  sections: Section[]
   selectedRow: string | null
   selectedFile: string | null
   busy: boolean

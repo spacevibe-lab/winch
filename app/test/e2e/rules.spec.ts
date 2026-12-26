@@ -314,3 +314,32 @@ test('closes the panel of a removed rule that the file also has under another ve
   await expect(twins).toHaveCount(1)
   await expect(page.getByRole('complementary')).toHaveCount(0)
 })
+
+for (const [filter, twin] of [['All rules', false], ['Allow', false], ['All rules', true], ['Allow', true]] as const) {
+  test(`keeps the rules in place under a still pointer with "${filter}"${twin ? ' and the rule under Ask too' : ''}, so a second click never changes another one`, async () => {
+    const file = globalSettings(home)
+    const json = JSON.parse(readFileSync(file, 'utf8'))
+    json.permissions.allow = ['Bash(aaa:*)', 'Bash(bbb:*)', 'Bash(ccc:*)', ...json.permissions.allow]
+    if (twin) json.permissions.ask = ['Bash(aaa:*)', ...(json.permissions.ask ?? [])]
+    writeFileSync(file, JSON.stringify(json, null, 2))
+    await open()
+    await metric(new RegExp(`^${filter}`)).click()
+    const order = () => section('Global').getByRole('option').evaluateAll((rows) => rows.map((r) => (r as HTMLElement).dataset.rule))
+    const before = (await order()).filter((rule, i, all) => all.indexOf(rule) === i)
+    await row('Bash(aaa:*)').first().hover()
+    const { x, y, width, height } = (await row('Bash(aaa:*)').first().getByRole('button', { name: 'Change to Ask' }).boundingBox())!
+    const at = [x + width / 2, y + height / 2] as const
+    await page.mouse.move(...at)
+    await page.mouse.click(...at)
+    await expect(toast('Changed Bash(aaa:*) from Allow to Ask (Global)')).toBeVisible()
+    await expect(row('Bash(aaa:*)').first()).toContainText('Ask')
+    await expect(row('Bash(bbb:*)').getByRole('button', { name: 'Change to Ask', includeHidden: true })).toBeEnabled() // the write is over
+    expect(await order()).toEqual(before)
+    await page.mouse.click(...at)
+    await expect(panel('Bash(aaa:*)')).toBeVisible()
+    expect(permissions(file).allow).toEqual(expect.arrayContaining(['Bash(bbb:*)', 'Bash(ccc:*)']))
+    await button('Close').click()
+    await page.mouse.move(5, 5)
+    await expect.poll(async () => (await order()).indexOf('Bash(aaa:*)')).not.toBe(0)
+  })
+}

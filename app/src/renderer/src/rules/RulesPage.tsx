@@ -11,13 +11,14 @@ import { shortPath } from '../equipment/item-rows'
 import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { NoMatch, Note, Notices } from '../equipment/page-parts'
 import { SourceIcon } from '../equipment/SourceIcon'
+import { useHands } from '../equipment/use-hands'
 import type { Loadout } from '../loadout'
 import { CodexCard } from './CodexCard'
 import { FilePanel } from './FilePanel'
 import { AddRuleDialog, RemoveRuleDialog } from './RuleDialogs'
 import { RuleList } from './RuleList'
 import { RulePanel } from './RulePanel'
-import { buildFiles, countRules, filterFiles, findRow, shownFiles, type RuleFile, type RuleFilter, type RuleRow, type Selection, VERDICTS } from './rule-rows'
+import { buildFiles, countRules, filterFiles, findRow, holdSections, shownFiles, type RuleFile, type RuleFilter, type RuleRow, type Section, type Selection, VERDICTS } from './rule-rows'
 import { useRules } from './use-rules'
 import { VerdictIcon } from './VerdictIcon'
 
@@ -44,17 +45,39 @@ export function RulesPage({ start = null, loadout, home }: { start?: Selection |
   const claude = roots?.claude ?? `${home ?? '~'}/.claude`
   const files = useMemo(() => (claudeOff ? [] : buildFiles(rules.snapshots ?? [], `${claude}/settings.json`)), [rules.snapshots, claude, claudeOff])
   const counts = useMemo(() => countRules(files), [files])
-  const sections = useMemo(() => filterFiles(files, filter, query), [files, filter, query])
+  // A write or a scan moves no rule while a hand is on the list, because the next click would change another rule than the
+  // one aimed at. Only what the person picked moves them.
+  const { track, left, holding } = useHands({ enterSelects: true })
+  const view = JSON.stringify([filter, query])
+  const shown = useRef<{ view: string; sections: Section[] } | null>(null)
+  const sections = useMemo(() => {
+    const fresh = filterFiles(files, filter, query)
+    const held = shown.current?.view === view && holding() ? holdSections(shown.current.sections, files) : []
+    // A rule just added is selected, so it does not wait.
+    const picked = selected?.rule != null ? findRow(files, selected)?.key : undefined
+    const has = (list: Section[]) => list.some((s) => s.rows.some((r) => r.key === picked))
+    return held.length > 0 && (has(held) || !has(fresh)) ? held : fresh
+    // `left` stands for what `holding` reads
+  }, [left, holding, view, files, filter, query, selected])
+  useEffect(() => {
+    shown.current = { view, sections }
+  }, [view, sections])
   const short = (path: string) => shortPath(path, home)
   const shortText = (text: string) => (home ? text.replaceAll(`${home}/`, '~/') : text)
 
-  // A panel shows only what is in the list, so a filter that hides the row closes it.
+  // The panel stays on a rule that a write took out of the filter; a filter picked later that hides the rule closes it.
   const found = selected?.rule != null ? findRow(files, selected) : null
-  const row = sections.some((s) => s.rows.some((r) => r.key === found?.key)) ? found : null
+  const listed = sections.some((s) => s.rows.some((r) => r.key === found?.key))
+  const seenIn = useRef<string | null>(null)
+  useEffect(() => {
+    if (listed) seenIn.current = view
+    else if (seenIn.current !== view) seenIn.current = null // back in the first filter, it must not open by itself
+  }, [listed, view])
+  const row = listed || seenIn.current === view ? found : null
   const file = selected && selected.rule === null ? (sections.find((s) => s.file.key === selected.file && s.file.known)?.file ?? null) : null
   const going = removing && findRow(files, removing)
-  // The rule can leave the list under an open dialog, or change its verdict; the dialog must not come back for another one.
-  const dialogRow = going?.verdict === removing?.verdict && sections.some((s) => s.rows.some((r) => r.key === going?.key)) ? going : null
+  // The rule can go under an open dialog, or change its verdict; the dialog must not come back for another one.
+  const dialogRow = going?.verdict === removing?.verdict ? going : null
   useEffect(() => {
     if (removing && !dialogRow) setRemoving(null)
   }, [removing, dialogRow])
@@ -183,18 +206,20 @@ export function RulesPage({ start = null, loadout, home }: { start?: Selection |
                   </>
                 )}
                 {sections.length > 0 ? (
-                  <RuleList
-                    sections={sections}
-                    selectedRow={row?.key ?? null}
-                    selectedFile={file?.key ?? null}
-                    busy={rules.busy}
-                    short={short}
-                    onSelectRow={(r) => setSelected(r && { file: r.file.key, rule: r.rule, verdict: r.verdict })}
-                    onSelectFile={(f) => setSelected((s) => (s?.file === f.key && s.rule === null ? null : { file: f.key, rule: null }))}
-                    onAsk={(r) => change(r, 'ask')}
-                    onRemove={askRemove}
-                    onEnterPanel={() => content.current?.querySelector<HTMLElement>('aside [aria-pressed="true"]')?.focus()}
-                  />
+                  <div ref={track}>
+                    <RuleList
+                      sections={sections}
+                      selectedRow={row?.key ?? null}
+                      selectedFile={file?.key ?? null}
+                      busy={rules.busy}
+                      short={short}
+                      onSelectRow={(r) => setSelected(r && { file: r.file.key, rule: r.rule, verdict: r.verdict })}
+                      onSelectFile={(f) => setSelected((s) => (s?.file === f.key && s.rule === null ? null : { file: f.key, rule: null }))}
+                      onAsk={(r) => change(r, 'ask')}
+                      onRemove={askRemove}
+                      onEnterPanel={() => content.current?.querySelector<HTMLElement>('aside [aria-pressed="true"]')?.focus()}
+                    />
+                  </div>
                 ) : (
                   <NoMatch
                     noun="rule"
