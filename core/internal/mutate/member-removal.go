@@ -226,13 +226,5 @@ func (tx *Tx) removeMembers(members []inventory.Item) ([]Op, error) {
 			files = append(files, pick)
 		}
 	}
-	var ops []Op
-	for _, path := range append(links, files...) {
-		op, err := removePath(tx.r, path)
-		if err != nil {
-			return nil, tx.afterRollback(ops, err)
-		}
-		ops = append(ops, op)
-	}
-	return ops, nil
+	return tx.removePaths(append(links, files...))
 }

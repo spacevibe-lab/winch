@@ -108,7 +108,8 @@ func (st *logState) used(model, id string, at float64, added usage) {
 	}
 }
 
-func recordOutcome(st *logState, id, cmd string, at float64, exit int, output string) {
+// recordOutcome keeps the outcome of one run. cmd is what the lists group and show, full the whole command to copy.
+func recordOutcome(st *logState, id, cmd, full string, at float64, exit int, output string) {
 	command := normalizeCommand(cmd)
 	if command == "" {
 		return
@@ -126,7 +127,10 @@ func recordOutcome(st *logState, id, cmd string, at float64, exit int, output st
 		if line == "" {
 			reason = "Exit " + itoa(exit)
 		}
-		st.failures = append(st.failures, failureEvent{id: id, key: key, cmd: command, at: at, exit: exit, reason: reason})
+		if len(full) > maxCommandBytes {
+			full = ""
+		}
+		st.failures = append(st.failures, failureEvent{id: id, key: key, cmd: command, at: at, exit: exit, reason: reason, full: full})
 	}
 }
 

@@ -125,6 +125,9 @@ type Result struct {
 	// Problems are fixed sentences about what the scan could not count, such as an unreadable usage archive (the logs
 	// Clean moved are then not counted). Omitted when empty, so the frozen usage.json shape is unchanged.
 	Problems []string `json:"problems,omitempty"`
+	// Unreadable lists the CLIs with a log folder that could not be read, so their counts can be too low. Problems names
+	// the folders. Omitted when empty.
+	Unreadable []CLI `json:"unreadable,omitempty"`
 }
 
 // Input is the usage state inventory.AttachUsage reads. State is "ready" once Totals and Windows exist.

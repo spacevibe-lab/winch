@@ -92,6 +92,9 @@ func (tx *Tx) removeMany(ids []string, dead bool) (RemoveManyResult, error) {
 	if err := requireNoFolderOn(m, items); err != nil {
 		return RemoveManyResult{}, err
 	}
+	lost := lostByMany(m, items, hooks, picked)
+	text := manyLabel(items, hooks, lost)
+	tx.named(text)
 	ops, err := tx.removeMembers(items)
 	if err != nil {
 		return RemoveManyResult{}, err
@@ -102,8 +105,7 @@ func (tx *Tx) removeMany(ids []string, dead bool) (RemoveManyResult, error) {
 	}
 	ops = append(ops, hookOps...)
 
-	lost := lostByMany(m, items, hooks, picked)
-	entry, err := tx.RecordMutation(manyLabel(items, hooks, lost), ops)
+	entry, err := tx.RecordMutation(text, ops)
 	if err != nil {
 		return RemoveManyResult{}, err
 	}
@@ -126,12 +128,9 @@ func (tx *Tx) removeHooks(hooks []inventory.Hook) ([]Op, error) {
 	changed := func() error { return fail("This hook has already changed. Refresh the list.", coreerr.StatusConflict) }
 	var ops []Op
 	for _, file := range files {
-		type removal struct {
-			hook  inventory.Hook
-			value ojson.Value
-		}
-		var removed []removal
-		edit, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+		var removed []hookRemoval
+		as := func(edit Op) []Op { return removedHookOps(file, removed, edit) }
+		edit, err := tx.applyJSONAs(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 			for _, h := range byFile[file] {
 				next, value, ok, err := hookRemoving(doc, file, h.Event, h.Matcher, h.Command)
 				if err != nil {
@@ -141,19 +140,17 @@ func (tx *Tx) removeHooks(hooks []inventory.Hook) ([]Op, error) {
 					return nil, changed()
 				}
 				doc = next
-				removed = append(removed, removal{h, value})
+				removed = append(removed, hookRemoval{h, value})
 			}
 			return doc, nil
-		})
+		}, as)
 		if err == nil && (edit == nil || len(removed) != len(byFile[file])) {
 			err = changed()
 		}
 		if err != nil {
 			return nil, tx.afterRollback(ops, err)
 		}
-		for _, rm := range removed {
-			ops = append(ops, hookOp("hook-removed", file, rm.hook.Event, rm.hook.Matcher, rm.value, *edit))
-		}
+		ops = append(ops, as(*edit)...)
 	}
 	return ops, nil
 }

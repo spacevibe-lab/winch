@@ -2,8 +2,15 @@
 import { expect } from '@playwright/test'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { addProgram } from '../fixture'
+import { addProgram, type FixtureHome } from '../fixture'
 import type { PageStates } from './states'
+
+// A file where the folder should be cannot be listed, and unlike a folder without permission it can be removed afterwards.
+const closeCodexLogs = (home: FixtureHome) => {
+  const logs = join(home.dir, '.codex', 'sessions')
+  rmSync(logs, { recursive: true })
+  writeFileSync(logs, '')
+}
 
 export const agentsStates: PageStates = {
   label: 'Agents',
@@ -37,6 +44,7 @@ export const agentsStates: PageStates = {
       },
     },
     { name: 'unreadable', about: 'the hooks of Claude Code cannot be read', home: (home) => writeFileSync(join(home.dir, '.claude', 'settings.json'), '{broken') },
+    { name: 'closed-logs', about: 'the log folder of Codex cannot be read', home: closeCodexLogs, go: (page) => expect(page.getByText('?', { exact: true })).toBeVisible() },
     { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
     { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },
   ],

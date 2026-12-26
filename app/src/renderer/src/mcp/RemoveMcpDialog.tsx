@@ -11,11 +11,10 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
 import { holds } from '../equipment/item-rows'
-import { UNDO_MS } from '../loadout'
+import { UNDO_TEXT } from '../loadout'
 import { isRemote, projectName, type McpRow, type McpSlot } from './mcp-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
-const UNDO = `You can undo this for ${UNDO_MS / 1000} seconds.`
 
 const kindText = (slot: McpSlot) => {
   const d = slot.cell.definition ?? null
@@ -39,19 +38,17 @@ export function RemoveMcpDialog({ row, asked, projects, busy, short, onClose, on
   // The list can refresh under the open dialog, so a tick counts only while its agent still has the server.
   const going = choices.filter((s) => ticked.includes(s.agent.id))
   const ids = going.map((s) => s.agent.id)
-  const gone = row.server.offHas !== 'same' && row.slots.filter(holds).every((s) => ids.includes(s.agent.id))
   const where = row.server.source === 'local' ? ` in ${projectName(row.server.project!, projects, short)}` : ''
   const hidden = going.some((s) => s.cell.definition?.hidden.some((h) => !h.from))
   // With a header of its own a remote server needs no sign-in.
   const signsIn = going.filter((s) => isRemote(s.cell.definition ?? null) && !s.cell.definition!.hidden.some((h) => h.kind === 'header'))
   const text =
     going.length === 0
-      ? `Choose where to remove it from. ${UNDO}`
+      ? `Choose where to remove it from. ${UNDO_TEXT}.`
       : [
           `${list.format(going.map((s) => s.agent.name))} will no longer have it${where}.`,
           hidden && 'Its hidden values go with it.',
-          UNDO,
-          gone ? 'After that, Winch cannot bring it back.' : row.differs && 'After that, Winch cannot bring these settings back: the other agent has different ones.',
+          `${UNDO_TEXT}.`,
           signsIn.length > 0 && `Winch does not touch a sign-in ${list.format(signsIn.map((s) => s.agent.name))} may keep for it.`,
         ]
           .filter(Boolean)

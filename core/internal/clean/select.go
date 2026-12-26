@@ -20,7 +20,8 @@ import (
 // The paths a move takes, found the same way by clean.scan and by clean.move, so the sizes the scan shows are the
 // sizes of the exact paths the move renames (CL-R6).
 
-// logFile is one session log under a CLI root, with the compressed twins that go with it (M3).
+// logFile is one session log under a CLI root, with the compressed twins that go with it (M3). mtime is the newest of
+// them all: a session is as old as its last written form.
 type logFile struct {
 	rel   string
 	mtime time.Time
@@ -158,6 +159,9 @@ func sessionLogs(ctx context.Context, cli roots.CLIRoots, live map[string]bool) 
 			for _, suffix := range []string{".jsonl.zst", ".jsonl.zstd"} {
 				if ti, err := os.Lstat(filepath.Join(cli.Root, plain+suffix)); err == nil && ti.Mode().IsRegular() {
 					f.twins = append(f.twins, twin{rel: plain + suffix, stamp: usage.StampFrom(ti), bytes: fsx.AllocatedBytes(ti)})
+					if ti.ModTime().After(f.mtime) {
+						f.mtime = ti.ModTime()
+					}
 				}
 			}
 		}

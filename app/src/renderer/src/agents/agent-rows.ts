@@ -41,9 +41,7 @@ export function agentRows(rows: Rows, registry: RegistryAgent[], found: FoundAge
       agent.supports[kind]
         ? known(list.filter((row) => row.slots.some((slot) => slot.agent.id === agent.id && holds(slot))).length, unread.includes(kind))
         : { value: null, partial: false, why: `${agent.name} has none` }
-    // The scan takes a log folder it cannot read for an empty one, so no log at all in a folder partly closed is not a zero.
     const sessions = usage?.sessions[agent.id]
-    const noLogs = usage?.windows[agent.id]?.files === 0 && unread.length > 0
     return {
       agent,
       path: rows.roots[agent.id] ?? null,
@@ -56,7 +54,7 @@ export function agentRows(rows: Rows, registry: RegistryAgent[], found: FoundAge
         activity:
           sessions === undefined
             ? { value: null, partial: false, why: scanning ? 'Scanning the session logs' : 'The session logs were not scanned' }
-            : known(noLogs ? 0 : sessions, noLogs),
+            : known(sessions, usage?.unreadable?.includes(agent.id) ?? false),
       },
     }
   })

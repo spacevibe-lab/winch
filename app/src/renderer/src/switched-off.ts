@@ -31,7 +31,12 @@ export function rowsWithout(rows: LoadoutRows, off: RegistryAgent[]): Rows {
 
 export function usageWithout(usage: UsageResult, off: string[], roots: Record<string, string>): UsageResult {
   if (off.length === 0) return usage
-  return { sessions: without(usage.sessions, off), windows: without(usage.windows, off), problems: usage.problems && others(usage.problems, roots, off) }
+  return {
+    sessions: without(usage.sessions, off),
+    windows: without(usage.windows, off),
+    problems: usage.problems && others(usage.problems, roots, off),
+    unreadable: usage.unreadable?.filter((id) => !off.includes(id)),
+  }
 }
 
 export const limitsWithout = (limits: LimitsEntry[], off: string[]) => limits.filter((l) => !off.includes(l.cli))

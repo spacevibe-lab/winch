@@ -1,7 +1,9 @@
 package logs
 
 import (
+	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -54,15 +56,24 @@ func stripLogSuffix(name string) (string, bool) {
 // cannot be read counts as empty. Entries are joined onto directory as given, never symlink-resolved: callers count
 // the path components of the root they passed.
 func Walk(directory string) []string {
-	var out []string
-	collect(directory, &out)
-	sort.Strings(out)
-	return out
+	paths, _ := WalkReport(directory)
+	return paths
 }
 
-func collect(directory string, out *[]string) {
+// WalkReport is Walk that also lists the folders it could not read, sorted. A folder that does not exist is not one.
+func WalkReport(directory string) (paths, unreadable []string) {
+	collect(directory, &paths, &unreadable)
+	sort.Strings(paths)
+	sort.Strings(unreadable)
+	return paths, unreadable
+}
+
+func collect(directory string, out, unreadable *[]string) {
 	entries, err := os.ReadDir(directory)
 	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			*unreadable = append(*unreadable, directory)
+		}
 		return
 	}
 	present := make(map[string]struct{}, len(entries))
@@ -74,7 +85,7 @@ func collect(directory string, out *[]string) {
 		path := filepath.Join(directory, name)
 		switch {
 		case entry.IsDir():
-			collect(path, out)
+			collect(path, out, unreadable)
 		case entry.Type().IsRegular():
 			base, ok := stripLogSuffix(name)
 			if !ok {

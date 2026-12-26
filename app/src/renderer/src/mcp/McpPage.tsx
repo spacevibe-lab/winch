@@ -197,6 +197,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
               projects={projects}
               now={now}
               busy={busy}
+              writing={loadout.busy}
               short={short}
               onClose={() => setSelected(null)}
               onToggle={(slot) => toggle(row, slot)}

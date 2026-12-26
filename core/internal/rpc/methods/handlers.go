@@ -72,6 +72,7 @@ func (s *Services) buildHandlers() map[string]rpc.Handler {
 		"activity.subscribe":      s.activitySubscribe,
 		"activity.unsubscribe":    typed(s, "activity.unsubscribe", s.activityUnsubscribe),
 		"activity.stop":           typed(s, "activity.stop", s.activityStop),
+		"activity.command":        typed(s, "activity.command", s.activityCommand),
 		"loadout.copyToOther":     typed(s, "loadout.copyToOther", s.mutate.CopyToOther),
 		"loadout.removeItem":      typed(s, "loadout.removeItem", s.mutate.RemoveItem),
 		"loadout.removeDeadHooks": typed(s, "loadout.removeDeadHooks", s.mutate.RemoveDeadHooks),
@@ -123,4 +124,21 @@ func (s *Services) activityStop(ctx context.Context, p StopParams) (activity.Sto
 		return activity.StopResult{}, coreerr.New("A session id is required.")
 	}
 	return s.activity.Stop(ctx, p.CLI, p.ID)
+}
+
+// CommandParams is the params of activity.command: one row of the failure list.
+type CommandParams struct {
+	CLI  activity.CLI         `json:"cli"`
+	Kind activity.FailureKind `json:"kind"`
+	Key  string               `json:"key"`
+}
+
+func (s *Services) activityCommand(ctx context.Context, p CommandParams) (activity.CommandText, error) {
+	if p.CLI != activity.CLIClaude && p.CLI != activity.CLICodex {
+		return activity.CommandText{}, coreerr.New("cli must be claude or codex.")
+	}
+	if p.Kind != activity.KindCommand && p.Kind != activity.KindHook {
+		return activity.CommandText{}, coreerr.New("kind must be command or hook.")
+	}
+	return s.activity.Command(ctx, p.CLI, p.Kind, p.Key)
 }

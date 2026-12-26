@@ -1,8 +1,12 @@
-import type { ReactNode } from 'react'
-import { CircleStop } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { CircleStop, ClipboardCopy } from 'lucide-react'
+import { toast } from 'sonner'
+import type { CoreFailure } from '@shared/methods'
+import type { ActivityCommand, ActivityFailure } from '@shared/wire'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { PanelFrame } from '../equipment/PanelFrame'
+import { copyText } from '../settings/copy-text'
 import { costText, longSpan, msSince, projectText, type FailureRow, type SessionRow } from './activity-rows'
 import { sessionsText, SINCE_HINT, timesText } from './FailureList'
 import { STATE_ICON, STATE_INK, STATE_TITLE } from './SessionList'
@@ -64,12 +68,41 @@ export function SessionPanel({ row, agent, short, busy, onClose, onStop }: { row
   )
 }
 
+// The title in the panel is a short form, so the whole command is asked for on the click. The core never sends a password
+// it recognizes (S-R3), so the toast says when the copy is not what ran.
+function CopyCommand({ failure }: { failure: ActivityFailure }) {
+  const [busy, setBusy] = useState(false)
+  const copy = async () => {
+    setBusy(true)
+    try {
+      const { command, masked } = await window.winch.call<ActivityCommand>('activity.command', { cli: failure.cli, kind: failure.kind, key: failure.key })
+      if (!copyText(command)) toast.error('Winch could not write to the clipboard.', { description: 'Try again.' })
+      else if (masked) toast.warning('Command copied without its password', { description: 'Put the real value in place of each ••• before you run it.' })
+      else toast('Command copied')
+    } catch (error) {
+      toast.error('The command was not copied', { description: (error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <Button variant="outline" disabled={busy} onClick={() => void copy()}>
+        <ClipboardCopy strokeWidth={1.75} />
+        Copy Command
+      </Button>
+      <p className="text-xs text-muted-foreground">Copies the last run in full. Passwords Winch recognizes are copied as •••, but it can miss one.</p>
+    </div>
+  )
+}
+
 export function FailurePanel({ row, agent, now, short, onClose }: { row: FailureRow; agent: string; now: Date; short: (text: string) => string; onClose: () => void }) {
   const f = row.failure
   const ago = (iso: string | null) => (iso ? `${longSpan(msSince(iso, now))} ago` : 'Not known')
   return (
     <PanelFrame name={row.name} mono busy={false} onClose={onClose}>
       <pre className="max-h-48 w-full overflow-y-auto rounded-lg border bg-card p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap">{short(f.title)}</pre>
+      <CopyCommand key={row.key} failure={f} />
       <dl className="flex flex-col gap-3">
         <Field label="Last error">
           <span className="whitespace-pre-wrap">{row.reason}</span>

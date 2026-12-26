@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Archive, ArrowRight, Check, ClipboardCopy, Clock, Plus, Scale, Trash2, Undo2 } from 'lucide-react'
 import { cn } from 'cn'
 import { toast } from 'sonner'
+import type { LoginItem } from '@shared/login-item'
 import type { AppIdentity } from '@shared/methods'
 import { PageHeader } from '@/components/page-header'
 import {
@@ -15,12 +16,14 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 import { Short } from '../equipment/cells'
 import { shortPath } from '../equipment/item-rows'
 import { longSpan } from '../activity/activity-rows'
 import type { Loadout } from '../loadout'
 import { copyText } from './copy-text'
 import { changeRows, readingAge, removeCommand, type ChangeKind, type ChangeRow } from './settings-rows'
+import { useLoginItem, type LoginItemState } from './use-login-item'
 import { useSettings } from './use-settings'
 
 const FIRST = 10
@@ -62,6 +65,37 @@ function CopyButton({ label, text, copied }: { label: string; text: string; copi
       <ClipboardCopy strokeWidth={1.75} />
       {label}
     </Button>
+  )
+}
+
+const LOGIN_TEXT: Record<LoginItem, string> = {
+  on: 'Winch opens when you log in to this Mac',
+  off: 'Winch opens only when you open it',
+  approval: 'Waiting for macOS. Allow Winch in System Settings › General › Login Items',
+  unavailable: 'Only the installed Mac app can open at login',
+}
+
+// While macOS waits for the person's approval the switch is on: Winch is on the list, and the switch takes it off again.
+function OpenAtLogin({ item }: { item: LoginItemState }) {
+  const { value, error } = item
+  return (
+    <Setting
+      title="Open at login"
+      text={
+        error ? (
+          <span className="text-destructive-text">{error}</span>
+        ) : (
+          <span className={cn(value === 'approval' && 'text-warn-text')}>{value ? LOGIN_TEXT[value] : 'Reading…'}</span>
+        )
+      }
+    >
+      <Switch
+        aria-label="Open at login"
+        checked={value === 'on' || value === 'approval'}
+        disabled={value === null || value === 'unavailable'}
+        onCheckedChange={(on) => void item.set(on)}
+      />
+    </Setting>
   )
 }
 
@@ -134,9 +168,10 @@ function UndoDialog({ row, onClose, onUndo }: { row: ChangeRow; onClose: () => v
 }
 
 // The Settings page (LB7): what Winch changed, with an Undo for each change, and the few facts about its own set-up. It
-// shows no control for what is not built yet: updates, the session widget, opening at login and the countdown lead.
+// shows no control for what is not built yet: updates, the session widget and the countdown lead.
 export function SettingsPage({ loadout, identity, now }: { loadout: Loadout; identity: AppIdentity | null; now: Date }) {
   const { changes, reading, refresh } = useSettings(loadout.busy)
+  const login = useLoginItem()
   const [all, setAll] = useState(false)
   const [asking, setAsking] = useState<ChangeRow | null>(null)
   const rows = changeRows(changes.value ?? [], now)
@@ -167,6 +202,7 @@ export function SettingsPage({ loadout, identity, now }: { loadout: Loadout; ide
                 </Setting>
               </Section>
               <Section title="On this Mac">
+                <OpenAtLogin item={login} />
                 <Setting title="Winch's own folder" text={<span className="font-mono text-2xs break-all">{dataDir ? shortPath(dataDir, identity.home) : '…'}</span>}>
                   {dataDir && <CopyButton label="Copy Path" text={dataDir} copied="Copied the path" />}
                 </Setting>

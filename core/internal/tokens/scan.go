@@ -7,10 +7,12 @@ import (
 	"math"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"winch.spacevibe.dev/core/internal/activity"
@@ -113,27 +115,20 @@ func (s *Service) Scan(ctx context.Context, progress func(Progress)) (ScanResult
 	sources := s.sources()
 	result := ScanResult{Logs: len(sources), ScannedAt: at}
 	read := map[string]entry{}
-	for i, src := range sources {
-		if err := ctx.Err(); err != nil {
-			return ScanResult{}, err
-		}
-		stamp, ok := stampOf(src.paths)
-		old, had := known.Logs[src.key]
-		if ok && !(had && old.V == FoldVersion && old.Stamp == stamp) {
-			var e entry
-			if e, ok, err = readSource(ctx, src, stamp, at); err != nil {
-				return ScanResult{}, err
-			}
-			if len(e.Stamp) > 0 {
-				read[src.key] = e
-			}
+	done := 0
+	err = readChanged(ctx, sources, known, at, func(src source, e entry, ok bool) {
+		if len(e.Stamp) > 0 {
+			read[src.key] = e
 		}
 		if !ok {
 			result.Unreadable++
 		}
-		if done := i + 1; done%ProgressEvery == 0 && done < len(sources) && progress != nil {
+		if done++; done%ProgressEvery == 0 && done < len(sources) && progress != nil {
 			progress(Progress{Done: done, Total: len(sources)})
 		}
+	})
+	if err != nil {
+		return ScanResult{}, err
 	}
 	if progress != nil {
 		progress(Progress{Done: len(sources), Total: len(sources)})
@@ -148,6 +143,64 @@ func (s *Service) Scan(ctx context.Context, progress func(Progress)) (ScanResult
 	s.scannedAt = at
 	s.mu.Unlock()
 	return result, nil
+}
+
+// maxReaders bounds how many logs are read at once. A first scan reads every log there is, while the agents and the
+// rest of the machine go on working.
+const maxReaders = 4
+
+// readers is half the processors, at least one and at most maxReaders.
+func readers() int { return max(1, min(maxReaders, runtime.GOMAXPROCS(0)/2)) }
+
+// readChanged reads the logs that changed since the ledger, several at once, and calls each once for every log, one call
+// at a time but in no fixed order. e has no stamp when nothing was read. The error is only the context's.
+func readChanged(ctx context.Context, sources []source, known ledgerFile, at float64, each func(src source, e entry, ok bool)) error {
+	reading, stop := context.WithCancel(ctx)
+	defer stop()
+	var next atomic.Int64
+	var turn sync.Mutex
+	var wg sync.WaitGroup
+	var crash any
+	for range readers() {
+		wg.Go(func() {
+			// A panic goes on in the caller, where the RPC server answers it with an error instead of losing the core.
+			// The other readers stop.
+			defer func() {
+				if p := recover(); p != nil {
+					turn.Lock()
+					defer turn.Unlock()
+					crash = p
+					stop()
+				}
+			}()
+			for reading.Err() == nil {
+				i := int(next.Add(1)) - 1
+				if i >= len(sources) {
+					return
+				}
+				src := sources[i]
+				var e entry
+				stamp, ok := stampOf(src.paths)
+				old, had := known.Logs[src.key]
+				if ok && !(had && old.V == FoldVersion && old.Stamp == stamp) {
+					var err error
+					if e, ok, err = readSource(reading, src, stamp, at); err != nil {
+						return
+					}
+				}
+				func() {
+					turn.Lock()
+					defer turn.Unlock()
+					each(src, e, ok)
+				}()
+			}
+		})
+	}
+	wg.Wait()
+	if crash != nil {
+		panic(crash)
+	}
+	return ctx.Err()
 }
 
 // publish adds what was read to the ledger as it is now: another Winch may have written it since the scan began.

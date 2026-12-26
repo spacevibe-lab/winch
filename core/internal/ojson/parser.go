@@ -263,10 +263,21 @@ func (p *parser) parseString() (string, error) {
 	p.index++
 	var out []byte
 	for {
+		// The run up to the next quote, escape or control character is copied at once.
+		start := p.index
+		for p.index < len(p.bytes) && p.bytes[p.index] != '"' && p.bytes[p.index] != '\\' && p.bytes[p.index] >= 0x20 {
+			p.index++
+		}
+		run := p.bytes[start:p.index]
 		if p.index >= len(p.bytes) {
 			return "", p.fail(UnexpectedEnd)
 		}
 		b := p.bytes[p.index]
+		if b == '"' && out == nil {
+			p.index++
+			return string(run), nil
+		}
+		out = append(out, run...)
 		switch {
 		case b == '"':
 			p.index++
@@ -307,9 +318,6 @@ func (p *parser) parseString() (string, error) {
 				p.index--
 				return "", p.fail(InvalidEscape)
 			}
-		default:
-			out = append(out, b)
-			p.index++
 		}
 	}
 }

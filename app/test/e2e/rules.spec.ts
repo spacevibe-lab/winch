@@ -136,7 +136,7 @@ test('removes a rule after asking, and Undo gives the file back', async () => {
   const dialog = page.getByRole('alertdialog')
   await expect(dialog.getByRole('group', { name: 'Rules to remove (1)' })).toContainText('Bash(prisma migrate reset:*)Deny')
   await expect(dialog).toContainText('From ~/work/spacevibe-api/.claude/settings.json')
-  await expect(dialog).toContainText('You can undo this for 10 seconds.')
+  await expect(dialog).toContainText('You can undo this for 10 seconds, and in Settings for up to 30 days, until the file changes. After that, you can write it again with Add Rule.')
   await dialog.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(toast('Removed deny rule Bash(prisma migrate reset:*) (spacevibe-api · shared)')).toBeVisible()
   await expect(page.getByRole('complementary')).toHaveCount(0)

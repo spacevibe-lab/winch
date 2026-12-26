@@ -9,6 +9,9 @@ import { idsOf, rowsWithout, usageWithout, type Rows } from './switched-off'
 
 const RESCAN_AFTER_MS = 5 * 60_000
 export const UNDO_MS = 10_000
+// For the dialogs that ask before a removal: the toast offers Undo first, then Changes on Settings, as long as the journal
+// keeps the entry (200 changes or 30 days).
+export const UNDO_TEXT = `You can undo this for ${UNDO_MS / 1000} seconds, and in Settings for up to 30 days`
 const SCAN_RUNNING = 409
 
 export interface LoadoutState {

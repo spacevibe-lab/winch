@@ -24,6 +24,7 @@ it('leaves out what is only about the agent that is off, and keeps a problem tha
   expect(rowsWithout(rows, [{ ...CODEX, id: 'claude' }]).problems).toEqual([PROBLEMS[0], PROBLEMS[3]])
   const window = { files: 1, oldest: null, newest: null }
   expect(usageWithout({ sessions: { claude: 3, codex: 4 }, windows: { claude: window, codex: window } }, ['codex'], ROOTS)).toEqual({ sessions: { claude: 3 }, windows: { claude: window }, problems: undefined })
+  expect(usageWithout({ sessions: { claude: 3, codex: 0 }, windows: {}, unreadable: ['claude', 'codex'] }, ['codex'], ROOTS).unreadable).toEqual(['claude'])
 })
 
 it('hides sessions, failures and why some are missing', () => {

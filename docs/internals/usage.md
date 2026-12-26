@@ -48,7 +48,8 @@ Code: [`core/internal/usage`](../../core/internal/usage) (line parsers, the scan
 
 ## Failure behavior
 
-- **Missing or unreadable root or folder.** Counts as empty. The CLI's window stays at zero files, which the inventory join reads as "no scanned logs", never as an error.
+- **Unreadable root or folder.** Nothing in it is counted, `problems` names it and `unreadable` lists its CLI, so Agents shows "?" or a figure with "+" and never a false 0. Only `usage.scan` reports it (`logs.WalkReport`).
+- **Missing root or folder.** Counts as empty. The CLI's window stays at zero files, which the inventory join reads as "no scanned logs", never as an error.
 - **A log that cannot be read to the end** (permission, vanished, FIFO, corrupt or truncated zstd, output over 512 MiB, declared window over 128 MiB). It is left out whole: no partial counts, no cache record. It still counts in `Result.Files`, while `Sessions` and `Windows.Files` count readable logs only. The scan carries on and the result lists no per-file error.
 - **A line over 32 MiB.** Skipped without a count; the next line is read. A hook line that does not parse, or has no command, is skipped.
 - **Cache unreadable, over 512 MiB or not JSON.** Treated as empty, so the next scan is full. One malformed entry drops only itself. A cache that cannot be written is ignored and costs only speed; the file is 0600 in a 0700 folder.

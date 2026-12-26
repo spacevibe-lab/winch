@@ -1,7 +1,7 @@
 // The token history: one scan for the whole app, and the answer the Usage page shows.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CoreFailure } from '@shared/methods'
-import type { TokensQueryResult, TokensScanResult } from '@shared/wire'
+import type { TokensProgress, TokensQueryResult, TokensScanResult } from '@shared/wire'
 
 const SCAN_RUNNING = 409
 const failureOf = (error: unknown) => error as Partial<CoreFailure>
@@ -10,6 +10,7 @@ const messageOf = (error: unknown) => failureOf(error)?.message ?? 'Winch could 
 export interface TokenScan {
   scanning: boolean
   done: number // how many scans have finished; the page asks again when it moves
+  progress: TokensProgress | null // of the scan that runs now, null until the core has said how far it is
   unreadable: number
   error: string | null
   run(): Promise<void>
@@ -17,11 +18,11 @@ export interface TokenScan {
 
 // The agents delete their old logs, so the history is read after every log scan and not only when the page is open.
 export function useTokenScan(logsScannedAt: number | null): TokenScan {
-  const [state, setState] = useState({ scanning: false, done: 0, unreadable: 0, error: null as string | null })
+  const [state, setState] = useState({ scanning: false, done: 0, progress: null as TokensProgress | null, unreadable: 0, error: null as string | null })
   const running = useRef<Promise<void> | null>(null)
   const run = useCallback((): Promise<void> => {
     running.current ??= (async () => {
-      setState((s) => ({ ...s, scanning: true, error: null }))
+      setState((s) => ({ ...s, scanning: true, progress: null, error: null }))
       try {
         const { unreadable } = await scan()
         setState((s) => ({ ...s, unreadable, done: s.done + 1 }))
@@ -34,6 +35,7 @@ export function useTokenScan(logsScannedAt: number | null): TokenScan {
     })()
     return running.current
   }, [])
+  useEffect(() => window.winch.on('tokens/progress', (next) => setState((s) => ({ ...s, progress: next as TokensProgress }))), [])
   useEffect(() => {
     if (logsScannedAt !== null) void run()
   }, [logsScannedAt, run])

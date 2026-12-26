@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"winch.spacevibe.dev/core/internal/goldentest"
+	"winch.spacevibe.dev/core/internal/hashes"
 	"winch.spacevibe.dev/core/internal/rpc"
 )
 
@@ -371,6 +372,35 @@ func readCases(t *testing.T) {
 		c.wantError(c.call("21", "activity.stop", `{"cli":"claude","pid":1}`), -32602)
 		c.wantError(c.call("22", "activity.stop", `{"cli":5,"id":"x"}`), -32602)
 		c.finish("stop_refuses_unknown")
+	})
+
+	t.Run("activity_command", func(t *testing.T) {
+		t.Parallel()
+		c := startPlain(t, shippedBin)
+		at := time.Now().UTC().Format(time.RFC3339)
+		writeFile(t, activityLog(c.home), `{"type":"assistant","timestamp":"`+at+`","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cd /work \u0026\u0026 \\\n deploy --token abc123secret"}}]}}
+{"type":"user","timestamp":"`+at+`","message":{"content":[{"type":"tool_result","tool_use_id":"t1","is_error":true,"content":"Exit code 1"}]}}
+`)
+		c.initialize()
+		// Asked before any report: a restarted core answers too.
+		key := hashes.Sha(`\ deploy --token abc123secret`) // the one-line form the list groups by
+		got := string(c.ok(c.call("1", "activity.command", `{"cli":"claude","kind":"command","key":"`+key+`"}`)))
+		if want := `{"command":"cd /work && \\\n deploy --token •••","masked":true}`; got != want {
+			t.Errorf("activity.command = %s, want %s", got, want)
+		}
+		for i, p := range []struct {
+			params string
+			status int
+		}{
+			{`{"cli":"codex","kind":"command","key":"` + key + `"}`, 404},
+			{`{"cli":"gemini","kind":"command","key":"x"}`, 400},
+			{`{"cli":"claude","kind":"session","key":"x"}`, 400},
+		} {
+			if got := c.status(c.call(strconv.Itoa(i+2), "activity.command", p.params)); got != p.status {
+				t.Errorf("%s: status %d, want %d", p.params, got, p.status)
+			}
+		}
+		c.finish("activity_command")
 	})
 
 	t.Run("limits_read", func(t *testing.T) {

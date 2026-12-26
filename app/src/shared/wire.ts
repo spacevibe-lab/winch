@@ -110,6 +110,7 @@ export interface UsageResult {
   sessions: Record<string, number>
   windows: Record<string, { files: number; oldest: string | null; newest: number | null }>
   problems?: string[]
+  unreadable?: string[] // the agents with a log folder that could not be read: their counts can be too low
 }
 
 export interface JournalEntryRef {
@@ -311,6 +312,12 @@ export interface ActivityReport {
   stats: { logs: number; truncated: number }
 }
 
+// `activity.command`: the whole command of a failure's last run, line breaks and a leading cd included.
+export interface ActivityCommand {
+  command: string
+  masked: boolean // a password in it was replaced by •••, so it is not what ran
+}
+
 export type LogAge = 30 | 90 | 180
 
 export interface CleanLock {
@@ -406,6 +413,12 @@ export interface TokensQueryResult {
   datedByStart: number // logs Clean moved before the history read them, counted on the day they began
   undatedTokens: number // tokens whose records name no time, in no period
   problems: string[]
+}
+
+export interface TokensProgress {
+  id: number | string
+  done: number // logs looked at, of `total`
+  total: number
 }
 
 export interface TokensScanResult {

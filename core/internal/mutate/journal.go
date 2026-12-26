@@ -38,6 +38,9 @@ const (
 	maxJournalBytes = 64 << 20
 )
 
+// saveJournal is the write of journal.json. A test replaces it to fail once the change itself is done.
+var saveJournal = fsx.AtomicWrite
+
 func journalPath(r roots.Roots) string { return filepath.Join(r.Data, journalName) }
 
 func unreadable() error { return fail(UnreadableMessage, coreerr.StatusConflict) }
@@ -79,7 +82,9 @@ func entriesForWriting(r roots.Roots) ([]Entry, error) {
 
 // History is every entry, newest first, for display. A journal that exists but is not a JSON array is a 409 with
 // UnreadableMessage, not an empty list (G-fix.8; Swift swallowed it, and the app then showed "nothing to undo").
+// A change that a dead core left unrecorded is recorded first (pending.go).
 func History(r roots.Roots) ([]EntryRef, error) {
+	recoverUnrecorded(r)
 	entries, err := entriesForWriting(r)
 	if err != nil {
 		return nil, err
@@ -98,11 +103,16 @@ func Record(r roots.Roots, label string, ops []Op) (Entry, error) {
 
 // record is Record with the lock held. The read, the new list and the write all happen under it (G-fix.4).
 func (tx *Tx) record(label string, ops []Op) (Entry, error) {
-	id, err := newID()
-	if err != nil {
-		return Entry{}, fail("Could not create a history id.", coreerr.StatusInternalFailure)
+	id, at := tx.entryID, tx.entryAt
+	if id == "" {
+		var err error
+		if id, err = newID(); err != nil {
+			return Entry{}, err
+		}
+		at = timestamp()
 	}
-	entry := Entry{ID: id, At: timestamp(), Label: label, Ops: ops}
+	tx.entryID = "" // an id is for one entry
+	entry := Entry{ID: id, At: at, Label: label, Ops: ops}
 	existing, err := entriesForWriting(tx.r)
 	if err != nil {
 		return Entry{}, err
@@ -114,10 +124,17 @@ func (tx *Tx) record(label string, ops []Op) (Entry, error) {
 }
 
 // PrepareMutation is called under the lock before a config mutation, so an unreadable journal refuses before any
-// change.
+// change. It also fixes the id of the entry, which the note of the change carries (pending.go).
 func (tx *Tx) PrepareMutation() error {
-	_, err := entriesForWriting(tx.r)
-	return err
+	if _, err := entriesForWriting(tx.r); err != nil {
+		return err
+	}
+	id, err := newID()
+	if err != nil {
+		return err
+	}
+	tx.entryID, tx.entryAt, tx.intended = id, timestamp(), nil
+	return nil
 }
 
 func (tx *Tx) writeJournal(entries []Entry) error {
@@ -134,7 +151,7 @@ func (tx *Tx) writeJournal(entries []Entry) error {
 	if err != nil {
 		return fail("Could not write the undo history.", coreerr.StatusInternalFailure)
 	}
-	if err := fsx.AtomicWrite(journalPath(tx.r), []byte(text), 0o600, fsx.AtomicWriteOptions{}); err != nil {
+	if err := saveJournal(journalPath(tx.r), []byte(text), 0o600, fsx.AtomicWriteOptions{}); err != nil {
 		return err
 	}
 	// After the journal is on disk: a crash before this point leaves slots no entry needs, never an entry whose
@@ -165,7 +182,7 @@ func timestamp() string { return time.Now().UTC().Format("2006-01-02T15:04:05.00
 func newID() (string, error) {
 	var b [16]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
+		return "", fail("Could not create a history id.", coreerr.StatusInternalFailure)
 	}
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80

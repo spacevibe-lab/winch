@@ -10,20 +10,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
-import { holds } from '../equipment/item-rows'
-import { UNDO_MS } from '../loadout'
+import { UNDO_TEXT } from '../loadout'
 import { removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
-
-const UNDO = `You can undo this for ${UNDO_MS / 1000} seconds.`
-
-// What a removal takes for good once Undo is gone: `gone` when no agent has the hook any more, else the agents Winch cannot
-// copy it back to (HK1: it copies hooks into Claude Code only).
-function undoText(it: string, gone: boolean, oneWay: string[] = []): string {
-  if (gone) return `${UNDO} After that, Winch cannot bring ${it} back.`
-  return oneWay.length === 0 ? UNDO : `${UNDO} After that, Winch cannot bring ${it} back to ${list.format(oneWay)}, because it does not add hooks there.`
-}
 
 // The hook also stands in a file Winch only reads, so its agent goes on running it.
 const keepsText = (slot: HookSlot, it: string, short: (path: string) => string) => `${slot.agent.name} keeps ${it} in ${short(slot.keeps!)}, which Winch does not change.`
@@ -44,6 +34,9 @@ const sentences = (...parts: (string | false | undefined)[]) => parts.filter(Boo
 // One light frame around the hooks of each file, so that they read as things that go and not as commands that will run.
 function RemovalList({ going, short }: { going: Removal[]; short: (path: string) => string }) {
   const hooks = new Set(going.map(({ row }) => row.key)).size
+  // Two hooks that read the same are told apart by their commands.
+  const alike = Map.groupBy(new Set(going.map(({ row }) => row)), (row) => JSON.stringify([row.name, whenText(row)]))
+  const twins = new Set([...alike.values()].filter((own) => own.length > 1).flat())
   return (
     <div className="flex min-w-0 flex-col gap-2 text-xs text-muted-foreground">
       <span id="hooks-to-remove">Hooks to remove ({hooks})</span>
@@ -55,6 +48,7 @@ function RemovalList({ going, short }: { going: Removal[]; short: (path: string)
                 <li key={removal.row.key} className="flex flex-col gap-0.5 border-b px-3 py-2 wrap-anywhere last:border-b-0">
                   <span className="font-mono text-foreground">{removal.row.name}</span>
                   <span>{runsText(removal)}</span>
+                  {twins.has(removal.row) && <span className="font-mono">{short(removal.row.command)}</span>}
                 </li>
               ))}
             </ul>
@@ -115,16 +109,15 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   const going = choices.filter((s) => ticked.includes(s.agent.id))
   const ids = going.map((s) => s.agent.id)
   const kept = row.slots.find((s) => s.keeps)
-  const gone = !row.offHas && row.slots.filter(holds).every((s) => !s.keeps && ids.includes(s.agent.id))
   const text =
     going.length === 0
-      ? `Choose where to remove it from. ${UNDO}`
+      ? `Choose where to remove it from. ${UNDO_TEXT}.`
       : sentences(
           stopsText(going, () => `will no longer run it on ${whenText(row)}`, () => 'it'),
           kept && keepsText(kept, 'it', short),
           offText(going, 'it'),
           'No script is deleted.',
-          undoText('it', gone, going.filter((s) => s.agent.id !== 'claude' && !s.keeps).map((s) => s.agent.name)),
+          `${UNDO_TEXT}.`,
         )
   return (
     <Confirm
@@ -151,8 +144,10 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   )
 }
 
-export function RemoveDeadDialog({ rows, busy, short, onClose, onRemove }: {
+// `left`: how many hooks of the same script stay, because Winch only reads the files they stand in.
+export function RemoveDeadDialog({ rows, left = 0, busy, short, onClose, onRemove }: {
   rows: HookRow[]
+  left?: number
   busy: boolean
   short: (path: string) => string
   onClose: () => void
@@ -170,8 +165,9 @@ export function RemoveDeadDialog({ rows, busy, short, onClose, onRemove }: {
         `${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing.`,
         stopsText(going.map(({ slot }) => slot), (own) => `will no longer try to run ${those(own)}`, those),
         kept.length > 0 && keepsText(kept[0], some(kept.length), short),
+        left > 0 && `${left} more ${left === 1 ? 'stays' : 'stay'}, in files Winch does not change.`,
         offText(going.map(({ slot }) => slot), it),
-        undoText(some(rows.length - kept.length), kept.length < rows.length),
+        `${UNDO_TEXT}.`,
       )}
       going={going}
       short={short}
