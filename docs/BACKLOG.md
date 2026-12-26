@@ -435,7 +435,7 @@ Built on 2026-11-23: the owner approved the before/after review of this section 
 - [x] **BL-LAND-19** `og.jpg` `alt` matches the image · `P1` `a11y` · from M2
   - `SITE.ogImage.alt` describes the retired hero ("Which of your skills actually run?" above the Inbox); the image shows layout B. → Rewrite it.
 - [ ] **BL-LAND-20** `og.jpg` names Winch · `P2` `ui` · from M2
-  - The image carries no Winch name or mark, and its line under the headline still says "SpaceVibe counts, from your own session logs…", a name the page no longer uses. → Retake it from the built page with the brand visible and a clean bottom edge, and rewrite its `alt` with it.
+  - Retaken 2026-12-26: the line under the headline says "Winch counts…". The image still has no Winch mark, and its bottom edge cuts through the first row of the drawing. → Show the brand and give it a clean bottom edge, and rewrite its `alt` with it.
 
 ### Hero
 

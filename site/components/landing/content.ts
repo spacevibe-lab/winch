@@ -22,7 +22,7 @@ export const SITE = {
     src: "/og.jpg",
     width: 1200,
     height: 630,
-    alt: "Winch: See what your coding agents carry. Under the headline, the Download for macOS button and GitHub, the line \"Free, macOS 15 or later, Apple silicon\", Claude Code and Codex under \"Works with\", and the top of the Skills list drawn in a window, between icon tiles for skills, subagents and hooks.",
+    alt: "Winch: See what your coding agents carry. Under the headline, the Download for macOS button and GitHub, the line \"Free, macOS 13 or later, Apple silicon\", Claude Code and Codex under \"Works with\", and the top of the Skills list drawn in a window, between icon tiles for skills, subagents and hooks.",
   },
 } as const;
 
@@ -74,7 +74,7 @@ export const HERO = {
       { name: "Codex", mark: "/landing/brand/codex-blossom-white.svg" },
     ],
   },
-  cta: { note: "Free · macOS 15 or later · Apple silicon", label: "Download for macOS", href: DOWNLOAD_URL },
+  cta: { note: "Free · macOS 13 or later · Apple silicon", label: "Download for macOS", href: DOWNLOAD_URL },
 } as const;
 
 /* ---------------------------------------------------------------- the bands */

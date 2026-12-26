@@ -1,82 +1,76 @@
 ---
 name: verify
-description: Prove a Winch change works, in the background and against the synthetic fixture home — tests, headless screen renders of the SwiftUI app, the Go core CLI, and the site gates. Use before reporting a change done, before a commit or PR, or when the owner asks whether something works. Never opens a window and never reads the real ~/.claude or ~/.codex.
+description: Prove a Winch change works, in the background and on synthetic homes — the test script, headless pictures of the Electron app's pages, the Go core CLI, and the site gates. Use before reporting a change done, before a commit or PR, or when the owner asks whether something works. Never shows a window to the owner and never reads the real ~/.claude or ~/.codex.
 ---
 
 # Verify Winch
 
-Run everything in the background. No window on the owner's screen, no real config (S-R1), no Keychain. A check that can only run in a window → stop and ask the owner first.
+Run everything in the background. No window on the owner's screen, no real config (S-R1), no Keychain. A check that can only run in a visible window → stop and ask the owner first.
 
 ## Never, unless the owner asks
 
-- `scripts/dev.sh`: opens a window, reads the real `~/.claude` and `~/.codex`, and `pkill`s the owner's running Winch.
-- `scripts/dev-fixture.sh` with no flag (run mode opens a window); `open build/Winch.app`.
-- `scripts/build-app.sh --distribution`, `scripts/test-update.sh`, `scripts/release.sh`, `scripts/generate-update-feed.sh`, Sparkle `generate_keys` (Keychain, signing; B8, B9).
-- Bare `swift test` (B2), or writing into `/private/tmp/spacevibe-fixture-home` (shared, read-only; B6).
+- `scripts/dev.sh` or `cd app && npm run dev`: opens a window and reads the real `~/.claude` and `~/.codex`.
+- `scripts/dev-fixture.sh` with no flag (opens a window); opening a built `Winch.app` (reads the real config).
+- `scripts/build-app.sh` in any mode: signing uses the Keychain (B3). Anything that publishes a build, tag or release (B9), or deploys `site/`.
+- Writing into `/private/tmp/spacevibe-fixture-home` (shared, read-only; B6).
 
-## 1. Cheap checks first
-
-Pick by what the change touches; run all of them before a commit.
+## 1. Run the checks the change can break
 
 | Change touches | Command | Pass when |
 | --- | --- | --- |
-| `core/` only | `cd core && go vet ./... && SPACEVIBE_TEST=1 go test -count=1 ./...` | exit 0 |
-| `Sources/`, `Tests/`, or both | `scripts/test.sh` | exit 0 and `Test run with N tests ... passed` with N > 0 |
-| `site/` | `cd site && npm ci && npm run lint && npm run build && cd .. && node --test site/tests/*.test.mjs` | exit 0 |
+| `core/` or `app/` | `scripts/test.sh` | exit 0, Vitest's `Tests N passed` and Playwright's `N passed`, each N above 0 |
+| the status line capture | `scripts/test-statusline.sh` | exit 0 and a `PASS:` line |
+| `site/` | `cd site && npm ci && npm run lint && npm run build && node --test tests/*.test.mjs` | exit 0 |
+| docs only | open each link you added; `git diff \| grep '^+' \| scripts/check-english.sh` | links resolve, exit 0 unless the line quotes the owner (B11, W20) |
 
-A failure in files the change did not touch is pre-existing: report it, leave it. Never `git stash` or reset to find out.
+- While fixing, run one test at a time (commands in [CLAUDE.md](../../../CLAUDE.md#running-one-test)), then `scripts/test.sh` once at the end. Playwright alone tests a stale `app/out` unless `npm run build` ran first (B2).
+- The core is a child process of the app, so a change in `core/` needs the app's tests too, not only `go test`.
+- A failure in files the change did not touch may be older than the change: report it, leave it. Never `git stash` or reset to find out.
+- Never pipe a run into `tail` or `head` directly: the pipe hides a failure behind exit 0. Write to a log, print `$?`, then read the log.
 
-## 2. Drive the app without a window (screen renders)
-
-`--shots` builds a debug app, generates a synthetic home in `$TMPDIR`, renders the chosen screens with `ImageRenderer` and exits: no window, no Dock icon, fake process list. The fixture is deleted on exit.
+## 2. Look at the pages without a window
 
 ```bash
 OUT=$(mktemp -d "${TMPDIR:-/tmp}/winch-verify.XXXXXX")
-SPACEVIBE_SHOT_SCREEN=<screen> scripts/dev-fixture.sh --shots "$OUT" > "$OUT.log" 2>&1; echo "exit=$?"
-tail -20 "$OUT.log"; ls "$OUT"   # <name>-dark.png per image (dark only, PT4)
+SPACEVIBE_SHOT_SCREEN=skills,settings scripts/dev-fixture.sh --shots "$OUT" > "$OUT.log" 2>&1; echo "exit=$?"
+tail -20 "$OUT.log"; ls "$OUT"   # <page key>.png, 1440x900
 ```
 
-- Pass: `exit=0` and PNGs in `$OUT`. Never pipe the run into `tail` or `head` directly: the pipe hides a failed build behind exit 0 and an empty folder.
-- `error: no such module 'Sparkle'` (or another missing package module) comes from a stale shared build folder `/tmp/spacevibe-build-dev-fixture`, not from the change: rerun with a fresh one, `SPACEVIBE_BUILD_PATH=$(mktemp -d)` (a cold build, a few minutes). Do not delete the shared folder; another session may be using it.
-- One screen key renders several images (`shell` gives every page in both looks and appearances, then the gallery).
+- It builds the core and the app, writes a synthetic home, starts the real app hidden, opens each page and deletes the home. Without `SPACEVIBE_SHOT_SCREEN` it shoots every page.
+- Page keys: `inbox`, `hooks`, `rules`, `mcp`, `skills`, `subagents`, `limits`, `usage`, `activity`, `storage`, `agents`, `settings` ([`pages.ts`](../../../app/src/renderer/src/pages.ts)).
+- On Linux Electron needs a display: put `xvfb-run -a` before the script, here and for `scripts/test.sh`. `Missing X server or $DISPLAY` is that, not the change.
+- Open each PNG yourself and compare it with the page's decision in the [equipment pages spec](../../../docs/specs/2026-12-22-equipment-pages.md).
+- A shot shows a page as it opens. A panel, a dialog, hover, focus, a toast, or an empty, failed or loading state needs `scripts/ui-review.sh <page> <new empty folder>`, which draws every state listed in `app/test/ui-review/<page>.states.ts`. A visible change also goes through the [`ui-review` skill](../ui-review/SKILL.md) before the owner's eye.
+- What a click does is proven by a Playwright test in `app/test/e2e`, not by a picture. Motion, speed and the real macOS window are proven by neither: say so in the report.
 
-- Screens: `shell`, `inbox`, `clean`, `skills`, `subagents`, `hooks`, `rules`, `activity`, `limits`, `settings`, `gallery`, `glance`; `SPACEVIBE_SHOT_STATE` picks a state. Full list: `Sources/Winch/Gallery/ShotRenderer.swift`.
-- Read each PNG yourself (Read tool) and compare it with the expected result below and with the page's mock or spec.
-- Limit: `ImageRenderer` runs no `.task` and draws no `TextField` or system popover. A change that lives there (typing, the command palette, a popover, async loading) cannot be proven by a render: say so in the report and cover its logic with a test in `Tests/WinchTests` (uses `CoreFixtureHome`).
-
-## 3. Drive the Go core like a client (backend check)
+## 3. Ask the core directly
 
 ```bash
-scripts/dev-fixture.sh --prepare        # builds, creates the fixture, prints the exports; keeps the fixture
-# paste the printed exports into the same shell, then:
-"$SPACEVIBE_CORE_BINARY" inventory --json | head -c 2000
-"$SPACEVIBE_CORE_BINARY" rules --json
+scripts/dev-fixture.sh --prepare   # builds the core, keeps the synthetic home, prints the exports
+# run the printed export lines in the same shell as the commands below:
+"$SPACEVIBE_CORE_BINARY" inventory --json > /tmp/inventory.json; echo "exit=$?"
 ```
 
-- One-shots: `inventory`, `usage`, `activity`, `limits`, `rules`, each `--json [--dir <path>]`; exit 0 ok, 1 or 2 error. `usage` may write the usage cache only.
-- RPC: `"$SPACEVIBE_CORE_BINARY" rpc` speaks NDJSON JSON-RPC 2.0; the first call must be `initialize` with protocol version 1 (`docs/internals/core-protocol.md`).
-- Check the JSON for the field or row the change adds, and that no real home path or user name appears (S-R2).
-- `--prepare` leaves the fixture in `$TMPDIR/winch-fixture.*`: delete the one this run made when done.
+- One-shots: `inventory`, `usage`, `activity`, `limits` and `rules`, each with `--json`; `rules` also takes `--dir <project>`. Everything else goes through `"$SPACEVIBE_CORE_BINARY" rpc`, which speaks JSON-RPC 2.0, one message a line, `initialize` first ([core-protocol.md](../../../docs/internals/core-protocol.md)).
+- Never run a one-shot without the exports: it would read the real config.
+- Look for the field or row the change adds, and check that no real home path or user name appears (S-R2).
+- The home it kept is the `winch-fixture.…` folder named in the output. To delete it, write that path out in full; never `rm -rf "$HOME"`, which is the real home in a shell without the exports.
 
-## 4. Feature map
+## 4. What to look at
 
-| Flow | How | Expected result |
-| --- | --- | --- |
-| App shell and sidebar | render `shell` | every page in the sidebar, fixture names, no empty or error state |
-| Inventory pages | render `skills`, `subagents`, `hooks`, `rules` | rows from the fixture home, Claude and Codex both present where the page shows both |
-| Activity and limits | render `activity`, `limits` | sessions from the fake process list, limit bars drawn, no real process |
-| Settings | render `settings` | every section drawn, values from the fixture |
-| Glance widget | render `glance` | state glyphs per session |
-| Core contract | `scripts/test.sh` runs `core/cmd/winch/contract*_test.go`; one-shot JSON above | JSON shape the Swift `CoreClient` expects |
-| Statusline | `scripts/test-statusline.sh` | exit 0 (synthetic homes only) |
-| Site landing | site gates above | `landing-facts` and `redirects` tests pass; do not deploy (landing spec deploy gates) |
-
-Always run the flows the change touches, plus `shell` and `scripts/test.sh` whenever `Sources/` changed.
+| Change | Proof beside the checks in 1 |
+| --- | --- |
+| A page or shared component | shots of every page that uses it; `ui-review.sh` for the states it changes |
+| Frame, sidebar, colours or type | shots of every page |
+| A write or its Undo | a Go test on a temporary home, and a Playwright test that clicks it and undoes it on a home from [`app/test/fixture.ts`](../../../app/test/fixture.ts) |
+| A core method or its JSON | the contract transcripts (`core/cmd/winch/contract*_test.go`), the one-shot where there is one, and the page that shows it |
+| The bridge or the process boundary | `app/test/unit/connection.test.ts` and `app/test/e2e/crash.spec.ts` |
+| The landing page | the site gates, and the built page at 1440 and 390 wide; `og.jpg` shows the hero, so retake it when the hero changes |
 
 ## 5. Report and clean up
 
-- Per flow: command, pass or fail, what the render or JSON showed, and any part a render cannot prove.
+- Per check: the command, pass or fail, what the picture or JSON showed, and what nothing here could prove.
 - Three fix rounds still failing → stop and report what was tried.
-- Do not edit the checks that judge this change (tests, goldens, this skill, `landing-facts.test.mjs`) to make it pass; a wrong check is fixed in its own change, named to the owner.
-- Renders from the fixture can be committed only where the repo already keeps them; anything else goes in the gitignored `shots/` or is deleted. Delete `$OUT` unless the report links images for the owner to look at.
-- Commit trailer: `Verified: <what ran>`, e.g. `Verified: scripts/test.sh + renders skills,rules`.
+- Do not edit the checks that judge this change (tests, goldens, approved pictures, this skill) to make it pass. A test whose expected behavior the change means to alter is updated in the same pull request and named there; a wrong check is fixed in its own change.
+- Pictures stay out of git, except the approved ones `ui-review.sh --approve` keeps after the owner's yes. Delete your output folder unless the report links to it.
+- Commit trailer: `Verified: <what ran>`, e.g. `Verified: scripts/test.sh + shots skills,rules`.

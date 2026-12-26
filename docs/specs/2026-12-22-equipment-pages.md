@@ -58,7 +58,7 @@ The mocks are HTML files with PNG renders in the owner's scratch folder `~/scrat
 
 | Line | Source |
 | --- | --- |
-| Paths and commands use the system monospace font, not the mocks' JetBrains Mono, because Inter is the only bundled typeface. | AGENTS.md |
+| Commands, matchers, rule text and paths use the system monospace font, not the mocks' JetBrains Mono, because Inter is the only bundled typeface. This replaces SK9 ("bỏ SF Mono", 2026-11-23, said of the SwiftUI app) for the Electron app. Settled on 2026-12-26 by the project's coordinator, after the owner's "ok làm đi" to fixing the pages that disagreed; the owner did not name the font, so it can still be changed. | approved mocks (EP1), the built pages |
 | Skills: a project skill shows no logo for an agent (the panel says why), and is not counted as missing, where Winch does not read that agent's project folders; plugin and project skills carry a lock and offer no Add or Remove. The Skills mock drew them as missing with a Copy, which the core refuses. | SA2, `loadout.copyTo` |
 | Skills: "Pinned agents" is not drawn as a control yet: the core reads two agents and nothing can be pinned. Every agent on the Mac shows. | EP-R1 |
 | Skills: the broken-link tile is not drawn, because the core does not report one. | EP-R1 |

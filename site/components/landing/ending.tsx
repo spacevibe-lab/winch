@@ -5,7 +5,7 @@ import { ENDING } from "./content";
 
 /**
  * L29: two cards side by side after the FAQ. Left, dark: Watch releases on GitHub, which also says Tokens is in
- * development (L8). Right, solid violet: Download for macOS, with the free, macOS 15 and Apple silicon line (L14, L15).
+ * development (L8). Right, solid violet: Download for macOS, with the free, macOS 13 and Apple silicon line (L14, L15).
  * No form and no email field (L9). The line drawings are decoration.
  */
 export function Ending() {

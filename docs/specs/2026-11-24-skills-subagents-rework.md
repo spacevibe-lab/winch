@@ -2,6 +2,7 @@
 
 Date: 2026-11-24
 Status: decided, 2026-11-24. The owner approved the mock as a whole ("ok approve tất cả") and the five choices its review left open ("nhận hết"). Nothing is built; the app still draws the round-6 pages of the redesign spec.
+Note, 2026-12-26: SK9 and the Type rule of SK-R1 do not describe the Electron app, which sets commands, rule text and paths in the system monospace face; see "Inferred, not decided" in the [equipment pages spec](2026-12-22-equipment-pages.md#inferred-not-decided).
 Parent: [app-wide redesign spec](2026-11-20-spacevibe-redesign.md) and its [design-system spec](2026-11-21-spacevibe-design-system.md); where this spec differs from either, this spec wins for what it names (see "Decisions this spec replaces"). Plan: tasks are not written yet; the mock's history is in the [redesign build plan](../plans/2026-11-21-spacevibe-redesign-build.md) (Handoff, the Skills-mock entries of 2026-11-22 to 2026-11-24).
 
 - **Reference mock:** `~/scratch/spacevibe-reins/2026-11-22-skills-hierarchy/mock.html` (its own git history; commit `5a166a1`). The rail's `Bản` switch puts the approved design beside the app as built. It draws Skills, Subagents and `Gallery UI base` (`?page=tokens`). Checks: `check-mock-shell.sh`, `node src/clicktest.js` (42 of 42), `node src/sweep.js` (all 2,592 combinations), `python3 src/token-audit.py`.
