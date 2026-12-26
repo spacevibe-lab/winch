@@ -221,13 +221,14 @@ func keptRecords(cache, live, counted map[string]cachedFile) map[string]cachedFi
 	}
 	kept := map[string]cachedFile{}
 	for path, old := range cache {
-		if archived, ok := counted[path]; ok {
-			if _, ok := live[path]; !ok && (ArchivedLog{file: old}).Continues(ArchivedLog{file: archived}) {
-				kept[path] = old
-			}
+		if _, ok := live[path]; ok {
 			continue
 		}
-		if twins[formless(path)] {
+		if archived, ok := counted[path]; ok {
+			if !(ArchivedLog{file: old}).Continues(ArchivedLog{file: archived}) {
+				continue
+			}
+		} else if twins[formless(path)] {
 			continue
 		}
 		moved := slices.ContainsFunc(same[identityOf(path, old)], func(f cachedFile) bool {

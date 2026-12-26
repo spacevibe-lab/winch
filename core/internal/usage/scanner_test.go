@@ -526,7 +526,15 @@ func TestDeletedLogBeatsItsOlderArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	scan(t, h)
-	if err := os.Remove(path); err != nil {
+	// Renamed, the log itself stands for that reading.
+	renamed := h.path(".claude/projects/q")
+	if err := os.Rename(filepath.Dir(path), renamed); err != nil {
+		t.Fatal(err)
+	}
+	if kept := keptRecords(loadCache(h.roots().Data), map[string]cachedFile{}, map[string]cachedFile{filepath.Join(renamed, "s.jsonl"): loadCache(h.roots().Data)[path]}); len(kept) != 0 {
+		t.Errorf("kept beside the renamed log: %+v", kept)
+	}
+	if err := os.RemoveAll(renamed); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
