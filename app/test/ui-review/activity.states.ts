@@ -73,6 +73,11 @@ export const activityStates: PageStates = {
     } },
     { name: 'odd', about: 'a very long title, project and tool target', home: addOddActivity, go: select(ODD_TITLE) },
     { name: 'odd-failure', about: 'a failed command that was cut and holds a hidden credential', home: addOddActivity, go: failure('curl -H') },
+    { name: 'copied-masked', about: 'just after a command with a hidden credential was copied', home: addOddActivity, go: async (page) => {
+      await failure('curl -H')(page)
+      await page.getByRole('button', { name: 'Copy Command' }).click()
+      await expect(page.locator('[data-sonner-toast]')).toBeVisible()
+    } },
     { name: 'empty', about: 'no session is open', home: noLogs },
     { name: 'empty-failures', about: 'nothing has failed', home: noLogs, go: failures },
     { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },

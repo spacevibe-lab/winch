@@ -79,6 +79,7 @@ func leakCases(t *testing.T) {
 			{"loadout.copyToOther", `{"id":"claude:skill:user:nothing"}`},
 			{"journal.history", `{}`}, {"journal.undo", `{"id":"00000000-0000-4000-8000-000000000000"}`},
 			{"activity.stop", `{"cli":"claude","id":"nothing"}`},
+			{"activity.command", `{"cli":"claude","kind":"command","key":"nothing"}`},
 		}
 		for i, k := range calls {
 			id := strconv.Itoa(10 + i)
