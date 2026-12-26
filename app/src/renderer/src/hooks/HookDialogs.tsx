@@ -10,8 +10,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
+import { LITERAL } from '../equipment/cells'
 import { UNDO_TEXT } from '../loadout'
-import { removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
+import { oneLine, removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -46,9 +47,9 @@ function RemovalList({ going, short }: { going: Removal[]; short: (path: string)
             <ul className="rounded-lg border" aria-label={`From ${short(file)}`}>
               {own.map((removal) => (
                 <li key={removal.row.key} className="flex flex-col gap-0.5 border-b px-3 py-2 wrap-anywhere last:border-b-0">
-                  <span className="font-mono text-foreground">{removal.row.name}</span>
+                  <span className={`${LITERAL} font-mono text-foreground`}>{removal.row.name}</span>
                   <span>{runsText(removal)}</span>
-                  {twins.has(removal.row) && <span className="font-mono">{short(removal.row.command)}</span>}
+                  {twins.has(removal.row) && <span className={`${LITERAL} font-mono`}>{short(oneLine(removal.row.command))}</span>}
                 </li>
               ))}
             </ul>

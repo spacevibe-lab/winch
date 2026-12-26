@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildHookRows, canRemoveHook, countHooks, eventOrder, filterHooks, hookName, hookNames, idsOf, isNew, knownCount, lastRun, removableDead, removalsByFile, runsText, weekBars } from '../../src/renderer/src/hooks/hook-rows'
+import { buildHookRows, canRemoveHook, countHooks, eventOrder, filterHooks, hookName, hookNames, idsOf, isNew, knownCount, lastRun, offSlots, removableDead, removalsByFile, runsText, weekBars, whyOff } from '../../src/renderer/src/hooks/hook-rows'
 import type { Folder, HookCell, InventoryHook, LoadoutRows, RegistryAgent } from '../../src/shared/wire'
 
 const NOW = new Date('2026-12-22T01:00:00Z')
@@ -66,6 +66,34 @@ describe('with Codex turned off (MC3)', () => {
     const [row] = build([hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x')], linked)
     expect(row.slots[0]).toMatchObject({ offToo: ['Codex'], toggle: { does: 'ask', agents: ['claude'], why: 'Codex, turned off in Winch, reads the same file' } })
   })
+})
+
+describe('a hook its agent does not run', () => {
+  const all = { why: 'all' as const, file: SETTINGS, runsIn: ['/h/work/a'] }
+  const waits = { why: 'untrusted' as const, file: '/h/.codex/config.toml' }
+
+  it('is marked for that agent only, and counted', () => {
+    const rows = rowsOf(hook('claude', 'Stop', 'x', { off: all }), hook('codex', 'Stop', 'x'), hook('codex', 'Stop', 'y', { off: waits }), hook('claude', 'Stop', 'z'))
+    expect(rows.map((r) => offSlots(r).map((s) => [s.agent.id, s.look]))).toEqual([[['claude', 'off']], [['codex', 'waiting']], []])
+    expect(countHooks(rows, NOW).notRunning).toBe(2)
+    expect(filterHooks(rows, { kind: 'notRunning' }, '', NOW).map((r) => r.name)).toEqual(['x', 'y'])
+  })
+
+  it('is not marked while another copy of it runs', () => {
+    const [row] = rowsOf(hook('codex', 'Stop', 'x', { off: waits }), hook('codex', 'Stop', 'x', { file: '/h/.codex/config.toml', removable: false }))
+    expect(offSlots(row)).toEqual([])
+  })
+
+  it('says why', () => {
+    const short = (t: string) => t.replace('/h/', '~/')
+    expect(whyOff('Claude Code', all, short)).toBe('Every Claude Code hook is turned off in ~/.claude/settings.json, but not in ~/work/a')
+    expect(whyOff('Codex', waits, short)).toBe('Codex does not run it until you review it with /hooks in Codex')
+    expect(whyOff('Codex', { ...waits, why: 'hook' }, short)).toBe('Turned off in Codex, in ~/.codex/config.toml')
+  })
+})
+
+it('shows a line break in a command that is its own name', () => {
+  expect(hookName({ command: 'echo ok # lint\n  rm -rf x\n', paths: [] })).toBe('echo ok # lint ↵ rm -rf x')
 })
 
 describe('rows', () => {
@@ -153,7 +181,7 @@ it('counts and filters by errors, script, run state and event', () => {
     hook('codex', 'Stop', 'codex'),
   )
   expect(countHooks(rows, NOW)).toEqual({
-    global: 5, errors: 1, scriptMissing: 2, neverRan: 2, addedRecently: 1,
+    global: 5, errors: 1, scriptMissing: 2, notRunning: 0, neverRan: 2, addedRecently: 1,
     events: [{ event: 'PreToolUse', count: 2 }, { event: 'Stop', count: 4 }],
   })
   expect(filterHooks(rows, { kind: 'event', event: 'Stop' }, 'DEAD', NOW).map((r) => r.command)).toEqual(['dead', 'project dead'])

@@ -534,6 +534,7 @@ func maskTools(text string) string {
 			}
 			b.WriteString(text[last:from])
 			b.WriteString(Mark)
+			b.WriteString(signOf(text, from, to, 0))
 			last = to
 		}
 		text = b.String() + text[last:]

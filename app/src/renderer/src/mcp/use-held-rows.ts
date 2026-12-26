@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useHands } from '../equipment/use-hands'
-import type { McpRow } from './mcp-rows'
 
-// The rows as they stand on the page while a hand is on them (`useHands`), as on Skills (`holdGroups`): a write or a scan
-// changes what a row says but moves none, because the next click would write to another server than the one aimed at. Only
+// For MCP servers and Hooks. The rows as they stand on the page while a hand is on them (`useHands`), as on Skills (`holdGroups`): a write or a scan
+// changes what a row says but moves none, because the next click would write to another row than the one aimed at. Only
 // `view`, what the person picked, moves them. `all` has every row as it is now; one that is gone leaves, a new one waits.
-export function useHeldRows(rows: McpRow[], all: McpRow[], view: string) {
+export function useHeldRows<R extends { key: string }>(rows: R[], all: R[], view: string) {
   const { track, left, holding } = useHands({ enterSelects: true })
   const shown = useRef<{ view: string; keys: string[] } | null>(null)
   const held = useMemo(() => {

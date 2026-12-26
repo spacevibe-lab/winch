@@ -59,6 +59,9 @@ func buildLoadoutRows(raw Snapshot, in usage.Input, now time.Time, firstSeen map
 	attached := attachUsage(raw, &in, now, firstSeen, registry)
 	readers := readersMap(raw.folders, attached.Items, attached.shared, attached.Hooks, registry)
 	attached.Items, attached.Hooks = readers.items, readers.hooks
+	for i := range attached.Hooks {
+		attached.Hooks[i].Off = attached.Hooks[i].off
+	}
 	extraProblems := slices.Clone(raw.sharedProblems)
 	if extraProblems == nil {
 		extraProblems = []string{}

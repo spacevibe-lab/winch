@@ -43,12 +43,21 @@ export type HookCell =
   | { state: 'unmeasurable'; reason: string }
   | { state: 'scanning' | 'missing' | 'unknown' | 'notSupported' }
 
+// The agent does not run the hook: all its hooks are off, this one is, or Codex waits for the person to review it.
+export interface HookOff {
+  why: 'all' | 'hook' | 'untrusted'
+  file: string // the settings file that says so, or where the review would be kept
+  runsIn?: string[] // projects that turn hooks on again
+}
+
 export interface InventoryHook {
   id: string // a hook written twice in one file has one id
   cli: string
   event: string
   matcher: string | null
-  command: string // credentials masked
+  command: string // credentials masked, characters that do not show written as ⟨U+…⟩
+  hides?: ('code' | 'chars')[] // something that may run was masked too; there are such characters
+  off?: HookOff
   async: boolean
   owner: string // "user" or a plugin name
   removable: boolean

@@ -255,8 +255,14 @@ type Hook struct {
 	Folder string `json:"folder,omitempty"`
 	// FirstSeen is as on Item (the hook's id; the modification time of the file that holds it). loadout.rows only.
 	FirstSeen *string `json:"firstSeen,omitempty"`
+	// Off is set when the agent does not run the hook (hook-off.go). loadout.rows only.
+	Off *HookOff `json:"off,omitempty"`
 	// Usage is nil when unknown (scan not finished) or not logged (Codex); always written, as null then.
 	Usage *HookUsage `json:"usage"`
+
+	// off is Off as the reader found it, and place where the hook stands in its file.
+	off   *HookOff
+	place *hookPlace
 }
 
 // Key is the matrix row of the hook.

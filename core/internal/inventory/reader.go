@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -97,7 +98,13 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 			if err != nil {
 				return Snapshot{}, nil, err
 			}
-			hooks = append(append(append(hooks, inline...), fromPlugins...), fromProjects...)
+			own := slices.IndexFunc(hooks, func(h Hook) bool { return h.CLI == Codex })
+			if own < 0 {
+				own = len(hooks)
+			}
+			hooks = append(append(hooks, inline...), fromPlugins...)
+			codexHooksOff(hooks[own:], config)
+			hooks = append(hooks, fromProjects...)
 			unreadable = unreadable.markIf(!complete || !pluginsComplete, Codex, KindHook)
 		}
 	}
@@ -107,6 +114,10 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 	if reason := unusableReason(settingsStatus); reason != "" {
 		// The hooks loop above already says the file cannot be used for hooks; this is what else depends on it.
 		problems = append(problems, r.Claude.HookFile+" "+reason+", so enabled plugins and skill overrides are not known.")
+	}
+	var claudeOff claudeHooksOff
+	if off := disablesHooks(claudeSettings); haveSettings && off != nil && *off {
+		claudeOff.global = &HookOff{Why: OffAll, File: r.Claude.HookFile}
 	}
 	enabledPlugins, pluginsKnown := plugins(r, claudeSettings, settingsStatus, &problems)
 	unreadable = unreadable.markIf(!pluginsKnown, Claude, KindSkill, KindAgent, KindHook)
@@ -147,13 +158,28 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 		skills, _, _ := readSkills(textjs.JoinPath(dir, "skills"), Claude, nil, &project, &problems)
 		agents, _, _, _ := readAgents(textjs.JoinPath(dir, "agents"), Claude, nil, &project, nil, &problems)
 		items = append(append(items, skills...), agents...)
+		var settings []settingsFile
+		first := len(hooks)
 		for _, name := range []string{"settings.json", "settings.local.json"} {
 			file := textjs.JoinPath(dir, name)
 			config, status := readJSON(file)
 			if status == jsonValue {
 				hooks = append(hooks, parseHooks(config, Claude, nil, file, &project, &problems, &otherHooks)...)
+				settings = slices.Insert(settings, 0, settingsFile{file, config})
 			} else if reason := unusableReason(status); reason != "" {
 				problems = append(problems, file+" "+reason+", so its hooks cannot be shown.")
+			}
+		}
+		off := claudeOff.project(path, settings)
+		for i := first; i < len(hooks); i++ {
+			hooks[i].off = off
+		}
+	}
+	if claudeOff.global != nil {
+		claudeOff.global.RunsIn = claudeOff.runsIn
+		for i := range hooks {
+			if hooks[i].CLI == Claude && hooks[i].Project == nil {
+				hooks[i].off = claudeOff.global
 			}
 		}
 	}

@@ -36,7 +36,7 @@ func parseHooks(config ojson.Value, cli CLI, owner *string, sourceFile string, p
 		if !ok {
 			continue
 		}
-		for _, group := range groups {
+		for groupAt, group := range groups {
 			var matcher *string
 			if m, ok := group.Member("matcher"); ok {
 				if s, ok := m.StringValue(); ok {
@@ -45,7 +45,7 @@ func parseHooks(config ojson.Value, cli CLI, owner *string, sourceFile string, p
 			}
 			hookList, _ := group.Member("hooks")
 			list, _ := hookList.ArrayValue()
-			for _, hook := range list {
+			for handlerAt, hook := range list {
 				cv, ok := hook.Member("command")
 				if !ok {
 					if isOtherHookType(hook) {
@@ -94,7 +94,7 @@ func parseHooks(config ojson.Value, cli CLI, owner *string, sourceFile string, p
 					ID: string(cli) + ":hook:" + hashes.Sha(seed), CLI: cli, Event: member.Key, Matcher: matcher, Command: command,
 					Timeout: timeoutOf(hook), Async: async, Owner: ownerName, Removable: isUserLevel(owner, project),
 					Dead: dead, Paths: paths, Hash: hashes.HookHash(member.Key, command), File: sourceFile,
-					Scope: scopeOf(project), Project: project,
+					Scope: scopeOf(project), Project: project, place: &hookPlace{group: groupAt, handler: handlerAt},
 				})
 			}
 		}
