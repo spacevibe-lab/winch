@@ -102,7 +102,7 @@ func (s *Scanner) scan(ctx context.Context, progress func(Progress)) (Result, er
 			targets = append(targets, target{p, root.cli})
 		}
 		for _, folder := range closed {
-			folderProblems = append(folderProblems, folder+" could not be read, so the session logs in it are not counted.")
+			folderProblems = append(folderProblems, folder+" could not be read, so new use in its session logs is not counted.")
 		}
 		if len(closed) > 0 {
 			unreadable = append(unreadable, root.cli)
@@ -140,7 +140,7 @@ func (s *Scanner) scan(ctx context.Context, progress func(Progress)) (Result, er
 	// CL-R3: the logs Clean moved still count, from their archived records; a parsed live log at the same path, or a
 	// twin of it (same folder and base name), wins.
 	merged, archived, problems := withArchive(next, s.roots.Data)
-	kept := keptRecords(cache, merged)
+	kept := keptRecords(cache, next, merged)
 	// Every entry reused and none dropped: the cache on disk already says this, so it is not rewritten.
 	if reparsed || len(next)+len(kept) != len(cache) {
 		saved := maps.Clone(next)
@@ -148,6 +148,13 @@ func (s *Scanner) scan(ctx context.Context, progress func(Progress)) (Result, er
 		saveCache(saved, s.roots.Data)
 	}
 	found := len(targets) + archived
+	listed := make(map[string]bool, len(targets)+archived)
+	for _, t := range targets {
+		listed[formless(t.path)] = true
+	}
+	for path := range merged {
+		listed[formless(path)] = true
+	}
 	merged = maps.Clone(merged)
 	for path, file := range kept {
 		// The records of another root, from when CLAUDE_CONFIG_DIR or CODEX_HOME was different, are kept but not counted.
@@ -155,7 +162,7 @@ func (s *Scanner) scan(ctx context.Context, progress func(Progress)) (Result, er
 			continue
 		}
 		merged[path] = file
-		if !slices.Contains(failed[file.CLI], path) {
+		if !listed[formless(path)] {
 			found++
 		}
 	}
@@ -196,9 +203,11 @@ func (s *Scanner) underLogs(path string, cli CLI) bool {
 
 // keptRecords are the cached records of logs this scan has no record of: the CLI deleted the log (Claude Code does after
 // 30 days) or it could not be read. They are the only trace of that use, so they still count and stay in the cache.
-// Left out is a record that one of counted stands for: at the same path, in the same folder and base name (the .jsonl.zst
-// twin), or the same log in another folder, no shorter (a renamed project folder).
-func keptRecords(cache, counted map[string]cachedFile) map[string]cachedFile {
+// counted is live, the records of this scan, plus those of the archive. Left out is a record that one of counted stands
+// for: at the same path, in the same folder and base name (the .jsonl.zst twin), or the same log in another folder, no
+// shorter (a renamed project folder). An archived record does not stand for a later reading of the same log, which was put
+// back from the Trash and written again.
+func keptRecords(cache, live, counted map[string]cachedFile) map[string]cachedFile {
 	type identity struct {
 		cli           CLI
 		session, base string
@@ -207,12 +216,18 @@ func keptRecords(cache, counted map[string]cachedFile) map[string]cachedFile {
 	twins := make(map[string]bool, len(counted))
 	same := make(map[identity][]cachedFile, len(counted))
 	for path, f := range counted {
-		twins[filepath.Join(filepath.Dir(path), logs.BaseName(path))] = true
+		twins[formless(path)] = true
 		same[identityOf(path, f)] = append(same[identityOf(path, f)], f)
 	}
 	kept := map[string]cachedFile{}
 	for path, old := range cache {
-		if _, ok := counted[path]; ok || twins[filepath.Join(filepath.Dir(path), logs.BaseName(path))] {
+		if archived, ok := counted[path]; ok {
+			if _, ok := live[path]; !ok && (ArchivedLog{file: old}).Continues(ArchivedLog{file: archived}) {
+				kept[path] = old
+			}
+			continue
+		}
+		if twins[formless(path)] {
 			continue
 		}
 		moved := slices.ContainsFunc(same[identityOf(path, old)], func(f cachedFile) bool {
@@ -226,6 +241,9 @@ func keptRecords(cache, counted map[string]cachedFile) map[string]cachedFile {
 	}
 	return kept
 }
+
+// formless is the path of a log without its suffix: the same for both forms of one session.
+func formless(path string) string { return filepath.Join(filepath.Dir(path), logs.BaseName(path)) }
 
 func equalDay(a, b *string) bool { return a == b || (a != nil && b != nil && *a == *b) }
 

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"winch.spacevibe.dev/core/internal/config"
 	"winch.spacevibe.dev/core/internal/coreerr"
@@ -410,7 +411,7 @@ func TestUnreadableLogFolder(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
 	res := scan(t, h)
-	want := closed + " could not be read, so the session logs in it are not counted."
+	want := closed + " could not be read, so new use in its session logs is not counted."
 	if res.Sessions.Claude != 1 || !slices.Equal(res.Problems, []string{want}) || !slices.Equal(res.Unreadable, []CLI{Claude}) {
 		t.Errorf("sessions %+v, problems %q, unreadable %v", res.Sessions, res.Problems, res.Unreadable)
 	}
@@ -503,5 +504,35 @@ func TestUnreadableLog(t *testing.T) {
 	want = h.roots().Codex.Logs + " holds 2 session logs that could not be read, so new use in them is not counted."
 	if !slices.Equal(r.Problems, []string{want}) || r.Files != 2 {
 		t.Errorf("problems %q, files %d", r.Problems, r.Files)
+	}
+}
+
+// A moved log that was put back by hand, written again and then deleted counts as last read, not as archived.
+func TestDeletedLogBeatsItsOlderArchive(t *testing.T) {
+	h := newTempHome(t)
+	path := h.write(".claude/projects/p/s.jsonl", skillLine("2026-10-01", "tdd"))
+	s := NewScanner(h.roots())
+	noTokens := func(context.Context, string, CLI) ([]ModelTokens, bool, error) { return nil, true, nil }
+	records, err := s.ArchiveRecords(t.Context(), []LogRef{{path, Claude}}, noTokens, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AddToArchive(h.roots().Data, records); err != nil {
+		t.Fatal(err)
+	}
+	h.write(".claude/projects/p/s.jsonl", skillLine("2026-10-01", "tdd")+skillLine("2026-10-09", "foo"))
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, h)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		r := scan(t, h)
+		if r.Totals.Claude.Skill["foo"].Sessions != 1 || r.Totals.Claude.Skill["tdd"].Sessions != 1 || r.Files != 1 || r.Sessions.Claude != 1 {
+			t.Fatalf("%+v, files %d", r.Totals.Claude.Skill, r.Files)
+		}
 	}
 }

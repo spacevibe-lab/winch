@@ -212,6 +212,10 @@ func TestCellsWhenALogCouldNotBeRead(t *testing.T) {
 	if got := cellOf(inv, "fresh", Claude, Claude); got.State != StatePending {
 		t.Errorf("fresh = %+v", got)
 	}
+	row := FilterRow{Key: "x", CLI: Claude, Cells: &Cells{Claude: Unmeasurable(LogsUnread), Codex: Counted(0, nil, nil)}}
+	if got := FilterCountsOfRows([]FilterRow{row}); got.NeverRan != 0 {
+		t.Errorf("counts = %+v", got)
+	}
 	noLogs := f.windows()
 	noLogs.Claude = usage.LogWindow{}
 	in.Windows = noLogs

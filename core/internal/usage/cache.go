@@ -150,8 +150,8 @@ func encodeCache(cache map[string]cachedFile) ([]byte, error) {
 	return bytes.ReplaceAll(bytes.TrimSuffix(buf.Bytes(), []byte("\n")), []byte("/"), []byte(`\/`)), nil
 }
 
-// saveCache is best effort: a cache that cannot be written only costs the next scan its speed. The folder is
-// created 0700 and the file is 0600.
+// saveCache is best effort: a cache that cannot be written costs the next scan its speed, and the use in logs
+// deleted since the last write (keptRecords). The folder is created 0700 and the file is 0600.
 func saveCache(cache map[string]cachedFile, dataDir string) {
 	data, err := encodeCache(cache)
 	if err != nil || fsx.MkdirAll(dataDir, 0o700) != nil {
