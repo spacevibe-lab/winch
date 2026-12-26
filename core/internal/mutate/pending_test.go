@@ -270,10 +270,14 @@ func TestClaudeStateLock(t *testing.T) {
 		_, err := h.s.MCPRemove(context.Background(), MCPRemoveParams{ID: id, Agents: []usage.CLI{usage.Claude}})
 		done <- err
 	}()
-	// The holder writes the file, then lets go: Winch's change goes on top of it.
+	// The holder writes the file, then lets go: Winch's change goes on top of it. Winch may read the file
+	// while it waits, so the write is a rename: it never sees half a file.
 	for !exists(h.path(".spacevibe/write.lock")) {
 	}
-	h.write(claudeState, strings.Replace(before, `"numStartups": 3`, `"numStartups": 4`, 1))
+	next := h.write(claudeState+".new", strings.Replace(before, `"numStartups": 3`, `"numStartups": 4`, 1))
+	if err := os.Rename(next, h.path(claudeState)); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
 	}
