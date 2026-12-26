@@ -226,6 +226,21 @@ test('a read of the list leaves the focus on its button, and a write holds the b
   await expect(panel('linear')).toBeFocused()
 })
 
+test('shows the servers also when the page is opened while a write runs', async () => {
+  const slow = join(home.dir, 'slow-core') // the copy takes four seconds, everything else goes on
+  writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"mcp.copy"'*) (sleep 4; printf '%s\\n' "$line") & ;; *) printf '%s\\n' "$line" ;; esac\ndone | '${coreBinary()}' "$@"\n`)
+  chmodSync(slow, 0o755)
+  await open(slow)
+  await row('linear').getByRole('button', { name: 'Add linear to Codex' }).click()
+  const goTo = (label: string) => page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText(label, { exact: true }) }).click()
+  await goTo('Skills')
+  await goTo('MCP servers')
+  await expect(row('linear')).toBeVisible({ timeout: 2000 })
+  await expect(row('linear').getByRole('button', { name: 'Add linear to Codex' })).toBeDisabled()
+  await expect(toast('Added the MCP server linear to Codex')).toHaveCount(0) // it still runs
+  await expect(row('linear').getByRole('button', { name: 'Remove linear from Codex' })).toBeEnabled({ timeout: 10_000 })
+})
+
 test('keeps the rows in place under a still pointer, and the panel on a row that left the filter', async () => {
   await open()
   await page.getByRole('button', { name: 'Show', exact: true }).click()

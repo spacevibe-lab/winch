@@ -10,6 +10,7 @@ export function useMcp({ rows, busy }: Loadout) {
   const [behind, setBehind] = useState(false)
   const latest = useRef(0)
   const writing = useRef(false)
+  const read = useRef(false)
 
   const reload = useCallback(async () => {
     const turn = ++latest.current
@@ -18,6 +19,7 @@ export function useMcp({ rows, busy }: Loadout) {
       // An older answer that arrives late must not replace a newer one.
       if (turn !== latest.current) return
       setState({ data, error: null })
+      read.current = true
     } catch (error) {
       if (turn !== latest.current) return
       const message = (error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.'
@@ -31,7 +33,8 @@ export function useMcp({ rows, busy }: Loadout) {
   useEffect(() => {
     writing.current = busy
     if (!busy) return void reload()
-    latest.current++ // a read that began before the write must not pass for its result
+    if (!read.current) void reload() // opened during a write: a list to look at, with its controls off
+    else latest.current++ // a read that began before the write must not pass for its result
     setBehind(true)
   }, [rows, busy, reload])
 

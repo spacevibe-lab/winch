@@ -172,6 +172,24 @@ func (tx *Tx) copyMCP(ctx context.Context, id string, to usage.CLI) (Entry, erro
 	return tx.RecordMutation(text, as(*edit))
 }
 
+// check refuses a removal that would leave the server with other agents than the person was shown.
+func (e *MCPRemovalExpect) check(server mcp.Server, agents []usage.CLI) error {
+	if e == nil {
+		return nil
+	}
+	kept := []string{}
+	if server.Claude != nil && !slices.Contains(agents, usage.Claude) {
+		kept = append(kept, string(usage.Claude))
+	}
+	if server.Codex != nil && !slices.Contains(agents, usage.Codex) {
+		kept = append(kept, string(usage.Codex))
+	}
+	if !sameSet(e.StillHave, kept) {
+		return fail(server.Name+" changed since the list was read, so nothing was removed. Look at it again first.", coreerr.StatusConflict)
+	}
+	return nil
+}
+
 func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI, expect *MCPRemovalExpect) (Entry, error) {
 	server, _, err := tx.findMCP(ctx, id)
 	if err != nil {
@@ -180,16 +198,8 @@ func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI, expe
 	if server.Source != mcp.User && server.Source != mcp.Local {
 		return Entry{}, fail("Winch does not remove the MCP servers of a plugin or a shared project file.", coreerr.StatusForbidden)
 	}
-	if expect != nil {
-		kept := []string{}
-		for agent, entry := range map[usage.CLI]*mcp.Entry{usage.Claude: server.Claude, usage.Codex: server.Codex} {
-			if entry != nil && !slices.Contains(agents, agent) {
-				kept = append(kept, string(agent))
-			}
-		}
-		if !sameSet(expect.StillHave, kept) {
-			return Entry{}, fail(server.Name+" changed since the list was read, so nothing was removed. Look at it again first.", coreerr.StatusConflict)
-		}
+	if err := expect.check(server, agents); err != nil {
+		return Entry{}, err
 	}
 	text := "Removed the MCP server " + server.Name + " from " + labels(agents)
 	tx.named(text)
@@ -210,6 +220,16 @@ func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI, expe
 				path = append([]string{"projects", server.Project}, path...)
 			}
 			edit, err = tx.applyJSONAs(tx.r.ClaudeState, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+				// This edit may have waited seconds for Claude Code's own lock, and Codex's file can have changed meanwhile.
+				if expect != nil {
+					server, _, err := tx.findMCP(ctx, id)
+					if err != nil {
+						return nil, err
+					}
+					if err := expect.check(server, agents); err != nil {
+						return nil, err
+					}
+				}
 				next, err := mcpLayout(doc.Remove(steps(path)))
 				if err != nil {
 					return nil, err

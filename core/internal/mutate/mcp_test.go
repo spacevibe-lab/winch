@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"winch.spacevibe.dev/core/internal/coreerr"
 	"winch.spacevibe.dev/core/internal/mcp"
@@ -261,6 +262,34 @@ func TestMCPRemoveRefusesWhatWasNotShown(t *testing.T) {
 				t.Error("a refused removal changed a file")
 			}
 		})
+	}
+}
+
+// Claude Code holds its lock while Codex's file loses the server: the last copy stays all the same.
+func TestMCPRemoveChecksAgainAfterTheWait(t *testing.T) {
+	h := newMCPHome(t)
+	lock := h.path(claudeState + ".lock")
+	if err := os.Mkdir(lock, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before, id := h.read(claudeState), h.id(mcp.User, "memory")
+	done := make(chan error)
+	go func() {
+		_, err := h.s.MCPRemove(context.Background(), MCPRemoveParams{ID: id, Agents: []usage.CLI{usage.Claude}, Expect: &MCPRemovalExpect{StillHave: []string{"codex"}}})
+		done <- err
+	}()
+	time.Sleep(200 * time.Millisecond) // it has read both files and waits; sooner, the first check refuses it
+	h.write(".codex/config.toml", "model = \"gpt\"\n")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	err := <-done
+	if err == nil {
+		t.Fatal("not refused")
+	}
+	wantErr(t, err, coreerr.StatusConflict)
+	if h.read(claudeState) != before {
+		t.Error("the last copy went")
 	}
 }
 
