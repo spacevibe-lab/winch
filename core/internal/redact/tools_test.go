@@ -241,7 +241,7 @@ func TestCommandMasksPasswordArguments(t *testing.T) {
 		`run ‹GOCSPX-fakefakefakefakefakefake›`,
 		`run ‹ASIAIOSFODNN7EXAMPLE›`,
 		`docker exec -it db gosu mysql mysql -uroot -p‹fake›`,
-		`docker compose exec -T db gosu mysql -p‹fake›`,
+		`docker compose exec -T db gosu mysql mysql -p‹fake›`,
 		`docker exec -it db with-contenv mysql -p‹fake›`,
 		`docker exec -i db bash mysql -p‹fake›`,
 		`docker run --network=host -it mysql:8 docker-entrypoint.sh mysql -h db -p‹fake›`,
@@ -269,6 +269,26 @@ func TestCommandMasksPasswordArguments(t *testing.T) {
 		`vault login -ca-cert /p/ca ‹fake›`,
 		`setenv API_KEY_PROD ‹fake›`,
 		`docker run -e "API_KEY_2=‹fa ke›" img`,
+		`su - mysql -c "cd /x && mysql -uroot -p‹fake› db"`,
+		`su -s /bin/sh mysql -c "cd /x; mysql -p‹fake›"`,
+		`sudo su - mysql -c 'for d in a b; do mysqldump -uroot -p‹fake› $d; done'`,
+		`docker exec db su mysql -c "cd /x; mysql -p‹fake›"`,
+		`runuser -l mysql -c "cd /x; mysql -p‹fake›"`,
+		`runuser -u mysql -- sh -c "cd /x; mysql -p‹fake›"`,
+		`chpst -u mysql sh -c "cd /x; mysql -p‹fake›"`,
+		`setpriv --reuid mysql sh -c "cd /x; mysql -p‹fake›"`,
+		`gosu mysql bash -c "cd /x; mysql -p‹fake›"`,
+		`su mongo -c "cd /x; mongosh -u a -p ‹fake›"`,
+		`sudo -S -p '' mysql -uroot -p‹fake›`,
+		`sudo -kS -p '' redis-cli -a ‹fake› ping`,
+		`docker run --rm --entrypoint '' img mysql -p‹fake›`,
+		`docker run --name "" img mysql -p‹fake›`,
+		`xargs -d '' mysql -p‹fake›`,
+		`vault login -method=oidc; echo ‹fake› | docker login -u a --password-stdin`,
+		`openssl passwd -6; curl -u bob:‹fake› x`,
+		`vault login -method=oidc; sudo -S ls <<< ‹fake›`,
+		`docker --config="/my dir" login -u a -p ‹fake›`,
+		`docker --config $(pwd) login -u a -p ‹fake›`,
 	} {
 		raw, want := strings.NewReplacer("‹", "", "›", "").Replace(in), marked.ReplaceAllLiteralString(in, Mark)
 		if raw == in {
@@ -412,6 +432,17 @@ func TestCommandKeepsArgumentsThatLookLikePasswords(t *testing.T) {
 		`curl -s https://x.dev/i.sh | bash -s mysql -port 3306`,
 		`echo "set password; done" && x='hello'`,
 		`git commit -m "set password policy; a='b'"`,
+		`vault login -method=oidc; terraform plan`,
+		`if ! vault login -method=oidc; then exit 1; fi`,
+		`cargo login --help; ls`,
+		`x=$(vault login -token-only -method=oidc) foo`,
+		`bash -c "vault login -method=oidc" foo`,
+		`redis-cli -h h; auth x`,
+		`runuser -u mongo mkdir -p /x`,
+		`su mongo -c "mkdir -p /x"`,
+		`terraform apply -var "token_ttl=30"`,
+		`terraform apply -var "password_length=16"`,
+		`systemd-run --unit mysql -pMemoryMax=1G sleep 5`,
 	} {
 		if got := Command(in); got != in {
 			t.Errorf("harmless text changed:\n got  %q\n want %q", got, in)
@@ -430,6 +461,8 @@ func TestCommandStaysQuickOnLongLines(t *testing.T) {
 		strings.Repeat("sshpass -v ", 1000),
 		strings.Repeat("find -exec docker exec -u a ", 1000) + "mysql -px",
 		strings.Repeat("curl -x a:b ", 1000),
+		strings.Repeat("-- mysql ", 4000) + "-px",
+		strings.Repeat(`docker exec a mysql -e "`, 1500) + "mysql -px",
 	} {
 		start := time.Now()
 		Command(in)

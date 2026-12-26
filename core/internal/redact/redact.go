@@ -45,7 +45,7 @@ const sqlString = `'\\''[^']+'\\''|'"'"'[^']+'"'"'|'[^'\s][^']*'`
 const (
 	headerFlag = `(?:(?:^|\s)(?:-[a-z]*H|--header)|\.extraheader)[=\s\\]*?`
 	pairFlag   = `(?:^|\s)(?:-e|--env|--build-arg|-var|--set|--set-string|--from-literal)(?:=|\s+)`
-	pairName   = `[a-z0-9_.-]*(?:` + secretName + `(?:_[a-z0-9_]+|\d+)?|[_.-]key|[_.-]auth|pass|_pwd)`
+	pairName   = `[a-z0-9_.-]*(?:` + secretName + `(?:(?-i:_[A-Z0-9_]+)|\d+)?|[_.-]key|[_.-]auth|pass|_pwd)`
 	memberName = `(?:` + secretName + `|private[_-]?key|(?:\b|_)pass|(?:x-[a-z0-9-]*|\b)auth)`
 	urlPath    = `[a-z0-9/_@%.~-]+`
 )

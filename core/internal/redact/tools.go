@@ -103,15 +103,18 @@ func login(flag, separator string) []string {
 }
 
 const (
+	// flagWord is a flag, or its value: it ends where the command does.
+	flagEnd  = `=(?:` + quoted + `)|\$\([^()\n]*\)|\\\S|\\ |[^` + bareEnd + `]`
+	flagWord = `(?:` + quoted + `|` + flagEnd + `)(?:` + flagEnd + `|"[^"\s]*"|'[^'\s]*')*`
 	// ownArgs is the options before a subcommand, each with a value or without one.
-	ownArgs = `(?:` + space + `+-\S+(?:` + space + `+[^-\s]\S*)??)*?`
+	ownArgs = `(?:` + space + `+-` + flagWord + `(?:` + space + `+` + flagWord + `)??)*?`
 	// htpasswd takes a number after -C, and the password last: file, user, password, or with -n without the file.
 	htOption = `-[ABD-Za-z0-9]*(?:C` + space + `*\d+)?`
 	// readsInput is a command that takes a password from standard input. sudo's own options end at the command it runs.
 	sudoS      = `(?:[^\s|;&]*/)?sudo(?:\s+(?:-[ugpCDhRrTtU]\s*` + word + `|--[a-z-]+(?:=` + word + `)?|-[a-zA-Z]+|[A-Z_]+=` + word + `))*?\s+(?:-[a-zA-Z]*S[a-zA-Z]*|--stdin)\b`
 	readsInput = `(?:` + sudoS + `|` + gap + `(?:\s--(?:[a-z-]*(?:password|passphrase|token|key)-stdin|with-token)|(?:^|[\s/|])chpasswd|\s--passphrase-fd(?:=|\s+)0)\b|(?:sudo\s+)?(?:passwd|cryptsetup)\s)`
 	// bareFlags is the options in front of a value; the named ones take a value of their own.
-	bareFlags = `(?:` + space + `+--?(?:(?:registry|index|config|address|namespace|method|path|api|location|log-level|ca-cert|client-cert|client-key|format|field|ns|color|log|Source|ConfigFile|userconfig)` + space + `+` + ownWord + `|\S+))*`
+	bareFlags = `(?:` + space + `+--?(?:(?:registry|index|config|address|namespace|method|path|api|location|log-level|ca-cert|client-cert|client-key|format|field|ns|color|log|Source|ConfigFile|userconfig)` + space + `+` + ownWord + `|` + flagWord + `))*`
 	// loneWord is a word that is not a name=value pair.
 	loneWord = `(` + quoted + `|[^\s"'=;|&<>()` + "`" + `-][^\s"'=;|&<>()` + "`" + `]*)(?:[\s"';|&<>()` + "`" + `]|$)`
 	mongo    = `mongo(?:sh|dump|restore|export|import|stat|top|files)?`
@@ -156,7 +159,7 @@ var tools = func() []tool {
 		newTool("mosquitto", `mosquitto_(?:pub|sub|rr)`, spaced(`-P`)),
 		newTool("plink pscp psftp", `plink|pscp|psftp`, spaced(`-pw`)),
 		newTool("ssh-keygen", `ssh-keygen`, joined(`-q?[NP]`), spaced(`-q?[NP]`)),
-		newOnce("openssl", `openssl`+space+`+passwd`, `(?:`+space+`+--?(?:(?:salt|in|rand)`+space+`+`+ownWord+`|\S+))*(?:`+space+`+(`+ownWord+`))?`),
+		newOnce("openssl", `openssl`+space+`+passwd`, `(?:`+space+`+--?(?:(?:salt|in|rand)`+space+`+`+ownWord+`|`+flagWord+`))*(?:`+space+`+(`+ownWord+`))?`),
 		newTool("openssl", `openssl`, spaced(`-(?:[kK]|hmac)`), []string{gap + space + `-pass(?:in|out|wd)?` + space + `+["']?pass:(` + word + `)`}),
 		// The macOS keychain tool: -p opens a keychain, -k its partition list, -P an imported file, -w is a new item.
 		newTool("security", `security`+ownArgs+space+`+(?:unlock|create)-keychain`, joined(`-p`), spaced(`-p`)),
@@ -168,7 +171,7 @@ var tools = func() []tool {
 			joined(`-p`), spaced(`-p`)),
 		htpasswd,
 		curl,
-		newOnce("aws", `aws`+ownArgs+space+`+configure`+space+`+set`, `(?:`+space+`+--\S+(?:=|`+space+`+)\S+)*`+space+`+\S*(?:secret|token)\S*`+space+`+(`+ownWord+`)`),
+		newOnce("aws", `aws`+ownArgs+space+`+configure`+space+`+set`, `(?:`+space+`+--[\w-]+(?:=|`+space+`+)`+flagWord+`)*`+space+`+\S*(?:secret|token)\S*`+space+`+(`+ownWord+`)`),
 		newTool("aws", `aws`+ownArgs+space+`+ssm`+space+`+put-parameter`, []string{
 			gap + `SecureString` + gap + space + `--value(?:=|` + space + `+)(` + ownWord + `)`,
 			gap + space + `--value(?:=|` + space + `+)(` + ownWord + `)` + gap + `SecureString`,
@@ -262,10 +265,15 @@ var (
 		"sudo": sudoOptions, "doas": sudoOptions,
 		"docker": containerOptions, "podman": containerOptions, "nerdctl": containerOptions, "docker-compose": containerOptions,
 		"podman-compose": containerOptions, "kubectl": containerOptions, "oc": containerOptions,
-		"env":     {flags: "i0v", values: "uCP", longFlags: strings.Fields(`--ignore-environment --null --debug`), longValues: strings.Fields(`--unset --chdir`)},
-		"xargs":   {flags: "0rtpox", values: "InPLdsEaJRS", longFlags: strings.Fields(`--null --no-run-if-empty --verbose --interactive --exit`), longValues: strings.Fields(`--max-args --max-procs --delimiter --arg-file --max-chars`)},
-		"timeout": {flags: "fpv", values: "ks", longFlags: strings.Fields(`--foreground --preserve-status --verbose`), longValues: strings.Fields(`--kill-after --signal`)},
-		"bash":    shellOptions, "sh": shellOptions, "ash": shellOptions, "dash": shellOptions, "zsh": shellOptions,
+		"env":         {flags: "i0v", values: "uCP", longFlags: strings.Fields(`--ignore-environment --null --debug`), longValues: strings.Fields(`--unset --chdir`)},
+		"xargs":       {flags: "0rtpox", values: "InPLdsEaJRS", longFlags: strings.Fields(`--null --no-run-if-empty --verbose --interactive --exit`), longValues: strings.Fields(`--max-args --max-procs --delimiter --arg-file --max-chars`)},
+		"timeout":     {flags: "fpv", values: "ks", longFlags: strings.Fields(`--foreground --preserve-status --verbose`), longValues: strings.Fields(`--kill-after --signal`)},
+		"su":          {flags: "flmpP", values: "cgGsTw"},
+		"runuser":     {flags: "fmpP", values: "cgGlsTuw", longValues: strings.Fields(`--user --group --supp-group --command --shell --login`)},
+		"chpst":       {flags: "vP012", values: "uUbemdoprcfn/"},
+		"setpriv":     {longValues: strings.Fields(`--reuid --regid --ruid --euid --rgid --egid --groups --inh-caps --bounding-set`)},
+		"systemd-run": {flags: "tPqGSdr", values: "pMuHE", longValues: strings.Fields(`--unit --uid --gid --property --slice --description --setenv --working-directory`)},
+		"bash":        shellOptions, "sh": shellOptions, "ash": shellOptions, "dash": shellOptions, "zsh": shellOptions,
 		"nice": {values: "n", longValues: []string{"--adjustment"}},
 	}
 )
@@ -290,6 +298,9 @@ func (o options) takesValue(option string) (takes, known bool) {
 	return false, true
 }
 
+// maxNested bounds the programs tried inside the command of another one, so that a long line stays quick.
+const maxNested = 32
+
 // lookBack bounds the text read in front of a program, ownLimit the text behind one that is tried at every place it
 // stands, so that a long line stays quick.
 const (
@@ -302,11 +313,13 @@ const (
 // the spaces of a folder are.
 func wordsBefore(text string, nested bool) (words []string, open string) {
 	var word strings.Builder
+	quoted := false // an empty argument ('') is a word too
 	end := func() {
-		if word.Len() > 0 {
+		if word.Len() > 0 || quoted {
 			words = append(words, word.String())
 			word.Reset()
 		}
+		quoted = false
 	}
 	for i := 0; i < len(text); i++ {
 		switch c := text[i]; c {
@@ -326,11 +339,12 @@ func wordsBefore(text string, nested bool) (words []string, open string) {
 				return wordsBefore(inside, nested)
 			}
 			word.WriteString(inside)
+			quoted = true
 		case ' ', '\t', '\r':
 			end()
 		case ';', '|', '&', '(', ')', '`', '\n':
 			word.Reset()
-			words = nil
+			words, quoted = nil, false
 		default:
 			word.WriteByte(c)
 		}
@@ -394,6 +408,9 @@ func runsNext(wrapper string, rest []string) (ok, ports bool) {
 	case "ssh":
 		own, all, value := ownWords(rest, opts)
 		return own <= 1 && all > 0 && !value, true // the first word is the host
+	case "su", "gosu", "su-exec", "s6-setuidgid":
+		own, all, value := ownWords(rest, opts)
+		return own <= 1 && all > 0 && !value, false // the first word is the user
 	case "docker", "podman", "nerdctl", "docker-compose", "podman-compose", "kubectl", "oc":
 		verb := slices.IndexFunc(rest, func(w string) bool { return w == "exec" || w == "run" || w == "create" })
 		if verb < 0 || strings.HasPrefix(last, "--") && !strings.Contains(last, "=") {
@@ -450,14 +467,19 @@ func (t tool) find(text string) []span {
 	if t.program == nil {
 		return out
 	}
-	done := 0
+	done, nested := 0, 0
 	for _, m := range t.program.FindAllStringSubmatchIndex(text, -1) {
 		start, end := m[2], m[3]
 		closed := end < len(text) && (text[end] == '"' || text[end] == '\'')
 		if closed {
 			end++
 		}
-		if start < done || end >= len(text) || !strings.ContainsRune(" \t\\", rune(text[end])) {
+		if start < done {
+			if nested++; nested > maxNested {
+				continue
+			}
+		}
+		if end >= len(text) || !strings.ContainsRune(" \t\\", rune(text[end])) {
 			continue
 		}
 		ok, ports := runs(text[:start], closed)
@@ -468,8 +490,15 @@ func (t tool) find(text string) []span {
 		if t.once {
 			stop = min(len(text), end+ownLimit)
 		} else {
-			stop = end + len(command.FindString(text[end:]))
-			done = stop
+			// A program inside the command of one before it can be a command of its own: su mysql -c "cd x; mysql -px".
+			behind := text[end:]
+			if start < done {
+				behind = behind[:min(len(behind), ownLimit)]
+			}
+			stop = end + len(command.FindString(behind))
+			if start >= done {
+				done, nested = stop, 0
+			}
 		}
 		for _, re := range t.args {
 			for at := end; at < stop; {
