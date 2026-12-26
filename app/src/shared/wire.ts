@@ -390,6 +390,12 @@ export interface TokensQueryResult {
   problems: string[]
 }
 
+export interface TokensProgress {
+  id: number | string
+  done: number // logs looked at, of `total`
+  total: number
+}
+
 export interface TokensScanResult {
   logs: number
   read: number

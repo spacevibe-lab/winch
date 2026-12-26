@@ -431,6 +431,57 @@ func TestAWorktreeKeepsItsProject(t *testing.T) {
 	}
 }
 
+// Logs are read several at once, so the order they finish in must not show in the ledger or in the progress.
+func TestManyLogsMakeTheSameLedgerEveryTime(t *testing.T) {
+	const count = 3*ProgressEvery + 7
+	scan := func() (string, float64) {
+		h := newHome(t)
+		for i := range count {
+			id := fmt.Sprintf("%08d-1111-4111-8111-111111111111", i)
+			h.write(claudeLog(id), said("2026-12-22T10:00:00Z", id, "priced", 1)+said("2026-12-22T11:00:00Z", "copied into every log", "priced", i))
+		}
+		var seen []Progress
+		res, err := h.s.Scan(context.Background(), func(p Progress) { seen = append(seen, p) })
+		if err != nil || res.Logs != count || res.Read != count || res.Unreadable != 0 {
+			t.Fatalf("%+v %v", res, err)
+		}
+		if want := []Progress{{20, count}, {40, count}, {60, count}, {count, count}}; fmt.Sprint(seen) != fmt.Sprint(want) {
+			t.Fatalf("progress %v, want %v", seen, want)
+		}
+		doc, _, err := loadLedger(h.s.roots.Data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for key, e := range doc.Logs {
+			e.Stamp = "" // the time of the file
+			doc.Logs[key] = e
+		}
+		text, err := json.Marshal(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(text), h.query(7, "UTC").Total.Tokens
+	}
+	first, tokens := scan()
+	if tokens != count+count-1 { // the copied reply counts once, at its largest
+		t.Fatalf("%v tokens, want %d", tokens, 2*count-1)
+	}
+	for range 3 {
+		if again, _ := scan(); again != first {
+			t.Fatal("the same logs made another ledger")
+		}
+	}
+}
+
+func TestAPanicInAReaderReachesTheCaller(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("the panic was lost")
+		}
+	}()
+	_ = readChanged(context.Background(), make([]source, 9), ledgerFile{}, 0, func(source, entry, bool) { panic("x") })
+}
+
 func TestTheHistoryAgreesWithActivity(t *testing.T) {
 	h := newHome(t)
 	path := h.write(".codex/sessions/2026/12/22/rollout-"+uuidA+".jsonl", codexLog(1000)+codexLog(1300)+codexLog(1100))
