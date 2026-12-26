@@ -107,7 +107,7 @@ const (
 	flagEnd  = `=(?:` + quoted + `)|\$\([^()\n]*\)|\\\S|\\ |[^` + bareEnd + `]`
 	flagWord = `(?:` + quoted + `|` + flagEnd + `)(?:` + flagEnd + `|"[^"\s]*"|'[^'\s]*')*`
 	// ownArgs is the options before a subcommand, each with a value or without one.
-	ownArgs = `(?:` + space + `+-` + flagWord + `(?:` + space + `+` + flagWord + `)??)*?`
+	ownArgs = `(?:` + space + `+-\S+(?:` + space + `+[^-\s]\S*)??)*?`
 	// htpasswd takes a number after -C, and the password last: file, user, password, or with -n without the file.
 	htOption = `-[ABD-Za-z0-9]*(?:C` + space + `*\d+)?`
 	// readsInput is a command that takes a password from standard input. sudo's own options end at the command it runs.
@@ -116,7 +116,7 @@ const (
 	// bareFlags is the options in front of a value; the named ones take a value of their own.
 	bareFlags = `(?:` + space + `+--?(?:(?:registry|index|config|address|namespace|method|path|api|location|log-level|ca-cert|client-cert|client-key|format|field|ns|color|log|Source|ConfigFile|userconfig)` + space + `+` + ownWord + `|` + flagWord + `))*`
 	// loneWord is a word that is not a name=value pair.
-	loneWord = `(` + quoted + `|[^\s"'=;|&<>()` + "`" + `-][^\s"'=;|&<>()` + "`" + `]*)(?:[\s"';|&<>()` + "`" + `]|$)`
+	loneWord = `(` + quoted + `|[^\s"'=;|&<>()` + "`" + `-][^\s"'=;|&<>()` + "`" + `]*)(?:[\s"';|&()` + "`" + `]|$)`
 	mongo    = `mongo(?:sh|dump|restore|export|import|stat|top|files)?`
 )
 
@@ -150,7 +150,7 @@ var tools = func() []tool {
 		newTool("useradd usermod", `useradd|usermod`, spaced(`-p`)),
 		ssh,
 		newTool("redis valkey", `redis-cli|valkey-cli|redis-benchmark`, spaced(`-a`)),
-		newOnce("redis valkey", `(?:redis|valkey)-cli`, ownArgs+space+`+(?i:auth(?:`+space+`+\S+)??|config`+space+`+set`+space+`+(?:requirepass|masterauth))`+space+`+(`+ownWord+`)`+space+`*(?:[;|&"'\n\\{>)]|$)`),
+		newOnce("redis valkey", `(?:redis|valkey)-cli`, `(?:`+space+`+-`+flagWord+`(?:`+space+`+`+flagWord+`)??)*?`+space+`+(?i:auth(?:`+space+`+\S+)??|config`+space+`+set`+space+`+(?:requirepass|masterauth))`+space+`+(`+ownWord+`)`+space+`*(?:[;|&"'\n\\{>)]|$)`),
 		newTool("sqlcmd bcp", `sqlcmd|bcp`, joined(`-P`), spaced(`-P`)),
 		newTool("ldap", `ldap(?:search|modify|add|delete|whoami|compare|modrdn|passwd|exop)`, joined(`-[cLnvxZ]*w`), spaced(`-[cLnvxZ]*w`)),
 		newTool("zip", `zip|unzip|zipcloak`, joined(`-[a-zA-Z0-9]*P`), spaced(`-[a-zA-Z0-9]*P`)),

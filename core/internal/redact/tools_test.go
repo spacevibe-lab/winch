@@ -289,6 +289,11 @@ func TestCommandMasksPasswordArguments(t *testing.T) {
 		`vault login -method=oidc; sudo -S ls <<< ‹fake›`,
 		`docker --config="/my dir" login -u a -p ‹fake›`,
 		`docker --config $(pwd) login -u a -p ‹fake›`,
+		"docker --config=`pwd`/.docker login -u a -p ‹fake›",
+		"security -p `x` unlock-keychain -p ‹fake›",
+		`docker --config=$(dirname $(pwd))/c login -p ‹fake›`,
+		`docker --config="$D"/"c d" login -u a -p ‹fake›`,
+		`vault login ‹fake› 2>&1`,
 	} {
 		raw, want := strings.NewReplacer("‹", "", "›", "").Replace(in), marked.ReplaceAllLiteralString(in, Mark)
 		if raw == in {
@@ -435,6 +440,8 @@ func TestCommandKeepsArgumentsThatLookLikePasswords(t *testing.T) {
 		`vault login -method=oidc; terraform plan`,
 		`if ! vault login -method=oidc; then exit 1; fi`,
 		`cargo login --help; ls`,
+		`vault login -method=oidc 2>&1`,
+		`cargo login 2>&1 | tail`,
 		`x=$(vault login -token-only -method=oidc) foo`,
 		`bash -c "vault login -method=oidc" foo`,
 		`redis-cli -h h; auth x`,
