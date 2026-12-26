@@ -348,7 +348,7 @@ func TestMCPUndoOfACopyKeepsTheLastOne(t *testing.T) {
 			if err == nil {
 				t.Fatal("not refused")
 			}
-			if got := wantErr(t, err, coreerr.StatusConflict); !strings.HasPrefix(got, tt.want) || !strings.HasSuffix(got, "use Remove on the MCP servers page.") {
+			if got := wantErr(t, err, coreerr.StatusConflict); !strings.HasPrefix(got, tt.want) || strings.HasSuffix(got, "use Remove on the MCP servers page.") == strings.Contains(tt.name, "own file") {
 				t.Errorf("message %q", got)
 			}
 			if h.read(claudeState) != before[0] || h.read(codexFile) != before[1] {

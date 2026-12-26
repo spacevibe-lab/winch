@@ -494,14 +494,14 @@ func (tx *Tx) refuseLastMCP(agent, name string) error {
 		return nil
 	}
 	const instead = " To take it out all the same, use Remove on the MCP servers page."
-	unread := func(cli usage.CLI) error {
-		return fail("Winch could not read whether "+label(cli)+" still has "+name+", so Undo could take its last copy."+instead, coreerr.StatusConflict)
+	unread := func(cli usage.CLI, next string) error {
+		return fail("Winch could not read whether "+label(cli)+" still has "+name+", so Undo could take its last copy."+next, coreerr.StatusConflict)
 	}
 	switch {
+	case own == nil: // the page has no row to remove it from
+		return unread(cli, " Undo again when its file can be read.")
 	case !otherRead:
-		return unread(cli.Other())
-	case own == nil:
-		return unread(cli)
+		return unread(cli.Other(), instead)
 	}
 	return fail("Only "+label(cli)+" has "+name+" now, so Undo would take its last copy."+instead, coreerr.StatusConflict)
 }
