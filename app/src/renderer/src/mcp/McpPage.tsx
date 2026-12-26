@@ -54,6 +54,8 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
     await Promise.all([loadout.reload(), mcp.reload()])
   }
   const oldest = Object.values(loadout.usage?.windows ?? {}).map((w) => w.oldest).filter((d) => d !== null).sort()[0]
+  const isOff = (id: string) => loadout.off.some((a) => a.id === id)
+  const looked = isOff('claude') ? "Codex's settings" : `Claude Code's ${isOff('codex') ? '' : "and Codex's "}settings, in your projects' .mcp.json files and in your Claude Code plugins`
   const usage =
     mcp.data?.usage === 'ready' && loadout.usage
       ? oldest ? `usage since ${dayText(oldest)}` : 'no session logs found'
@@ -89,7 +91,8 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
     setRemoving(null)
     // The files change outside Winch: the core refuses when other agents keep the server by now than the list says, so the
     // last one never loses it unasked.
-    const stillHave = Object.entries(r.server.cells).flatMap(([id, cell]) => (cell.definition && !agentIds.includes(id) ? id : []))
+    const shown = Object.entries(r.server.cells).flatMap(([id, cell]) => (cell.definition && !agentIds.includes(id) ? id : []))
+    const stillHave = [...shown, ...(r.server.offKeep ?? [])]
     void loadout.write('mcp.remove', { id: r.key, agents: agentIds, expect: { stillHave } })
   }
   const toggle = (r: McpRow, { agent, toggle }: McpSlot) => {
@@ -120,7 +123,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                   ) : (
                     <Note
                       title="No MCP servers yet"
-                      text="MCP servers give an agent more tools, from a program on this Mac or a service on the web. Winch looked in Claude Code's and Codex's settings, in your projects' .mcp.json files and in your Claude Code plugins."
+                      text={`MCP servers give an agent more tools, from a program on this Mac or a service on the web. Winch looked in ${looked}.`}
                     />
                   )
                 ) : (

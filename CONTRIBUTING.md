@@ -14,7 +14,7 @@ macOS 13 or later, Go 1.26 and Node.js with npm. The Xcode Command Line Tools ar
 package the app (Xcode itself is not needed).
 
 ```bash
-scripts/test.sh          # Go tests, then the app's typecheck, unit tests and smoke test
+scripts/test.sh          # Go tests, then the app's typecheck, unit tests and Playwright tests
 scripts/dev.sh           # build the core and run the app with hot reload
 scripts/dev-fixture.sh   # the same app on a synthetic home
 ```
@@ -29,7 +29,7 @@ Every other command is in [AGENTS.md](AGENTS.md).
 They are stated in full in [AGENTS.md](AGENTS.md); these are the ones contributors meet first.
 
 - **Use `scripts/test.sh`** (B2). The output must show Vitest's `Tests N passed` with N above 0
-  and Playwright's `1 passed`.
+  and Playwright's `N passed`.
 - **Tests never touch a real configuration** (S-R1). Go tests use `t.TempDir()` or the fixture
   home; app tests write a synthetic home with `app/test/fixture.ts`.
 - **No real data in a commit** (S-R2): no real skill, project, user or path names in fixtures,

@@ -39,8 +39,10 @@ export function RulesPage({ start = null, loadout, home }: { start?: Selection |
   }
 
   const roots = loadout.rows?.roots
+  const isOff = (id: string) => loadout.off.some((a) => a.id === id)
+  const claudeOff = isOff('claude')
   const claude = roots?.claude ?? `${home ?? '~'}/.claude`
-  const files = useMemo(() => buildFiles(rules.snapshots ?? [], `${claude}/settings.json`), [rules.snapshots, claude])
+  const files = useMemo(() => (claudeOff ? [] : buildFiles(rules.snapshots ?? [], `${claude}/settings.json`)), [rules.snapshots, claude, claudeOff])
   const counts = useMemo(() => countRules(files), [files])
   const sections = useMemo(() => filterFiles(files, filter, query), [files, filter, query])
   const short = (path: string) => shortPath(path, home)
@@ -104,7 +106,8 @@ export function RulesPage({ start = null, loadout, home }: { start?: Selection |
   const inMenu = shownFiles(files)
   const picked = filter.kind === 'file' ? inMenu.find((f) => f.key === filter.key) : undefined
   const problems = [...new Set(files.flatMap((f) => f.problems))]
-  const codex = rules.snapshots?.[0]?.codex
+  const codex = isOff('codex') ? undefined : rules.snapshots?.[0]?.codex
+  const codexCard = codex && <CodexCard codex={codex} path={`${roots?.codex ?? `${home ?? '~'}/.codex`}/config.toml`} short={shortText} />
   // A rule cannot go into a file Winch could not read: the core would refuse it.
   const targets = files.filter((f) => f.known)
 
@@ -120,6 +123,11 @@ export function RulesPage({ start = null, loadout, home }: { start?: Selection |
               ) : (
                 <Note title="Reading rules…" />
               )
+            ) : claudeOff ? (
+              <div className="flex flex-col gap-5">
+                <Note title="Rules" text="This page lists the permission rules of Claude Code, which is turned off. Turn it on in Agents to see them." />
+                {codexCard}
+              </div>
             ) : (
               <div className="flex flex-col gap-5">
                 <div className="flex items-start justify-between gap-6">
@@ -196,7 +204,7 @@ export function RulesPage({ start = null, loadout, home }: { start?: Selection |
                     }}
                   />
                 )}
-                {codex && <CodexCard codex={codex} path={`${roots?.codex ?? `${home ?? '~'}/.codex`}/config.toml`} short={shortText} />}
+                {codexCard}
               </div>
             )}
           </div>

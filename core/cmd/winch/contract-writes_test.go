@@ -225,6 +225,46 @@ func writeCases(t *testing.T) {
 		c.finish("findings_keep_then_undo")
 	})
 
+	t.Run("clis_setOn_then_undo", func(t *testing.T) {
+		home := copiedHome(t)
+		c := startOn(t, shippedBin, home)
+		c.initialize()
+		off := func(id string) []string {
+			t.Helper()
+			var res struct{ Off []string }
+			decodeInto(t, c.ok(c.call(id, "clis.registry", `{}`)), &res)
+			return res.Off
+		}
+		if got := off("1"); got == nil || len(got) != 0 {
+			t.Fatalf("no list yet: off = %#v", got)
+		}
+		if got := c.status(c.call("2", "clis.setOn", `{"cli":"cursor","on":false}`)); got != 400 {
+			t.Errorf("a CLI the core does not read: status %d", got)
+		}
+		if got := c.status(c.call("3", "clis.setOn", `{"cli":"codex","on":true}`)); got != 409 {
+			t.Errorf("turning on what is on: status %d", got)
+		}
+		var res struct {
+			Entry struct {
+				ID, Label string
+				Count     int
+			}
+		}
+		decodeInto(t, c.ok(c.call("4", "clis.setOn", `{"cli":"codex","on":false}`)), &res)
+		c.norm.mask(res.Entry.ID, "$ENTRY_ID")
+		if res.Entry.Label != "Turned off Codex" || res.Entry.Count != 1 {
+			t.Fatalf("entry %+v", res.Entry)
+		}
+		if got := off("5"); len(got) != 1 || got[0] != "codex" {
+			t.Fatalf("off = %q", got)
+		}
+		decodeInto(t, c.ok(c.call("6", "journal.undo", `{"id":"`+res.Entry.ID+`"}`)), &struct{ Label string }{})
+		if got := off("7"); len(got) != 0 {
+			t.Fatalf("after Undo: off = %q", got)
+		}
+		c.finish("clis_setOn_then_undo")
+	})
+
 	t.Run("write_guard_installed", func(t *testing.T) {
 		real, err := roots.RealHome()
 		if err != nil {

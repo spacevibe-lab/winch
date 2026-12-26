@@ -17,7 +17,7 @@ import { KIND_WORDS } from './kind-words'
 import { SOURCES, SourceIcon } from './SourceIcon'
 import { useHands } from './use-hands'
 
-const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set() }
+const NO_COPIES: Copies = { members: [], on: new Map(), folders: new Set(), off: new Map() }
 
 // The page of one kind of equipment: its list, filters, detail panel and writes. App gives each kind its own `key`, so a
 // filter or a selection never carries over from one page to the other.

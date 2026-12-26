@@ -50,6 +50,24 @@ it('puts an event only Codex has before the one that follows it there, and an un
   expect(rowsOf(hook('claude', 'NewEvent', 'a'), hook('claude', 'Stop', 'b'), hook('codex', 'Interrupt', 'c')).map((r) => r.event)).toEqual(['Interrupt', 'Stop', 'NewEvent'])
 })
 
+describe('with Codex turned off (MC3)', () => {
+  const [CLAUDE, OFF] = AGENTS
+  const build = (hooks: InventoryHook[], folders?: Folder[]) => buildHookRows({ ...loadout(hooks, folders), off: [OFF] }, [CLAUDE])
+
+  it('leaves out its hooks and its slot', () => {
+    const rows = build([hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x'), hook('codex', 'Stop', 'y')])
+    expect(rows.map((r) => [r.name, r.slots.map((s) => s.agent.id), r.slots[0].offToo, r.offHas, r.slots[0].toggle])).toEqual([
+      ['x', ['claude'], [], true, { does: 'ask', agents: ['claude'], why: 'no other agent that is on has it' }],
+    ])
+  })
+
+  it('names it before a removal from a file it reads too', () => {
+    const linked = [folder(SETTINGS, 'claude'), { ...folder(CODEX, 'codex'), realPath: SETTINGS }]
+    const [row] = build([hook('claude', 'Stop', 'x'), hook('codex', 'Stop', 'x')], linked)
+    expect(row.slots[0]).toMatchObject({ offToo: ['Codex'], toggle: { does: 'ask', agents: ['claude'], why: 'Codex, turned off in Winch, reads the same file' } })
+  })
+})
+
 describe('rows', () => {
   it('gives the same hook of both agents one row, and another matcher its own', () => {
     const cells = { claude: ran(1, null), codex: unmeasurable }

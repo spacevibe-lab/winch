@@ -1,6 +1,6 @@
 // A synthetic home for tests, never under the real home (S-R1). Written by scripts/fixture-home.mjs.
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 
@@ -37,11 +37,18 @@ function takeCrashes(home: string): string[] {
     })
 }
 
+// An empty program: Winch only looks whether it is there and never starts it (S-R4).
+export function addProgram(home: string, name: string) {
+  mkdirSync(join(home, '.local', 'bin'), { recursive: true })
+  writeFileSync(join(home, '.local', 'bin', name), '', { mode: 0o755 })
+}
+
 export function makeFixtureHome(): FixtureHome {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'winch-app-fixture-')))
   const realHome = userInfo().homedir
   if (dir === realHome || dir.startsWith(realHome + '/')) throw new Error(`refusing: ${dir} is under the real home`)
   execFileSync('node', [join(REPO, 'scripts', 'fixture-home.mjs'), dir], { stdio: 'ignore' })
+  for (const name of ['claude', 'codex']) addProgram(dir, name)
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     HOME: dir,

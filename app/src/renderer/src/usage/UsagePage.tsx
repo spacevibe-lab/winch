@@ -24,12 +24,12 @@ const GROUPS: { value: Group; label: string; noun: string }[] = [
 
 // The Usage page (US1): what the agents used in the last days and what it would cost at API rates, from the token history
 // the core keeps (docs/internals/tokens.md).
-export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; registry: RegistryAgent[]; now: Date; home: string | null }) {
+export function UsagePage({ scan, registry, off, now, home }: { scan: TokenScan; registry: RegistryAgent[]; off: RegistryAgent[]; now: Date; home: string | null }) {
   const [period, setPeriod] = useState<Period>('30')
   const [measure, setMeasure] = useState<Measure>('cost')
   const [group, setGroup] = useState<Group>('projects')
   const [text, setText] = useState('')
-  const usage = useUsage(Number(period), now.toDateString(), scan.done)
+  const usage = useUsage(Number(period), now.toDateString(), scan.done, off.map((a) => a.id).join(' '))
   const { result } = usage
 
   // The app scans after its log scan; when that one failed, the page asks for itself.
@@ -75,7 +75,7 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
     result.since !== null && result.since > result.from && `The history begins on ${dayName(result.since)}. The agents delete their old logs, so earlier use is not known.`,
     unpriced.length > 0 && `No price is known for ${unpriced.join(', ')}, so the cost leaves out ${amount(total.unpricedTokens)} tokens.`,
     ...result.problems,
-    scan.unreadable > 0 && `${scan.unreadable} session ${scan.unreadable === 1 ? 'log' : 'logs'} could not be read, so new use in ${scan.unreadable === 1 ? 'it' : 'them'} is missing.`,
+    scan.unreadable > 0 && `${scan.unreadable} session ${scan.unreadable === 1 ? 'log' : 'logs'} could not be read, so new use in ${scan.unreadable === 1 ? 'it' : 'them'} is missing.${off.length > 0 ? ' That can be a log of an agent that is turned off.' : ''}`,
     result.datedByStart > 0 && `${result.datedByStart} ${result.datedByStart === 1 ? 'log that was' : 'logs that were'} moved to the Trash before Winch kept this history ${result.datedByStart === 1 ? 'is' : 'are'} counted on the day ${result.datedByStart === 1 ? 'it' : 'they'} began.`,
     result.undatedTokens > 0 && `${amount(result.undatedTokens)} tokens are left out, because their records name no time.`,
   ].filter((n) => n !== false)

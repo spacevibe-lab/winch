@@ -80,6 +80,37 @@ const loadout = (items: InventoryItem[], extraItems: InventoryItem[] = [], folde
 })
 const rowsOf = (l: LoadoutRows) => buildItemRows(l, AGENTS, 'skill')
 
+// Codex is turned off (MC3): it is in no row, but a write still has to know what it reads.
+describe('an agent that is turned off', () => {
+  const [CLAUDE, CODEX] = AGENTS
+  const off = (l: LoadoutRows) => ({ ...l, off: [CODEX] })
+  const cells = { claude: ran(3, '2026-12-21'), codex: ran(1, '2026-12-20') }
+  const both = [item('explain', 'claude', cells), item('explain', 'codex', cells), item('its', 'codex', { claude: missing, codex: ran(1, '2026-12-20') })]
+
+  it('has no slot, and a skill only it has is no row', () => {
+    const rows = buildItemRows(off(loadout(both)), [CLAUDE], 'skill')
+    expect(rows.map((r) => [r.name, r.slots.map((s) => s.agent.id), r.members.map((m) => m.readers)])).toEqual([['explain', ['claude'], [['claude']]]])
+  })
+
+  it('is named to the core as keeping its own copy', () => {
+    const l = off(loadout(both))
+    expect(buildItemRows(l, [CLAUDE], 'skill')[0].slots[0].toggle).toMatchObject({ does: 'ask', why: 'no other agent that is on has it' })
+    expect(planRemoval(buildItemRows(l, [CLAUDE], 'skill')[0], allCopies(l), ['claude'])).toMatchObject({ blocked: null, paths: ['/h/.claude/skills/explain'], stillHave: ['codex'] })
+  })
+
+  it('stops a removal that would take its file too', () => {
+    const folders = [folder('/h/.claude/skills', 'claude'), { ...folder('/h/.codex/skills', 'codex'), realPath: '/h/.claude/skills', readBy: ['claude', 'codex'] }]
+    const l = off(loadout([item('explain', 'claude', cells)], [], folders))
+    const [row] = buildItemRows(l, [CLAUDE], 'skill')
+    expect(row.slots[0].toggle).toEqual({ does: 'none', why: 'Cannot be removed: Codex, which is turned off in Winch, reads it too' })
+  })
+
+  it('is named where a copy would reach it', () => {
+    const l = { ...loadout([item('tdd', 'codex', { claude: missing, codex: ran(1, '2026-12-21') })], [], [{ ...FOLDERS[0], readBy: ['claude', 'other'] }, FOLDERS[1]]), off: [{ ...CODEX, id: 'other', name: 'Other' }] }
+    expect(buildItemRows(l, AGENTS, 'skill')[0].slots[0]).toMatchObject({ state: 'missing', alsoReads: ['Other'] })
+  })
+})
+
 describe('buildItemRows', () => {
   it('makes one row of a skill two agents hold', () => {
     const cells = { claude: ran(3, '2026-12-21'), codex: ran(1, '2026-12-20') }

@@ -1,11 +1,12 @@
 // `mcp.rows` for the MCP servers page. Read again each time the loadout's rows are: after every write, on window focus
 // and after a scan.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CoreFailure } from '@shared/methods'
 import type { McpRows } from '@shared/wire'
 import type { Loadout } from '../loadout'
+import { idsOf, mcpWithout } from '../switched-off'
 
-export function useMcp({ rows, busy }: Loadout) {
+export function useMcp({ rows, busy, off }: Loadout) {
   const [state, setState] = useState<{ data: McpRows | null; error: string | null }>({ data: null, error: null })
   const [behind, setBehind] = useState(false)
   const latest = useRef(0)
@@ -38,8 +39,11 @@ export function useMcp({ rows, busy }: Loadout) {
     setBehind(true)
   }, [rows, busy, reload])
 
+  const roots = rows?.roots
+  const data = useMemo(() => state.data && mcpWithout(state.data, idsOf(off), roots ?? {}), [state.data, off, roots])
+
   return {
-    data: state.data,
+    data,
     error: state.error,
     busy: busy || behind, // a write runs, or its result is not on the page yet
     reload,

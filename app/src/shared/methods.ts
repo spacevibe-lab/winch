@@ -4,6 +4,7 @@ import type { LoginItem } from './login-item'
 // `initialize`, which the main process owns. The preload bridge forwards only these names (EL-R2).
 export const CORE_METHODS = [
   'clis.registry',
+  'clis.setOn',
   'inventory.read',
   'usage.scan',
   'loadout.rows',

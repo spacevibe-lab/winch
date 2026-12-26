@@ -71,9 +71,9 @@ func (h *home) scan() ScanResult {
 	return res
 }
 
-func (h *home) query(days int, zone string) QueryResult {
+func (h *home) query(days int, zone string, without ...usage.CLI) QueryResult {
 	h.t.Helper()
-	res, err := h.s.Query(context.Background(), QueryParams{Days: days, TimeZone: zone})
+	res, err := h.s.Query(context.Background(), QueryParams{Days: days, TimeZone: zone, Without: without})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -317,6 +317,20 @@ func TestAnArchivedCodexSessionIsTheSameSession(t *testing.T) {
 	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-22": 1550})
 }
 
+// A CLI the person turned off is in no figure, and its models and projects are in no list.
+func TestQueryWithoutACLI(t *testing.T) {
+	h := newHome(t)
+	h.write(claudeLog(uuidA), said("2026-12-21T10:00:00Z", "a", "claude-only", 1))
+	h.write(".codex/sessions/2026/12/22/rollout-2026-12-22T10-00-00-"+uuidB+".jsonl", codexLog(1000))
+	h.scan()
+	wantDays(t, h.query(7, "UTC"), map[string]float64{"2026-12-21": 1, "2026-12-22": 1050})
+	res := h.query(7, "UTC", usage.Claude)
+	wantDays(t, res, map[string]float64{"2026-12-22": 1050})
+	if res.Total.Tokens != 1050 || res.Total.Sessions != 1 || len(res.Projects) != 1 || len(res.Models) != 1 || len(res.UnpricedModels) != 0 || *res.Since != "2026-12-22" {
+		t.Fatalf("%+v", res)
+	}
+}
+
 func codexLog(total int) string {
 	return `{"timestamp":"2026-12-22T10:00:00Z","type":"session_meta","payload":{"id":"x","cwd":"/work/docs"}}` + "\n" +
 		`{"timestamp":"2026-12-22T10:00:01Z","type":"turn_context","payload":{"model":"priced"}}` + "\n" +
@@ -523,6 +537,9 @@ func TestLogsCleanMovedAreCountedOnceEach(t *testing.T) {
 	if res.DatedByStart != 1 || res.Projects[0].Name != nil {
 		t.Fatalf("%+v", res)
 	}
+	if res = h.query(7, "UTC", usage.Claude); res.Total.Tokens != 0 || res.DatedByStart != 0 || res.Since != nil {
+		t.Fatalf("without Claude Code: %+v", res)
+	}
 	// Undo puts the log back: its own times win, and the archive adds nothing.
 	if err := os.Rename(filepath.Join(h.root, "gone"), path); err != nil {
 		t.Fatal(err)
@@ -613,7 +630,7 @@ func TestTheLedgerIsPrivateAndHoldsNoText(t *testing.T) {
 
 func TestQueryRefusesBadParams(t *testing.T) {
 	h := newHome(t)
-	for _, p := range []QueryParams{{0, "UTC"}, {367, "UTC"}, {7, ""}, {7, "Local"}, {7, "Mars/Base"}, {7, "../etc/passwd"}} {
+	for _, p := range []QueryParams{{Days: 0, TimeZone: "UTC"}, {Days: 367, TimeZone: "UTC"}, {Days: 7}, {Days: 7, TimeZone: "Local"}, {Days: 7, TimeZone: "Mars/Base"}, {Days: 7, TimeZone: "../etc/passwd"}} {
 		if _, err := h.s.Query(context.Background(), p); err == nil {
 			t.Errorf("%+v was accepted", p)
 		}

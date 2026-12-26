@@ -48,10 +48,11 @@ export function HooksPage({ start = null, loadout, now, home }: { start?: string
   const problems = problemsOf(loadout)
   const oldest = loadout.usage?.windows.claude?.oldest
   const since = oldest ? dayText(oldest) : null
+  const claudeOff = loadout.off.some((a) => a.id === 'claude')
   const runs = !loadout.usage
     ? loadout.scanError ? 'Runs are not known: the session logs could not be scanned' : 'Scanning session logs…'
     : since ? `Runs from Claude Code logs since ${since}` : 'No Claude Code logs found'
-  const subtitle = [runs, agents.some((a) => a.id === 'codex') && 'Codex hooks are unmeasurable'].filter(Boolean).join(' · ')
+  const subtitle = [!claudeOff && runs, agents.some((a) => a.id === 'codex') && 'Codex hooks are unmeasurable'].filter(Boolean).join(' · ')
 
   const known = (kind: Exclude<HookFilter['kind'], 'all' | 'event'>) => knownCount(kind, counts[kind], all, loadout.rows?.unreadable)
   const metrics: Metric[] = [
@@ -61,8 +62,8 @@ export function HooksPage({ start = null, loadout, now, home }: { start?: string
     { key: 'neverRan', label: 'Never ran', value: known('neverRan'), icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
     { key: 'addedRecently', label: 'Added recently', short: 'New', value: known('addedRecently'), icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
   ]
-  const files = (loadout.rows?.folders ?? []).filter((f) => f.kind === 'hook' && f.copyTarget).flatMap((f) => (f.ownedBy === 'codex' ? [f.path, f.path.replace(/[^/]+$/, 'config.toml')] : [f.path])).map(short)
-  const looked = `Hooks are commands an agent runs by itself at set moments, such as before it uses a tool. Winch looked in ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...files, 'your Claude Code plugins and projects'])}.`
+  const files = (loadout.rows?.folders ?? []).filter((f) => f.kind === 'hook' && f.copyTarget && !loadout.off.some((a) => a.id === f.ownedBy)).flatMap((f) => (f.ownedBy === 'codex' ? [f.path, f.path.replace(/[^/]+$/, 'config.toml')] : [f.path])).map(short)
+  const looked = `Hooks are commands an agent runs by itself at set moments, such as before it uses a tool. Winch looked in ${new Intl.ListFormat('en', { type: 'conjunction' }).format([...files, ...(claudeOff ? [] : ['your Claude Code plugins and projects'])])}.`
   const remove = (r: HookRow, agentIds: string[]) => {
     setRemoving(null)
     void loadout.write('loadout.removeMany', { ids: idsOf(r, agentIds) }, hookNames([r]))

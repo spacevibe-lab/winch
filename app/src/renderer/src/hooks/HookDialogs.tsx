@@ -24,6 +24,11 @@ function stopsText(slots: HookSlot[], stops: (own: HookSlot[]) => string, it: (o
   const [known, partly] = [slots.filter((s) => !s.keeps && !s.partlyRead), slots.filter((s) => !s.keeps && s.partlyRead)]
   return sentences(known.length > 0 && `${named(known)} ${stops(known)}.`, partly.length > 0 && `${named(partly)} may still have ${it(partly)}, because some of its hook files could not be read.`)
 }
+// An agent that is turned off in Winch still runs its hooks, so it is named when it loses one.
+const offText = (slots: HookSlot[], it: string) => {
+  const names = [...new Set(slots.flatMap((s) => s.offToo))]
+  return names.length > 0 && `${list.format(names)}, turned off in Winch, ${names.length === 1 ? 'reads' : 'read'} the same file and will not run ${it} either.`
+}
 const sentences = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ')
 
 // One light frame around the hooks of each file, so that they read as things that go and not as commands that will run.
@@ -110,6 +115,7 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
       : sentences(
           stopsText(going, () => `will no longer run it on ${whenText(row)}`, () => 'it'),
           kept && keepsText(kept, 'it', short),
+          offText(going, 'it'),
           'No script is deleted.',
           `${UNDO_TEXT}.`,
         )
@@ -160,6 +166,7 @@ export function RemoveDeadDialog({ rows, left = 0, busy, short, onClose, onRemov
         stopsText(going.map(({ slot }) => slot), (own) => `will no longer try to run ${those(own)}`, those),
         kept.length > 0 && keepsText(kept[0], some(kept.length), short),
         left > 0 && `${left} more ${left === 1 ? 'stays' : 'stay'}, in files Winch does not change.`,
+        offText(going.map(({ slot }) => slot), it),
         `${UNDO_TEXT}.`,
       )}
       going={going}

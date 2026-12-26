@@ -196,6 +196,25 @@ test('removes nothing when the last copy would go and the list on the page did n
   await expect.poll(() => readFileSync(claude, 'utf8')).toBe(before)
 })
 
+test('removes a server from one agent while the other one, which has it too, is turned off', async () => {
+  await open()
+  const goTo = (label: string) => page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText(label, { exact: true }) }).click()
+  await goTo('Agents')
+  await page.getByRole('switch', { name: 'Show Codex in Winch' }).click()
+  await expect(toast('Turned off Codex')).toBeVisible()
+  await goTo('MCP servers')
+  await expect(row('sentry')).toHaveCount(0) // only Codex has it
+  const before = contents()
+  await row('github').getByRole('button', { name: /^Remove github from Claude Code/ }).click()
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(toast('Removed the MCP server github from Claude Code')).toBeVisible()
+  await expect(row('github')).toHaveCount(0)
+  expect(claudeJson().mcpServers).not.toHaveProperty('github')
+  expect(contents()[1]).toBe(before[1])
+  await undo('Removed the MCP server github from Claude Code')
+  await expect.poll(contents).toEqual(before)
+})
+
 test('a read of the list leaves the focus on its button, and a write holds the buttons until the list is new', async () => {
   const slow = join(home.dir, 'slow-core') // each read of the servers takes a second
   writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"mcp.rows"'*) sleep 1 ;; esac\n  printf '%s\\n' "$line"\ndone | '${coreBinary()}' "$@"\n`)

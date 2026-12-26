@@ -9,6 +9,7 @@ import (
 	"winch.spacevibe.dev/core/internal/clean"
 	"winch.spacevibe.dev/core/internal/cliregistry"
 	"winch.spacevibe.dev/core/internal/coreerr"
+	"winch.spacevibe.dev/core/internal/detect"
 	"winch.spacevibe.dev/core/internal/findings"
 	"winch.spacevibe.dev/core/internal/limits"
 	"winch.spacevibe.dev/core/internal/mutate"
@@ -45,9 +46,25 @@ func (s *Services) noteFailure(name string, err error) {
 	fmt.Fprintf(s.log, "winch: %s failed: %T\n", name, err)
 }
 
+// registryResult is the `clis.registry` result: the agents the core reads, and what was found on this Mac of every
+// agent Winch is built for.
+type registryResult struct {
+	CLIs []cliregistry.CLI `json:"clis"`
+	// Off is the ids the user turned off; the shell hides them. OffProblem says why the list could not be read.
+	Off        []string `json:"off"`
+	OffProblem string   `json:"offProblem,omitempty"`
+	detect.Result
+}
+
+func (s *Services) clisRegistry(context.Context, none) (registryResult, error) {
+	off, problem := s.cliSwitch.Off()
+	return registryResult{CLIs: cliregistry.All(), Off: off, OffProblem: problem, Result: detect.Read(s.cfg, s.roots)}, nil
+}
+
 func (s *Services) buildHandlers() map[string]rpc.Handler {
 	return map[string]rpc.Handler{
-		"clis.registry":           typed(s, "clis.registry", func(context.Context, none) (cliregistry.Result, error) { return cliregistry.Read(), nil }),
+		"clis.registry":           typed(s, "clis.registry", s.clisRegistry),
+		"clis.setOn":              typed(s, "clis.setOn", s.cliSwitch.SetOn),
 		"inventory.read":          typed(s, "inventory.read", s.inventoryRead),
 		"usage.scan":              s.usageScan,
 		"loadout.rows":            typed(s, "loadout.rows", s.loadoutRows),

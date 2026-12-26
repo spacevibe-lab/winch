@@ -1,7 +1,7 @@
 # Winch: product record rewrite
 
 Date: 2026-12-14
-Status: decided 2026-12-14. PRODUCT.md, GLOSSARY.md, AGENTS.md (S-R5), README.md, the docs map and ledger rows D38, D39, D43 and D46 are rewritten to these decisions; nothing in the app or the core is built for them yet (see Consequences).
+Status: decided 2026-12-14. PRODUCT.md, GLOSSARY.md, AGENTS.md (S-R5), README.md, the docs map and ledger rows D38, D39, D43 and D46 are rewritten to these decisions; every page is built since 2026-12-25; installing equipment, choosing agents and reading more than Claude Code and Codex are not (see Consequences).
 Parent: [PRODUCT.md](../../PRODUCT.md), which this record replaces in full.
 
 ## Intent

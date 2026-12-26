@@ -3,6 +3,7 @@ package tokens
 import (
 	"context"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ type QueryParams struct {
 	// TimeZone is an IANA name, such as Asia/Ho_Chi_Minh. A name and not an offset, because the offset changes with the
 	// date.
 	TimeZone string `json:"timeZone"`
+	// Without is the CLIs left out of every figure of the answer.
+	Without []usage.CLI `json:"without"`
 }
 
 // Amount is what was used. USD is an estimate at API rates over the tokens that have a price, null when none has one:
@@ -214,6 +217,9 @@ func (s *Service) Query(_ context.Context, p QueryParams) (QueryResult, error) {
 		}
 	}
 	for _, o := range onceEach(doc) {
+		if slices.Contains(p.Without, o.log.CLI) {
+			continue
+		}
 		if o.At == 0 {
 			res.UndatedTokens += tokensOf(o.Usage)
 			continue
@@ -229,7 +235,7 @@ func (s *Service) Query(_ context.Context, p QueryParams) (QueryResult, error) {
 			add(*o.log, day, o.use)
 		}
 	}
-	res.addArchived(s.roots.Data, doc, days, since, add)
+	res.addArchived(s.roots.Data, doc, p.Without, days, since, add)
 
 	if at := s.lastScan(doc, found); at > 0 {
 		res.ScannedAt = &at
@@ -286,7 +292,7 @@ func onceEach(doc ledgerFile) []owned {
 
 // addArchived counts the logs Clean moved to the Trash before a scan had read them. Their archive record has tokens but
 // no times, so each is counted on the day it began.
-func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, days map[string]*tally, since func(string), add func(entry, string, use)) {
+func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, without []usage.CLI, days map[string]*tally, since func(string), add func(entry, string, use)) {
 	archived, err := usage.ArchivedUses(dataDir)
 	if err != nil {
 		res.Problems = append(res.Problems, usage.ArchiveProblem)
@@ -295,7 +301,7 @@ func (res *QueryResult) addArchived(dataDir string, doc ledgerFile, days map[str
 	seen, broken := map[string]bool{}, false
 	for _, a := range archived {
 		key := logKey(a.CLI, a.Path)
-		if _, known := doc.Logs[key]; known || seen[key] {
+		if _, known := doc.Logs[key]; known || seen[key] || slices.Contains(without, a.CLI) {
 			continue
 		}
 		seen[key] = true

@@ -48,7 +48,7 @@ A spec owns requirements and acceptance; a plan owns tasks, progress, verificati
 | Landing page | [spec](specs/2026-11-05-spacevibe-landing.md) | none | built 2026-11-22, backlog round built 2026-11-23 and approved by eye on its review 2026-11-24; LP-A6 beside the app and the deploy gates open |
 | Internals pages | none | [plan](plans/2026-11-07-spacevibe-internals-docs.md) | active: the owner's check open |
 | Agents settings panels | [spec](specs/2026-11-05-spacevibe-agents.md) | [plan](plans/2026-11-05-spacevibe-agents.md) | on hold, partly superseded, not built |
-| Product record rewrite (PRODUCT.md, GLOSSARY.md) | [spec](specs/2026-12-14-product-rewrite.md) | none | decided 2026-12-14; the docs are rewritten, the app and core work it implies is not built |
+| Product record rewrite (PRODUCT.md, GLOSSARY.md) | [spec](specs/2026-12-14-product-rewrite.md) | none | decided 2026-12-14; the docs are rewritten and every page is built; installing equipment, choosing agents and reading more than Claude Code and Codex are not |
 
 Frozen and historical records were removed from the tree on 2026-11-22 and live in git history (last present at `a5b36cc`): the 2026-11-03 design-language spec (superseded by v5, D73) and the plans Electron, SwiftUI, design language v2 to v4, Limits, site landing, launch, review fixes, Swift review fixes and docs normalization. A link to one of them from a remaining record is plain text marked "record removed".
 

@@ -1,5 +1,6 @@
 // Turns the hooks of `loadout.rows` into the rows of the Hooks page (HK1). Pure.
 import type { HookCell, HookDay, InventoryHook, ItemCell, LoadoutRows, RegistryAgent } from '../../../shared/wire'
+import type { Rows } from '../switched-off'
 import { holds, lastSeen, measuredCount, type LastUsed, type SlotState, type Source, type Toggle } from '../equipment/item-rows'
 
 export interface HookSlot {
@@ -12,6 +13,7 @@ export interface HookSlot {
   partlyRead: boolean // another of its hook files could not be read, so it may have the hook there too
   copies: number // how often it stands there
   sameFile: string[] // other agents whose hook file is this very file, through a link: they lose the hook too
+  offToo: string[] // names of agents turned off in Winch that read this very file: they lose the hook too
   cell: HookCell
   copyTo: string | null // the file a copy would go into
   hint?: string
@@ -29,6 +31,7 @@ export interface HookRow {
   project: string | null
   readOnly: 'plugin' | 'project' | 'config' | null // config: only in Codex's config.toml
   file: string
+  offHas: boolean // an agent that is turned off in Winch has it too
   missingScripts: string[] // the scripts of a hook that has none left
   slots: HookSlot[]
   members: InventoryHook[]
@@ -102,23 +105,26 @@ const isOwn = (h: InventoryHook) => !h.project && h.owner === 'user'
 const rowKey = (h: InventoryHook) => JSON.stringify([isOwn(h) ? 'own' : h.file, h.owner, h.key, h.matcher || null])
 
 // The core's cells say `scanning` until a scan has finished, also after one failed, so the caller says which it is.
-export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], scanFailed = false): HookRow[] {
+export function buildHookRows(loadout: Rows, registry: RegistryAgent[], scanFailed = false): HookRow[] {
   const agents = hookAgents(loadout, registry)
   const order = eventOrder(loadout.events)
   const place = (event: string) => (order.includes(event) ? order.indexOf(event) : order.length)
   const realFile = Object.fromEntries(loadout.folders.filter((f) => f.kind === 'hook').map((f) => [f.path, f.realPath]))
-  const groups = [...Map.groupBy(loadout.hooks, rowKey)]
+  const off = loadout.off ?? []
+  const hidden = loadout.hooks.filter((h) => off.some((a) => a.id === h.cli))
+  const groups = [...Map.groupBy(loadout.hooks.filter((h) => !hidden.includes(h)), rowKey)]
   // Rows an agent whose runs are counted has, by the identity the logs use.
   const counted = Map.groupBy(groups.filter(([, members]) => members.some((m) => m.cliCells[m.cli]?.state === 'counted')), ([, members]) => members[0].hash)
 
   const rows = groups.map(([key, members]): HookRow => {
     const first = members[0]
+    const offHas = hidden.some((h) => rowKey(h) === key)
     const readOnly = members.some((m) => m.removable) ? null : first.project ? 'project' : isOwn(first) ? 'config' : 'plugin'
     const slots = agents.map((agent): Omit<HookSlot, 'toggle'> => {
       const own = members.filter((m) => m.cli === agent.id)
       const reported = first.cliCells[agent.id] ?? { state: 'missing' }
       const cell: HookCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
-      const base = { agent, cell, file: null, removable: false, keeps: null, partlyRead: false, copies: own.length, sameFile: [], copyTo: null, copyDrops: null }
+      const base = { agent, cell, file: null, removable: false, keeps: null, partlyRead: false, copies: own.length, sameFile: [], offToo: [], copyTo: null, copyDrops: null }
       if (own.length > 0) {
         const removable = own.filter((m) => m.removable)
         const at = removable[0] ?? own[0]
@@ -132,6 +138,7 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
           partlyRead: loadout.unreadable?.[agent.id]?.includes('hook') ?? false,
           copies: own.filter((m) => m.file === at.file).length,
           sameFile: [...new Set(sameFile)],
+          offToo: off.filter((a) => hidden.some((h) => h.cli === a.id && rowKey(h) === key && realFile[h.file] === realFile[at.file])).map((a) => a.name),
         }
       }
       if (first.project) return { ...base, state: 'notRead', title: 'set up for another agent in this project' }
@@ -151,8 +158,9 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
       project: first.project,
       readOnly,
       file: first.file,
+      offHas,
       missingScripts: first.dead ? first.paths : [],
-      slots: slots.map((slot) => ({ ...slot, toggle: toggleOf(slot, slots, readOnly) })),
+      slots: slots.map((slot) => ({ ...slot, toggle: toggleOf(slot, slots, readOnly, offHas) })),
       members,
       realFile,
       hash: first.hash,
@@ -164,18 +172,19 @@ export function buildHookRows(loadout: LoadoutRows, registry: RegistryAgent[], s
 
 export const CONFIG_READ_ONLY = "Read-only: Winch does not change Codex's config.toml"
 
-function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'>[], readOnly: HookRow['readOnly']): Toggle {
+function toggleOf(slot: Omit<HookSlot, 'toggle'>, slots: Omit<HookSlot, 'toggle'>[], readOnly: HookRow['readOnly'], offHas: boolean): Toggle {
   if (readOnly === 'plugin' || readOnly === 'project') return { does: 'none', why: `Read-only: it belongs to a ${readOnly}` }
   if (slot.state === 'unknown' || slot.state === 'notRead') return { does: 'none', why: 'Some of its hook files could not be read' }
   if (slot.state === 'missing') return slot.copyTo ? { does: 'copy' } : { does: 'none', why: `Winch does not add hooks to ${slot.agent.name}` }
   if (!slot.removable) return { does: 'none', why: CONFIG_READ_ONLY }
   // AT3 and AT6: the last agent that has it, and a click that takes more than one, ask first.
   if (slot.sameFile.length > 0) return { does: 'ask', agents: [slot.agent.id, ...slot.sameFile], why: 'another agent reads the same file' }
+  if (slot.offToo.length > 0) return { does: 'ask', agents: [slot.agent.id], why: `${slot.offToo.join(', ')}, turned off in Winch, reads the same file` }
   if (slot.copies > 1) return { does: 'ask', agents: [slot.agent.id], why: `${slot.copies} copies go` }
   if (slot.partlyRead && !slot.keeps) return { does: 'ask', agents: [slot.agent.id], why: 'some of its hook files could not be read' }
   if (slot.keeps) return { does: 'remove', why: 'it stays in config.toml, which Winch does not change' }
   if (slots.filter(holds).length === 1) {
-    return { does: 'ask', agents: [slot.agent.id], why: slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it' }
+    return { does: 'ask', agents: [slot.agent.id], why: slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : offHas ? 'no other agent that is on has it' : 'no other agent has it' }
   }
   return slot.agent.id === 'claude' ? { does: 'remove' } : { does: 'remove', why: `only Undo brings it back, Winch does not add hooks to ${slot.agent.name}` }
 }
