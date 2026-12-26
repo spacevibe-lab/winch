@@ -107,7 +107,7 @@ const (
 	flagEnd  = `=(?:` + quoted + `)|\$\([^()\n]*\)|\\\S|\\ |[^` + bareEnd + `]`
 	flagWord = `(?:` + quoted + `|` + flagEnd + `)(?:` + flagEnd + `|"[^"\s]*"|'[^'\s]*')*`
 	// ownArgs is the options before a subcommand, each with a value or without one.
-	ownArgs = `(?:` + space + `+-\S+(?:` + space + `+[^-\s]\S*)??)*?`
+	ownArgs = `(?:` + space + `+-(?:\S+|` + flagWord + `)(?:` + space + `+(?:[^-\s]\S*|` + flagWord + `))??)*?`
 	// htpasswd takes a number after -C, and the password last: file, user, password, or with -n without the file.
 	htOption = `-[ABD-Za-z0-9]*(?:C` + space + `*\d+)?`
 	// readsInput is a command that takes a password from standard input. sudo's own options end at the command it runs.
@@ -115,8 +115,9 @@ const (
 	readsInput = `(?:` + sudoS + `|` + gap + `(?:\s--(?:[a-z-]*(?:password|passphrase|token|key)-stdin|with-token)|(?:^|[\s/|])chpasswd|\s--passphrase-fd(?:=|\s+)0)\b|(?:sudo\s+)?(?:passwd|cryptsetup)\s)`
 	// bareFlags is the options in front of a value; the named ones take a value of their own.
 	bareFlags = `(?:` + space + `+--?(?:(?:registry|index|config|address|namespace|method|path|api|location|log-level|ca-cert|client-cert|client-key|format|field|ns|color|log|Source|ConfigFile|userconfig)` + space + `+` + ownWord + `|` + flagWord + `))*`
-	// loneWord is a word that is not a name=value pair.
-	loneWord = `(` + quoted + `|[^\s"'=;|&<>()` + "`" + `-][^\s"'=;|&<>()` + "`" + `]*)(?:[\s"';|&()` + "`" + `]|$)`
+	// loneWord is a word that is not a name=value pair, nor the 2 of 2>&1.
+	loneEnd  = `\s"';|&<>()` + "`"
+	loneWord = `(` + quoted + `|(?:[^\d=` + loneEnd + `-][^=` + loneEnd + `]*|\d[^=` + loneEnd + `]+))(?:[` + loneEnd + `]|$)`
 	mongo    = `mongo(?:sh|dump|restore|export|import|stat|top|files)?`
 )
 

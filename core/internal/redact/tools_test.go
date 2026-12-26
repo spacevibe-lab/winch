@@ -294,6 +294,10 @@ func TestCommandMasksPasswordArguments(t *testing.T) {
 		`docker --config=$(dirname $(pwd))/c login -p ‹fake›`,
 		`docker --config="$D"/"c d" login -u a -p ‹fake›`,
 		`vault login ‹fake› 2>&1`,
+		`vault login ‹fake›>/dev/null 2>&1`,
+		`docker --config "/my dir" login -u a -p ‹fake›`,
+		`docker -H $(cat h) -D login -u a -p ‹fake›`,
+		`aws --profile "my profile" configure set aws_secret_access_key ‹fake›`,
 	} {
 		raw, want := strings.NewReplacer("‹", "", "›", "").Replace(in), marked.ReplaceAllLiteralString(in, Mark)
 		if raw == in {
