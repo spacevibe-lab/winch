@@ -220,6 +220,12 @@ describe('lastUsed', () => {
   it('judges never ran over measured agents only (RD-R10)', () => {
     expect(of(ran(0, null), { state: 'unmeasurable', reason: 'No logs' }).label).toBe('Never ran')
   })
+  it('does not say never ran while some logs of an agent that has it could not be read', () => {
+    const unread: ItemCell = { state: 'unmeasurable', reason: 'Some session logs could not be read', partial: true }
+    expect(of(ran(0, null), unread)).toEqual({ state: 'unmeasurable', day: null, label: 'Unmeasurable', why: 'Some session logs could not be read' })
+    expect(of(ran(1, '2026-12-22'), unread).label).toBe('Today')
+    expect([measuredCount(0, [ran(0, null), unread]), measuredCount(1, [ran(0, null), unread])]).toEqual([null, 1])
+  })
 })
 
 describe('filters', () => {

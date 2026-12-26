@@ -31,6 +31,7 @@ type Cell struct {
 	Last       *string     `json:"last,omitempty"`
 	Note       string      `json:"note,omitempty"`
 	Reason     string      `json:"reason,omitempty"`
+	Partial    bool        `json:"partial,omitempty"` // unmeasurable because some logs could not be read
 	Skipped    string      `json:"skipped,omitempty"`
 	OffIn      []string    `json:"offIn,omitempty"`
 	ReplacedIn []string    `json:"replacedIn,omitempty"`
@@ -239,7 +240,10 @@ func cell(in Input, s Server, cli usage.CLI, entry *Entry, state State, known []
 	}
 	last, exact, ambiguous := usage.MCPLast(in.Usage.Totals.For(cli), cli, name, known)
 	window := in.Usage.Windows.For(cli)
+	unread := slices.Contains(in.Usage.Unreadable, cli)
 	switch {
+	case window.Files == 0 && unread:
+		c.Use, c.Reason, c.Partial = "unmeasurable", inventory.LogsUnread, true
 	case window.Files == 0:
 		c.Use, c.Reason = "unmeasurable", inventory.NoLogsScanned
 	case rivals && last != nil:
@@ -256,6 +260,9 @@ func cell(in Input, s Server, cli usage.CLI, entry *Entry, state State, known []
 				added = &ms
 			}
 			c.Note = inventory.PendingReason(added, &window, in.Now)
+			if inventory.ZeroUnknown(c.Note, unread) {
+				c.Use, c.Reason, c.Note, c.Partial = "unmeasurable", inventory.LogsUnread, "", true
+			}
 		}
 	}
 	return c

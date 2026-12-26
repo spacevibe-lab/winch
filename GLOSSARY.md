@@ -80,7 +80,7 @@ _Avoid_: level, location
 An item that appears in the scanned local logs at least once, with its count.
 
 **Never ran**:
-An item that appears in no scanned log. A state to act on. A newly added item carries a quiet note ("added recently") so a fresh install is not removed by mistake. D63 decided that this note replaces the separate `pending` state; the shell already shows it that way, while the core still reports such an item with the wire state `pending` and a reason ([inventory.md](docs/internals/inventory.md#usage-cell-states)).
+An item that appears in no scanned log, those the agent has deleted since included. A state to act on, so it is not said while some logs could not be read: the item is then Unmeasurable. A newly added item carries a quiet note ("added recently") so a fresh install is not removed by mistake. D63 decided that this note replaces the separate `pending` state; the shell already shows it that way, while the core still reports such an item with the wire state `pending` and a reason ([inventory.md](docs/internals/inventory.md#usage-cell-states)).
 _Avoid_: unused, dead, pending, not counted yet (in labels)
 
 **Unmeasurable**:
@@ -127,5 +127,5 @@ Winch's record of every write to an agent's configuration, holding the old bytes
 _Avoid_: history, log (a log is what an agent writes)
 
 **Undo**:
-Restores what one Journal entry replaced. Offered from the toast after a write, and for the rest of the session from the `Z` key and Edit › Undo: each runs the newest write not yet undone, up to 20. It never reaches a write from an earlier session. One Undo runs at a time; a key press while one runs does nothing. Dismissing a failed command in Activity is not a write: its Undo stays on its own toast.
+Restores what one Journal entry replaced. Offered for 10 seconds in the toast after a write, and on that change in Settings › Changes for as long as the Journal keeps its entry, so also for a write from an earlier session. The core refuses some Undos after a later edit of the same file ([which](docs/internals/mutations.md#rules-that-are-easy-to-get-wrong)). Undoing an added Skill, Subagent or Hook from Settings asks first, because it takes away what was added as it is now. No key and no menu item undoes a write: Edit › Undo and `⌘Z` undo typing only.
 _Avoid_: rollback, revert

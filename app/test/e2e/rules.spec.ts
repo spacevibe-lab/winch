@@ -237,6 +237,15 @@ test('says what a rule is when there is none', async () => {
   await expect(panel('Global')).toContainText('Replaces nothing')
 })
 
+test('warns when a Codex permission profile takes the sandbox away', async () => {
+  writeFileSync(join(home.dir, '.codex', 'config.toml'), 'approval_policy = "never"\ndefault_permissions = ":danger-full-access"\n')
+  await open()
+  const codex = page.getByRole('region', { name: 'Codex' })
+  await expect(codex.locator('dd').nth(1)).toHaveText(':danger-full-access')
+  await expect(codex.locator('dd').nth(2)).toHaveText('not limited')
+  await expect(codex).toContainText('Codex runs commands with no sandbox.')
+})
+
 test('walks the rules of all files with the keyboard', async () => {
   await open()
   await page.getByRole('listbox', { name: 'Rules in Global' }).focus()

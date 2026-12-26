@@ -125,8 +125,8 @@ type Result struct {
 	// Problems are fixed sentences about what the scan could not count, such as an unreadable usage archive (the logs
 	// Clean moved are then not counted). Omitted when empty, so the frozen usage.json shape is unchanged.
 	Problems []string `json:"problems,omitempty"`
-	// Unreadable lists the CLIs with a log folder that could not be read, so their counts can be too low. Problems names
-	// the folders. Omitted when empty.
+	// Unreadable lists the CLIs with a log, a log folder or an archive that could not be read, so their counts can be too
+	// low and a zero is not "never ran". Problems names what it was. Omitted when empty.
 	Unreadable []CLI `json:"unreadable,omitempty"`
 }
 
@@ -136,6 +136,8 @@ type Input struct {
 	State   string   `json:"state"`
 	Totals  *Totals  `json:"totals"`
 	Windows *Windows `json:"windows"`
+	// Unreadable is Result.Unreadable: a zero of these CLIs is not known.
+	Unreadable []CLI `json:"unreadable,omitempty"`
 }
 
 // Scanning is the state before the first scan of the process has finished.
@@ -144,7 +146,7 @@ var Scanning = Input{State: "scanning"}
 // Ready is the state after a scan.
 func Ready(r Result) Input {
 	totals, windows := r.Totals, r.Windows
-	return Input{State: "ready", Totals: &totals, Windows: &windows}
+	return Input{State: "ready", Totals: &totals, Windows: &windows, Unreadable: r.Unreadable}
 }
 
 // Progress is the progress of a running scan. It is passed to the callback of Scan; the usage/progress

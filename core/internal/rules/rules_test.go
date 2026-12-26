@@ -314,6 +314,26 @@ func TestCodexBoth(t *testing.T) {
 	}
 }
 
+// Codex drops its sandbox under either permission model, and follows sandbox_mode where both are set.
+func TestCodexUnrestricted(t *testing.T) {
+	for _, c := range []struct {
+		name, config string
+		want         bool
+	}{
+		{"built-in profile", "default_permissions = \":danger-full-access\"\n", true},
+		{"other built-in profile", "default_permissions = \":workspace\"\n", false},
+		{"own profile with a like name", "default_permissions = \"danger-full-access\"\n[permissions.danger-full-access.network]\nenabled = true\n", false},
+		{"profile key inside a table", "[other]\ndefault_permissions = \":danger-full-access\"\n", false},
+		{"sandbox_mode", "sandbox_mode = \"danger-full-access\"\n", true},
+		{"both, sandbox_mode open", "default_permissions = \":read-only\"\nsandbox_mode = \"danger-full-access\"\n", true},
+		{"both, only the profile open", "default_permissions = \":danger-full-access\"\nsandbox_mode = \"workspace-write\"\n", false},
+	} {
+		if got := codexOf(t, &c.config, nil).Unrestricted; got != c.want {
+			t.Errorf("%s: unrestricted %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // ICU `$` and lookarounds are not in the Codex patterns, but the rules text still has to cut at \r\n, accept the JS
 // space class between the tokens and not match a word that only ends in prefix_rule.
 func TestCodexRulesTextVectors(t *testing.T) {

@@ -85,6 +85,7 @@ export interface LastUsed {
   state: 'ran' | 'neverRan' | 'addedRecently' | 'unmeasurable' | 'scanning'
   day: string | null
   label: string
+  why?: string // of an unmeasurable one, when a log that could not be read is the reason
 }
 
 // The core's rule for a name it can write (`validName`, core/internal/mutate/items.go): why it would refuse this one.
@@ -281,6 +282,9 @@ export function shortAge(day: string, now: Date): string {
 export function lastSeen(cells: ItemCell[], now: Date): LastUsed {
   if (cells.some((c) => c.state === 'scanning')) return { state: 'scanning', day: null, label: 'Scanning…' }
   const counted = cells.filter((c) => c.state === 'counted')
+  // One agent's zero says nothing while the logs of another that has it could not all be read.
+  const partial = cells.find((c) => c.state === 'unmeasurable' && c.partial)
+  if (partial?.state === 'unmeasurable' && !counted.some((c) => c.last !== null || c.sessions > 0)) return { state: 'unmeasurable', day: null, label: 'Unmeasurable', why: partial.reason }
   if (counted.length === 0) return { state: 'unmeasurable', day: null, label: 'Unmeasurable' }
   const day = counted.map((c) => c.last).filter((d) => d !== null).sort().at(-1)
   if (day) {
@@ -412,10 +416,10 @@ export function holdGroups(shown: Group[], now: Group[], all: ItemRow[]): Group[
 }
 
 // A figure of the logs. Null, not 0, when nothing behind it was measured: the scan is running or failed, or an agent's
-// files could not be read.
-export function measuredCount(count: number, cells: { state: string }[], unread = false): number | null {
+// files or logs could not be read.
+export function measuredCount(count: number, cells: { state: string; partial?: boolean }[], unread = false): number | null {
   if (cells.some((c) => c.state === 'scanning')) return null
-  return count === 0 && (unread || !cells.some((c) => c.state === 'counted')) ? null : count
+  return count === 0 && (unread || cells.some((c) => c.partial) || !cells.some((c) => c.state === 'counted')) ? null : count
 }
 
 export interface RemovalPlan {

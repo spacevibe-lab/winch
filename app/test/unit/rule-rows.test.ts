@@ -135,6 +135,12 @@ describe('codexFacts', () => {
   it('does not say the network is off when there is no sandbox', () => {
     expect(facts({ unrestricted: true, sandboxMode: 'danger-full-access', sandboxWorkspaceWrite: { networkAccess: false, writableRoots: [] } }).Network).toBe('not limited')
   })
+  it('marks the setting that takes the sandbox away', () => {
+    const open = (over: Partial<CodexPermissions>) => codexFacts({ ...codex, unrestricted: true, ...over }).filter((f) => f.open).map((f) => f.label)
+    expect(open({ model: 'profiles', defaultPermissions: ':danger-full-access' })).toEqual(['Permission profile'])
+    expect(open({ model: 'both', defaultPermissions: ':read-only', sandboxMode: 'danger-full-access' })).toEqual(['Sandbox'])
+    expect(facts({ unrestricted: true, model: 'profiles', defaultPermissions: ':danger-full-access' }).Network).toBe('not limited')
+  })
   it('says the network switch only of the sandbox it belongs to', () => {
     const on = { networkAccess: true, writableRoots: [] }
     expect(facts({ sandboxMode: 'workspace-write', sandboxWorkspaceWrite: on }).Network).toBe('on')

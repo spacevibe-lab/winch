@@ -21,7 +21,7 @@ const maxCacheBytes = 512 << 20
 // errCacheTooLarge stops the chunked read of an oversized cache.
 var errCacheTooLarge = errors.New("usage cache is too large")
 
-// cachedFile is one scanned log as the cache keeps it. The layout is the one of Node usage and the Swift engine
+// cachedFile is one scanned log as the cache keeps it, also after the log is gone (keptRecords). The layout is the one of Node usage and the Swift engine
 // (UsageScanCache.swift:3-16) plus rec.hookDays and rec.mcp, so their caches still load; their version 2 entries are parsed
 // again because their version is below ScanVersion.
 type cachedFile struct {
@@ -150,8 +150,8 @@ func encodeCache(cache map[string]cachedFile) ([]byte, error) {
 	return bytes.ReplaceAll(bytes.TrimSuffix(buf.Bytes(), []byte("\n")), []byte("/"), []byte(`\/`)), nil
 }
 
-// saveCache is best effort: a cache that cannot be written only costs the next scan its speed. The folder is
-// created 0700 and the file is 0600.
+// saveCache is best effort: a cache that cannot be written costs the next scan its speed, and the use in logs
+// deleted since the last write (keptRecords). The folder is created 0700 and the file is 0600.
 func saveCache(cache map[string]cachedFile, dataDir string) {
 	data, err := encodeCache(cache)
 	if err != nil || fsx.MkdirAll(dataDir, 0o700) != nil {

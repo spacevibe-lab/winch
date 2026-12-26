@@ -133,7 +133,7 @@ const asItemCell = (cell: McpCell): ItemCell =>
     ? { state: 'counted', sessions: 0, days: [], last: cell.last ?? null, note: cell.note }
     : cell.use === 'scanning'
       ? { state: 'scanning' }
-      : { state: 'unmeasurable', reason: cell.reason ?? '' }
+      : { state: 'unmeasurable', reason: cell.reason ?? '', partial: cell.partial }
 
 // The newest day over the agents. With no day, one agent that cannot be measured means Winch cannot say "Never ran".
 export function lastUsedOf(cells: McpCell[]): (now: Date) => LastUsed {
@@ -209,7 +209,7 @@ export function figure(kind: FigureKind, count: number, rows: McpRow[], read: Re
   if (kind === 'runs' && !read.agents.includes('claude')) return { value: null, hint: 'Codex is not checked' }
   const more = mayBeMore({ kind }, read)
   if (kind === 'neverRan') {
-    const value = measuredCount(count, rows.flatMap((r) => usedCells(r).map((c) => ({ state: c.use ?? 'unmeasurable' }))), more)
+    const value = measuredCount(count, rows.flatMap((r) => usedCells(r).map((c) => ({ state: c.use ?? 'unmeasurable', partial: c.partial }))), more)
     if (!more) return { value }
     if (!value) return { value, hint: 'some files unreadable' }
   }

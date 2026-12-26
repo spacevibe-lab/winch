@@ -90,7 +90,7 @@ export function LastUsedCell({ used, verb, now }: { used: LastUsed; verb: 'used'
       : { icon: <Clock />, text: 'Ran', hint: 'It ran, but the logs do not say when' },
     neverRan: { icon: <Clock className="text-warn" />, text: 'Never', hint: 'Never ran' },
     addedRecently: { icon: <CalendarPlus />, text: 'New', hint: 'Added recently, so it may not have had time to run' },
-    unmeasurable: { icon: <Clock />, text: 'n/a', hint: 'Unmeasurable' },
+    unmeasurable: { icon: <Clock />, text: 'n/a', hint: used.why ? `Unmeasurable: ${used.why}` : 'Unmeasurable' },
     scanning: { icon: <Clock />, text: '…', hint: 'Scanning the session logs' },
   }[used.state]
   return (
