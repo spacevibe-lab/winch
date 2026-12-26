@@ -215,6 +215,19 @@ test('removes a server from one agent while the other one, which has it too, is 
   await expect.poll(contents).toEqual(before)
 })
 
+test('keeps the last copy when the Undo of an Add would take it, and says why', async () => {
+  await open()
+  await row('linear').getByRole('button', { name: 'Add linear to Codex' }).click()
+  await row('linear').getByRole('button', { name: 'Remove linear from Claude Code', exact: true }).click()
+  await expect(toast('Removed the MCP server linear from Claude Code')).toBeVisible()
+  const { codex } = mcpPaths(home)
+  await toast('Removed the MCP server linear from Claude Code').hover() // spreads the toasts: the older one is under it
+  await toast('Added the MCP server linear to Codex').getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Not undone: Added the MCP server linear to Codex' })).toContainText('Only Codex has linear now, so Undo would take its last copy.')
+  expect(readFileSync(codex, 'utf8')).toContain('[mcp_servers.linear]')
+  await shot('undo-refused')
+})
+
 test('a read of the list leaves the focus on its button, and a write holds the buttons until the list is new', async () => {
   const slow = join(home.dir, 'slow-core') // each read of the servers takes a second
   writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"mcp.rows"'*) sleep 1 ;; esac\n  printf '%s\\n' "$line"\ndone | '${coreBinary()}' "$@"\n`)

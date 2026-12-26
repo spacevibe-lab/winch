@@ -293,6 +293,99 @@ func TestMCPRemoveChecksAgainAfterTheWait(t *testing.T) {
 	}
 }
 
+// Undo of a copy leaves it alone once it is the only one, however the original went; Remove is what asks.
+func TestMCPUndoOfACopyKeepsTheLastOne(t *testing.T) {
+	ctx := context.Background()
+	const codexFile = ".codex/config.toml"
+	noLinear := func(h mcpHome) {
+		h.write(claudeState, strings.Replace(h.read(claudeState), `"linear"`, `"other"`, 1))
+	}
+	noExa := func(h mcpHome) {
+		h.write(codexFile, strings.Replace(h.read(codexFile), "[mcp_servers.exa", "[mcp_servers.other", -1))
+	}
+	for _, tt := range []struct {
+		name, server string
+		to           usage.CLI
+		since        func(h mcpHome)
+		want         string // "" when the Undo goes through
+	}{
+		{"both have it", "linear", usage.Codex, func(mcpHome) {}, ""},
+		{"removed in Winch", "linear", usage.Codex, func(h mcpHome) {
+			must(h.s.MCPRemove(ctx, MCPRemoveParams{ID: h.id(mcp.User, "linear"), Agents: []usage.CLI{usage.Claude}}))
+		}, "Only Codex has linear now, "},
+		{"taken out by hand", "linear", usage.Codex, noLinear, "Only Codex has linear now, "},
+		{"and the copy's file changed too", "linear", usage.Codex, func(h mcpHome) {
+			noLinear(h)
+			h.write(codexFile, h.read(codexFile)+"\n# later\n")
+		}, "Only Codex has linear now, "},
+		{"the other way", "exa", usage.Claude, noExa, "Only Claude Code has exa now, "},
+		{"the other way, file changed too", "exa", usage.Claude, func(h mcpHome) {
+			noExa(h)
+			h.write(claudeState, strings.Replace(h.read(claudeState), `"numStartups": 3`, `"numStartups": 4`, 1))
+		}, "Only Claude Code has exa now, "},
+		{"the other file cannot be read", "linear", usage.Codex, func(h mcpHome) { h.write(claudeState, "{") }, "Winch could not read whether Claude Code still has linear, "},
+		{"the copy's own file is too large to read", "exa", usage.Claude, func(h mcpHome) {
+			noExa(h)
+			h.write(claudeState, h.read(claudeState)+strings.Repeat(" ", 16<<20))
+		}, "Winch could not read whether Claude Code still has exa, "},
+		{"the copy is gone already", "linear", usage.Codex, func(h mcpHome) {
+			noLinear(h)
+			h.write(codexFile, "model = \"gpt\"\n")
+		}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newMCPHome(t)
+			res := must(h.s.MCPCopy(ctx, MCPCopyParams{ID: h.id(mcp.User, tt.server), To: tt.to}))
+			tt.since(h)
+			before := []string{h.read(claudeState), h.read(codexFile)}
+			_, err := h.s.Undo(ctx, IDParams{ID: res.Entry.ID})
+			if tt.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("not refused")
+			}
+			if got := wantErr(t, err, coreerr.StatusConflict); !strings.HasPrefix(got, tt.want) || !strings.HasSuffix(got, "use Remove on the MCP servers page.") {
+				t.Errorf("message %q", got)
+			}
+			if h.read(claudeState) != before[0] || h.read(codexFile) != before[1] {
+				t.Error("a refused Undo changed a file")
+			}
+		})
+	}
+}
+
+// Undo waits for Claude Code's lock while Codex's file loses the original.
+func TestMCPUndoOfACopyChecksAfterTheWait(t *testing.T) {
+	h := newMCPHome(t)
+	res := must(h.s.MCPCopy(t.Context(), MCPCopyParams{ID: h.id(mcp.User, "exa"), To: usage.Claude}))
+	lock, before := h.path(claudeState+".lock"), h.read(claudeState)
+	if err := os.Mkdir(lock, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error)
+	go func() {
+		_, err := h.s.Undo(context.Background(), IDParams{ID: res.Entry.ID})
+		done <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	h.write(".codex/config.toml", "model = \"gpt\"\n")
+	if err := os.Remove(lock); err != nil {
+		t.Fatal(err)
+	}
+	err := <-done
+	if err == nil {
+		t.Fatal("not refused")
+	}
+	wantErr(t, err, coreerr.StatusConflict)
+	if h.read(claudeState) != before {
+		t.Error("the last copy went")
+	}
+}
+
 func TestMCPUndoLeavesLaterEditsAlone(t *testing.T) {
 	h := newMCPHome(t)
 	res := must(h.s.MCPCopy(t.Context(), MCPCopyParams{h.id(mcp.User, "linear"), usage.Codex}))
