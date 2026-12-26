@@ -34,6 +34,11 @@ function stopsText(slots: HookSlot[], stops: (own: HookSlot[]) => string, it: (o
   const [known, partly] = [slots.filter((s) => !s.keeps && !s.partlyRead), slots.filter((s) => !s.keeps && s.partlyRead)]
   return sentences(known.length > 0 && `${named(known)} ${stops(known)}.`, partly.length > 0 && `${named(partly)} may still have ${it(partly)}, because some of its hook files could not be read.`)
 }
+// An agent that is turned off in Winch still runs its hooks, so it is named when it loses one.
+const offText = (slots: HookSlot[], it: string) => {
+  const names = [...new Set(slots.flatMap((s) => s.offToo))]
+  return names.length > 0 && `${list.format(names)}, turned off in Winch, ${names.length === 1 ? 'reads' : 'read'} the same file and will not run ${it} either.`
+}
 const sentences = (...parts: (string | false | undefined)[]) => parts.filter(Boolean).join(' ')
 
 // One light frame around the hooks of each file, so that they read as things that go and not as commands that will run.
@@ -110,13 +115,14 @@ export function RemoveHookDialog({ row, asked, busy, short, onClose, onRemove }:
   const going = choices.filter((s) => ticked.includes(s.agent.id))
   const ids = going.map((s) => s.agent.id)
   const kept = row.slots.find((s) => s.keeps)
-  const gone = row.slots.filter(holds).every((s) => !s.keeps && ids.includes(s.agent.id))
+  const gone = !row.offHas && row.slots.filter(holds).every((s) => !s.keeps && ids.includes(s.agent.id))
   const text =
     going.length === 0
       ? `Choose where to remove it from. ${UNDO}`
       : sentences(
           stopsText(going, () => `will no longer run it on ${whenText(row)}`, () => 'it'),
           kept && keepsText(kept, 'it', short),
+          offText(going, 'it'),
           'No script is deleted.',
           undoText('it', gone, going.filter((s) => s.agent.id !== 'claude' && !s.keeps).map((s) => s.agent.name)),
         )
@@ -164,6 +170,7 @@ export function RemoveDeadDialog({ rows, busy, short, onClose, onRemove }: {
         `${rows.length === 1 ? 'Its script is' : 'Their scripts are'} missing.`,
         stopsText(going.map(({ slot }) => slot), (own) => `will no longer try to run ${those(own)}`, those),
         kept.length > 0 && keepsText(kept[0], some(kept.length), short),
+        offText(going.map(({ slot }) => slot), it),
         undoText(some(rows.length - kept.length), kept.length < rows.length),
       )}
       going={going}

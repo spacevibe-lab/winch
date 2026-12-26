@@ -2,6 +2,7 @@
 import type { McpAgent, McpCell, McpDefinition, McpRows, McpRule, McpServer } from '../../../shared/wire'
 import type { ItemCell, RegistryAgent } from '../../../shared/wire'
 import { coreText } from '../core-text'
+import type { ShownMcp, ShownServer } from '../switched-off'
 import { holds, lastSeen, measuredCount, type LastUsed, type SlotState, type Sort, type Source, type Toggle } from '../equipment/item-rows'
 
 export interface McpSlot {
@@ -17,7 +18,7 @@ export interface McpSlot {
 
 export interface McpRow {
   key: string
-  server: McpServer
+  server: ShownServer
   name: string
   readOnly: 'plugin' | 'shared' | null
   slots: McpSlot[]
@@ -76,7 +77,7 @@ function slotState(cell: McpCell): Pick<McpSlot, 'state' | 'look' | 'title'> {
 export const argsCount = (n: number) => `${n} ${n === 1 ? 'argument' : 'arguments'} hidden`
 export const hiddenCount = (n: number) => `${n} hidden ${n === 1 ? 'value' : 'values'}`
 
-function toggleOf(slot: Omit<McpSlot, 'toggle'>, slots: Omit<McpSlot, 'toggle'>[], readOnly: McpRow['readOnly'], differs: boolean): Toggle {
+function toggleOf(slot: Omit<McpSlot, 'toggle'>, slots: Omit<McpSlot, 'toggle'>[], readOnly: McpRow['readOnly'], differs: boolean, offHas: boolean): Toggle {
   const { cell } = slot
   if (slot.state === 'notRead') return { does: 'none', why: PROJECT_SERVERS }
   if (slot.state === 'unknown') return { does: 'none', why: 'Its file could not be read' }
@@ -89,13 +90,13 @@ function toggleOf(slot: Omit<McpSlot, 'toggle'>, slots: Omit<McpSlot, 'toggle'>[
   if (!cell.removable) return { does: 'none', why: why(readOnly ? readOnlyWhy(readOnly) : 'Winch cannot remove it') }
   // AT3: the last agent that has it asks first.
   if (slots.filter(holds).length === 1) {
-    return { does: 'ask', agents: [slot.agent.id], why: why(slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : 'no other agent has it') }
+    return { does: 'ask', agents: [slot.agent.id], why: why(slots.some((s) => s.state === 'unknown') ? 'no other agent is known to have it' : offHas ? 'no other agent that is on has it' : 'no other agent has it') }
   }
   return { does: 'remove', why: why(differs ? 'its settings differ between agents, only Undo brings these back' : '') || undefined }
 }
 
 // The core says `scanning` until a scan has finished, also after one failed, so the caller says which it is.
-export function buildMcpRows(data: McpRows, registry: RegistryAgent[], scanFailed = false): McpRow[] {
+export function buildMcpRows(data: ShownMcp, registry: RegistryAgent[], scanFailed = false): McpRow[] {
   const agents = data.agents.map((id) => registry.find((a) => a.id === id) ?? { id, name: NAMES[id], supports: NO_SUPPORT })
   return data.servers.map((server): McpRow => {
     const readOnly = server.source === 'plugin' || server.source === 'shared' ? server.source : null
@@ -118,7 +119,7 @@ export function buildMcpRows(data: McpRows, registry: RegistryAgent[], scanFaile
       server,
       name: server.name,
       readOnly,
-      slots: bare.map((slot) => ({ ...slot, toggle: toggleOf(slot, bare, readOnly, differs) })),
+      slots: bare.map((slot) => ({ ...slot, toggle: toggleOf(slot, bare, readOnly, differs, Boolean(server.offHas)) })),
       definition: definitions[0] ?? null,
       differs,
       scriptMissing: [...new Set(definitions.flatMap((d) => d.scriptMissing))],

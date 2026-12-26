@@ -1,7 +1,8 @@
 // What the Agents page lists: every agent the core reads, with the counts its own pages show (LB7).
-import type { FoundAgent, ItemKind, LoadoutRows, RegistryAgent, UsageResult } from '@shared/wire'
+import type { FoundAgent, ItemKind, RegistryAgent, UsageResult } from '@shared/wire'
 import { agentsOnMac, buildItemRows, holds } from '../equipment/item-rows'
 import { buildHookRows, hookAgents } from '../hooks/hook-rows'
+import type { Rows } from '../switched-off'
 
 export type FigureKey = 'skills' | 'subagents' | 'hooks' | 'activity'
 export interface Figure {
@@ -29,7 +30,7 @@ const PLACES: Record<FoundAgent['state'], Place> = { program: 'here', folderOnly
 export const notRead = (found: FoundAgent[], registry: RegistryAgent[]) =>
   found.filter((f) => !registry.some((agent) => agent.id === f.id)).map((f) => ({ id: f.id, name: f.name, path: f.program ?? f.folder ?? null, place: PLACES[f.state] }))
 
-export function agentRows(rows: LoadoutRows, registry: RegistryAgent[], found: FoundAgent[], usage: UsageResult | null, scanning: boolean): AgentRow[] {
+export function agentRows(rows: Rows, registry: RegistryAgent[], found: FoundAgent[], usage: UsageResult | null, scanning: boolean): AgentRow[] {
   const items = { skill: buildItemRows(rows, registry, 'skill'), agent: buildItemRows(rows, registry, 'agent') }
   const hooks = buildHookRows(rows, registry)
   const present = new Set([...agentsOnMac(rows, registry, 'skill'), ...agentsOnMac(rows, registry, 'agent'), ...hookAgents(rows, registry)].map((a) => a.id))
@@ -59,4 +60,14 @@ export function agentRows(rows: LoadoutRows, registry: RegistryAgent[], found: F
       },
     }
   })
+}
+
+export interface ListedAgent extends Omit<AgentRow, 'figures'> {
+  figures: AgentRow['figures'] | null // null for one that is turned off: its figures would count what no page shows
+}
+// Every agent the core reads, in one order, so that a row keeps its place when its switch is used.
+export function withOff(rows: Rows, registry: RegistryAgent[], off: RegistryAgent[], found: FoundAgent[], usage: UsageResult | null, scanning: boolean): ListedAgent[] {
+  const place = (r: ListedAgent) => found.findIndex((f) => f.id === r.agent.id)
+  const hidden = agentRows({ ...rows, off: [] }, off, found, null, false).map((r) => ({ ...r, figures: null }))
+  return [...agentRows(rows, registry, found, usage, scanning), ...hidden].sort((a, b) => place(a) - place(b))
 }

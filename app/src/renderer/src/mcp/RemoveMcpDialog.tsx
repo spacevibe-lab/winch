@@ -39,7 +39,7 @@ export function RemoveMcpDialog({ row, asked, projects, busy, short, onClose, on
   // The list can refresh under the open dialog, so a tick counts only while its agent still has the server.
   const going = choices.filter((s) => ticked.includes(s.agent.id))
   const ids = going.map((s) => s.agent.id)
-  const gone = row.slots.filter(holds).every((s) => ids.includes(s.agent.id))
+  const gone = row.server.offHas !== 'same' && row.slots.filter(holds).every((s) => ids.includes(s.agent.id))
   const where = row.server.source === 'local' ? ` in ${projectName(row.server.project!, projects, short)}` : ''
   const hidden = going.some((s) => s.cell.definition?.hidden.some((h) => !h.from))
   // With a header of its own a remote server needs no sign-in.

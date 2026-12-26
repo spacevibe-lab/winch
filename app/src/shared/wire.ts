@@ -21,6 +21,8 @@ export interface Registry {
   clis: RegistryAgent[]
   found: FoundAgent[]
   foundProblems: string[] // the folders the core could not look into
+  off: string[] // the agents of `clis` the person turned off
+  offProblem?: string // why that list could not be read; nothing is off then
 }
 
 // A skill's or subagent's cell: `counted` carries sessions. A hook's counts runs (HookCell).

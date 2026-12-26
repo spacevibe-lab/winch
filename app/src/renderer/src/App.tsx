@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/page-header'
 import { ActivityPage } from './activity/ActivityPage'
 import { AgentsPage } from './agents/AgentsPage'
 import { ItemPage } from './equipment/ItemPage'
+import { Note } from './equipment/page-parts'
 import { HooksPage } from './hooks/HooksPage'
 import type { Target } from './inbox/inbox-rows'
 import { InboxPage } from './inbox/InboxPage'
@@ -70,13 +71,23 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [setPage])
 
+  const allOff = loadout.registry.length === 0 && loadout.off.length > 0
   const current = ALL_PAGES.find((p) => p.key === page) ?? ALL_PAGES[0]
   return (
     <TooltipProvider>
       <SidebarProvider className="h-full min-h-0">
         <AppSidebar active={page} onSelect={setPage} scan={loadout} findings={inbox.open.length} now={now} />
         <main className="flex min-w-0 flex-1 flex-col" data-page={page} data-core={core.kind}>
-          {page === 'inbox' ? (
+          {allOff && page !== 'agents' && page !== 'settings' ? (
+            <>
+              <PageHeader page={page} />
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 pt-6 pb-8">
+                <div className="mx-auto w-full max-w-260">
+                  <Note title="Every agent is turned off" text="Winch shows nothing here until one is turned on." action={{ label: 'Open Agents', run: () => setPage('agents') }} />
+                </div>
+              </div>
+            </>
+          ) : page === 'inbox' ? (
             <InboxPage inbox={inbox} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} onOpen={openTarget} />
           ) : page === 'skills' || page === 'subagents' ? (
             <ItemPage key={page} start={target?.page === page ? target.filter : undefined} kind={page === 'skills' ? 'skill' : 'agent'} loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
@@ -85,13 +96,13 @@ export function App() {
           ) : page === 'mcp' ? (
             <McpPage loadout={loadout} now={now} home={core.kind === 'ready' ? core.identity.home : null} onOpenRules={() => setPage('rules')} />
           ) : page === 'limits' ? (
-            <LimitsPage start={target?.page === 'limits' ? target.filter : undefined} />
+            <LimitsPage start={target?.page === 'limits' ? target.filter : undefined} off={loadout.off} />
           ) : page === 'usage' ? (
-            <UsagePage scan={tokenScan} registry={loadout.registry} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+            <UsagePage scan={tokenScan} registry={loadout.registry} off={loadout.off} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'rules' ? (
             <RulesPage start={target?.page === 'rules' ? target.selected : undefined} loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'activity' ? (
-            <ActivityPage start={target?.page === 'activity' ? target.selected : undefined} agents={loadout.registry} hooks={loadout.rows?.hooks} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
+            <ActivityPage start={target?.page === 'activity' ? target.selected : undefined} agents={loadout.registry} off={loadout.off} hooks={loadout.rows?.hooks} now={now} home={core.kind === 'ready' ? core.identity.home : null} />
           ) : page === 'storage' ? (
             <StoragePage loadout={loadout} home={core.kind === 'ready' ? core.identity.home : null} onOpenActivity={() => setPage('activity')} />
           ) : page === 'agents' ? (

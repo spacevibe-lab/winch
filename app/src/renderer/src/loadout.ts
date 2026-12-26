@@ -1,20 +1,24 @@
 // The renderer's one copy of what the agents are equipped with: `loadout.rows` plus the log scan it needs. Every
 // equipment page reads it, and every write goes through `write`, which offers Undo and reads the rows again.
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { CoreFailure, CoreMethod } from '@shared/methods'
 import type { FoundAgent, JournalEntryRef, LoadoutRows, Registry, RegistryAgent, UsageResult } from '@shared/wire'
 import { coreText } from './core-text'
+import { idsOf, rowsWithout, usageWithout, type Rows } from './switched-off'
 
 const RESCAN_AFTER_MS = 5 * 60_000
 export const UNDO_MS = 10_000
 const SCAN_RUNNING = 409
 
 export interface LoadoutState {
+  // `registry`, `rows` and `usage` are without the agents that are turned off, so no page but Agents has to ask.
   registry: RegistryAgent[]
+  off: RegistryAgent[]
+  offProblem: string | null
   found: FoundAgent[]
   foundProblems: string[]
-  rows: LoadoutRows | null
+  rows: Rows | null
   usage: UsageResult | null
   scannedAt: number | null
   scanning: boolean
@@ -36,7 +40,7 @@ export interface Loadout extends LoadoutState {
   undo(entry: JournalEntryRef): Promise<void>
 }
 
-const EMPTY: LoadoutState = { registry: [], found: [], foundProblems: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null, moves: 0 }
+const EMPTY: LoadoutState = { registry: [], off: [], offProblem: null, found: [], foundProblems: [], rows: null, usage: null, scannedAt: null, scanning: false, loadError: null, scanError: null, moves: 0 }
 const messageOf = (error: unknown) => coreText((error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
 
 // The core runs one scan at a time and may still hold one a closed or reloaded window asked for: wait for it.
@@ -77,12 +81,15 @@ export function useLoadout(): Loadout {
   const read = useCallback(async () => {
     const turn = ++latestRead.current
     try {
-      const [{ clis, found, foundProblems }, rows] = await Promise.all([
+      const [{ clis, found, foundProblems, off: ids, offProblem = null }, rows] = await Promise.all([
         window.winch.call<Registry>('clis.registry'),
         window.winch.call<LoadoutRows>('loadout.rows'),
       ])
       // An older answer that arrives late must not replace a newer one.
-      if (turn === latestRead.current) patch({ registry: clis, found, foundProblems, rows, loadError: null })
+      if (turn === latestRead.current) {
+        const off = clis.filter((a) => ids.includes(a.id))
+        patch({ registry: clis.filter((a) => !ids.includes(a.id)), off, offProblem, found, foundProblems, rows: rowsWithout(rows, off), loadError: null })
+      }
       return rows
     } catch (error) {
       if (turn === latestRead.current) patch({ loadError: messageOf(error) })
@@ -231,5 +238,10 @@ export function useLoadout(): Loadout {
     [exclusive, moved, offerUndo],
   )
 
-  return { ...state, busy, reload, rescan, write, undo }
+  // The scan's answer is kept whole: an agent turned on again has its figures at once.
+  const { usage: scanned, off, rows } = state
+  const roots = rows?.roots
+  const usage = useMemo(() => scanned && usageWithout(scanned, idsOf(off), roots ?? {}), [scanned, off, roots])
+
+  return { ...state, usage, busy, reload, rescan, write, undo }
 }

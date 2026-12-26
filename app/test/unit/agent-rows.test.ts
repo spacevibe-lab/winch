@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import type { FoundAgent, LoadoutRows, RegistryAgent, UsageResult } from '../../src/shared/wire'
-import { agentRows, notRead } from '../../src/renderer/src/agents/agent-rows'
+import { agentRows, notRead, withOff } from '../../src/renderer/src/agents/agent-rows'
 
 const supports = { skill: true, agent: true, hook: true, rule: true, logs: true, limits: true }
 const registry: RegistryAgent[] = [{ id: 'claude', name: 'Claude Code', supports }, { id: 'codex', name: 'Codex', supports }]
@@ -35,4 +35,10 @@ it('lists an agent the core does not read by what was found of it, never twice',
     { id: 'goose', name: 'Goose', path: '/h/.config/goose', place: 'folder' },
     { id: 'cline', name: 'Cline CLI', path: null, place: 'absent' },
   ])
+})
+
+it('keeps the row of an agent that is off in its place, without figures', () => {
+  const [claude, codex] = registry
+  const list = withOff({ ...rows, off: [claude] }, [codex], [claude], [{ ...found[0], state: 'program' }, found[1]], usage, false)
+  expect(list.map((r) => [r.agent.id, r.place, r.figures === null])).toEqual([['claude', 'here', true], ['codex', 'absent', false]])
 })

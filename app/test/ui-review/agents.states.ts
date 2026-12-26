@@ -28,6 +28,14 @@ export const agentsStates: PageStates = {
         addProgram(home.dir, 'goose')
       },
     },
+    {
+      name: 'turned-off',
+      about: 'Codex is turned off',
+      go: async (page) => {
+        await page.getByRole('switch', { name: 'Show Codex in Winch' }).click()
+        await expect(page.getByText('hidden from every other page')).toBeVisible()
+      },
+    },
     { name: 'unreadable', about: 'the hooks of Claude Code cannot be read', home: (home) => writeFileSync(join(home.dir, '.claude', 'settings.json'), '{broken') },
     { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
     { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },

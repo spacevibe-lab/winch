@@ -50,16 +50,21 @@ func (s *Services) noteFailure(name string, err error) {
 // agent Winch is built for.
 type registryResult struct {
 	CLIs []cliregistry.CLI `json:"clis"`
+	// Off is the ids the user turned off; the shell hides them. OffProblem says why the list could not be read.
+	Off        []string `json:"off"`
+	OffProblem string   `json:"offProblem,omitempty"`
 	detect.Result
 }
 
 func (s *Services) clisRegistry(context.Context, none) (registryResult, error) {
-	return registryResult{CLIs: cliregistry.All(), Result: detect.Read(s.cfg, s.roots)}, nil
+	off, problem := s.cliSwitch.Off()
+	return registryResult{CLIs: cliregistry.All(), Off: off, OffProblem: problem, Result: detect.Read(s.cfg, s.roots)}, nil
 }
 
 func (s *Services) buildHandlers() map[string]rpc.Handler {
 	return map[string]rpc.Handler{
 		"clis.registry":           typed(s, "clis.registry", s.clisRegistry),
+		"clis.setOn":              typed(s, "clis.setOn", s.cliSwitch.SetOn),
 		"inventory.read":          typed(s, "inventory.read", s.inventoryRead),
 		"usage.scan":              s.usageScan,
 		"loadout.rows":            typed(s, "loadout.rows", s.loadoutRows),

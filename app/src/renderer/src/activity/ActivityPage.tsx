@@ -30,8 +30,10 @@ import { FailurePanel, SessionPanel } from './ActivityPanels'
 import { FailureList } from './FailureList'
 import { SessionList } from './SessionList'
 import { StopDialog } from './StopDialog'
+import { activityWithout, idsOf } from '../switched-off'
 import { useActivity } from './use-activity'
 
+const either = new Intl.ListFormat('en', { type: 'disjunction' })
 const NO_HOOKS: InventoryHook[] = []
 
 const icon = (Icon: typeof CircleHelp, ink = '') => <Icon className={`size-3.5 shrink-0 ${ink}`} strokeWidth={1.75} aria-hidden />
@@ -42,8 +44,9 @@ type View = 'sessions' | 'failures'
 
 // The Activity page (LB7): which sessions are open and what each one does, and which commands and hooks failed. Its
 // one action is Stop.
-export function ActivityPage({ start = null, agents, hooks = NO_HOOKS, now, home }: { start?: string | null; agents: RegistryAgent[]; hooks?: InventoryHook[]; now: Date; home: string | null }) {
-  const { report, error, refresh } = useActivity()
+export function ActivityPage({ start = null, agents, off, hooks = NO_HOOKS, now, home }: { start?: string | null; agents: RegistryAgent[]; off: RegistryAgent[]; hooks?: InventoryHook[]; now: Date; home: string | null }) {
+  const { report: whole, error, refresh } = useActivity()
+  const report = useMemo(() => whole && activityWithout(whole, idsOf(off)), [whole, off])
   const [view, setView] = useState<View>('sessions')
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>('all')
   const [failureFilter, setFailureFilter] = useState<FailureFilter>('all')
@@ -53,6 +56,7 @@ export function ActivityPage({ start = null, agents, hooks = NO_HOOKS, now, home
   const [asking, setAsking] = useState<string | null>(null) // the session the Stop dialog was opened for
   const [stopping, setStopping] = useState(false)
 
+  const claudeOff = off.some((a) => a.id === 'claude') // only its logs name failed hooks
   const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id
   const short = useMemo(() => (text: string) => (home ? text.replaceAll(`${home}/`, '~/') : text), [home])
   const sessions = useMemo(() => (report ? sessionRows(report, short) : []), [report, short])
@@ -116,7 +120,7 @@ export function ActivityPage({ start = null, agents, hooks = NO_HOOKS, now, home
     { key: 'failing', label: 'Still failing', value: f.failing, icon: icon(TriangleAlert, 'text-warn') },
     { key: 'passed', label: 'Passed since', short: 'Passed', value: f.passed, icon: icon(CircleCheck, 'text-ok') },
     { key: 'command', label: 'Commands', value: f.command, icon: icon(SquareTerminal) },
-    { key: 'hook', label: 'Hooks', value: f.hook, hint: 'Claude Code only', icon: icon(Webhook) },
+    ...(claudeOff ? [] : [{ key: 'hook', label: 'Hooks', value: f.hook, hint: 'Claude Code only', icon: icon(Webhook) }]),
   ]
   const projects = projectsOf(view === 'sessions' ? sessions.map((r) => r.session.project) : failures.flatMap((r) => r.failure.projects))
   const total = view === 'sessions' ? s.all : f.all
@@ -125,8 +129,8 @@ export function ActivityPage({ start = null, agents, hooks = NO_HOOKS, now, home
     total === 0 ? (
       <p className="text-muted-foreground">
         {view === 'sessions'
-          ? unseen ? 'No Claude Code session is open.' : 'No session is open. A Claude Code or Codex session shows here from the moment it starts.'
-          : 'No failed commands in the logs of the last 14 days. A command or a Claude Code hook that fails in a session shows here.'}
+          ? unseen ? 'No Claude Code session is open.' : `No session is open. A ${either.format(agents.map((a) => a.name))} session shows here from the moment it starts.`
+          : `No failed commands in the logs of the last 14 days. A command${claudeOff ? '' : ' or a Claude Code hook'} that fails in a session shows here.`}
       </p>
     ) : (
       <>

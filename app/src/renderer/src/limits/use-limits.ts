@@ -2,7 +2,8 @@
 // read is local files only.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CoreFailure } from '@shared/methods'
-import type { LimitsEntry, LimitsResult, RegistryAgent } from '@shared/wire'
+import type { LimitsEntry, LimitsResult, Registry, RegistryAgent } from '@shared/wire'
+import { limitsWithout } from '../switched-off'
 
 const EVERY_MS = 60_000
 
@@ -13,7 +14,8 @@ export interface Limits {
   reload(): Promise<void>
 }
 
-export function useLimits(): Limits {
+// `off` holds the ids of the agents that are turned off: when it changes, the answer on the page is an old one.
+export function useLimits(off: string): Limits {
   const [read, setRead] = useState<{ entries: LimitsEntry[] | null; registry: RegistryAgent[] }>({ entries: null, registry: [] })
   const [error, setError] = useState<string | null>(null)
   const latest = useRef(0)
@@ -21,9 +23,9 @@ export function useLimits(): Limits {
   const reload = useCallback(async () => {
     const turn = ++latest.current
     try {
-      const [{ clis }, { limits }] = await Promise.all([window.winch.call<{ clis: RegistryAgent[] }>('clis.registry'), window.winch.call<LimitsResult>('limits.read')])
+      const [{ clis, off }, { limits }] = await Promise.all([window.winch.call<Registry>('clis.registry'), window.winch.call<LimitsResult>('limits.read')])
       if (turn !== latest.current) return // an older answer must not replace a newer one
-      setRead({ entries: limits, registry: clis })
+      setRead({ entries: limitsWithout(limits, off), registry: clis.filter((a) => !off.includes(a.id)) })
       setError(null)
     } catch (failure) {
       if (turn === latest.current) setError((failure as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.')
@@ -40,7 +42,7 @@ export function useLimits(): Limits {
       clearInterval(timer)
       window.removeEventListener('focus', run)
     }
-  }, [reload])
+  }, [reload, off])
 
   return { ...read, error, reload }
 }

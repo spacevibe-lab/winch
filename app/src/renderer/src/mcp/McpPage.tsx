@@ -54,6 +54,8 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
     await Promise.all([loadout.reload(), mcp.reload()])
   }
   const oldest = Object.values(loadout.usage?.windows ?? {}).map((w) => w.oldest).filter((d) => d !== null).sort()[0]
+  const isOff = (id: string) => loadout.off.some((a) => a.id === id)
+  const looked = isOff('claude') ? "Codex's settings" : `Claude Code's ${isOff('codex') ? '' : "and Codex's "}settings, in your projects' .mcp.json files and in your Claude Code plugins`
   const usage =
     mcp.data?.usage === 'ready' && loadout.usage
       ? oldest ? `usage since ${dayText(oldest)}` : 'no session logs found'
@@ -117,7 +119,7 @@ export function McpPage({ loadout, now, home, onOpenRules }: { loadout: Loadout;
                   ) : (
                     <Note
                       title="No MCP servers yet"
-                      text="MCP servers give an agent more tools, from a program on this Mac or a service on the web. Winch looked in Claude Code's and Codex's settings, in your projects' .mcp.json files and in your Claude Code plugins."
+                      text={`MCP servers give an agent more tools, from a program on this Mac or a service on the web. Winch looked in ${looked}.`}
                     />
                   )
                 ) : (
