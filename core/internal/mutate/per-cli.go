@@ -98,6 +98,8 @@ func (tx *Tx) copyTo(id string, targetIDs []string) (CopyToResult, error) {
 	if err != nil {
 		return CopyToResult{}, err
 	}
+	text := "Copied " + string(item.Kind) + " " + name + " to " + labels(targets)
+	tx.named(text)
 	var ops []Op
 	if item.Kind == inventory.KindSkill {
 		tree, err := listSkillFolder(fsx.RealPath(item.Path))
@@ -126,7 +128,7 @@ func (tx *Tx) copyTo(id string, targetIDs []string) (CopyToResult, error) {
 			return CopyToResult{}, err
 		}
 	}
-	entry, err := tx.RecordMutation("Copied "+string(item.Kind)+" "+name+" to "+labels(targets), ops)
+	entry, err := tx.RecordMutation(text, ops)
 	if err != nil {
 		return CopyToResult{}, err
 	}
@@ -279,11 +281,13 @@ func (tx *Tx) removeFrom(id string, cliIDs []string, expect *RemovalExpect) (Rem
 	if expect != nil && !(expect.Name == item.Name && sameSet(expect.Paths, paths) && sameSet(expect.StillHave, kept)) {
 		return RemoveFromResult{}, fail(expect.Name+" changed since the list was read, so nothing was removed. Look at it again first.", coreerr.StatusConflict)
 	}
+	text := "Removed " + string(item.Kind) + " " + bare + " from " + idLabels(lost)
+	tx.named(text)
 	ops, err := tx.removeMembers(going)
 	if err != nil {
 		return RemoveFromResult{}, err
 	}
-	entry, err := tx.RecordMutation("Removed "+string(item.Kind)+" "+bare+" from "+idLabels(lost), ops)
+	entry, err := tx.RecordMutation(text, ops)
 	if err != nil {
 		return RemoveFromResult{}, err
 	}

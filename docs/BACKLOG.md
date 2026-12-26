@@ -230,16 +230,20 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - A core that dies while it moves files leaves them in `<data>/clean/<slot>` until the next write puts them back; until then the page shows fewer files and no reason, and a move of what is left answers "Nothing is left to move" without putting them back. → `clean.scan` names that folder when no move runs, with a way to put the files back.
 - [ ] **BL-CLEAN-9** A moved cache is counted in files · `P3` `copy` · from the review of the Storage page
   - The journal label counts the entries directly in a cache folder, so a cache listed with 400 files can read "Moved 1 file". → Count the files inside, as the scan does.
-- [ ] **BL-CLEAN-10** An Undo that was cut short can be finished · `P2` `bug` · from the second review of the Storage page
+- [x] **BL-CLEAN-10** An Undo that was cut short can be finished · `P2` `bug` · from the second review of the Storage page
   - A core that dies during the Undo of a move leaves an entry whose next Undo puts the files back but answers that they are no longer in the Trash, each time. → When every listed file is back in its place, mark the entry undone and say so.
 - [x] **BL-CLEAN-11** A log written during a move stays · `P2` `bug` · from the second review of the Storage page
   - The age of a log is checked before its usage is saved, and the file is compared only with that later reading, so an old session resumed in between can lose its fresh log to the Trash (Undo brings it back); the `.jsonl.zst` twin of a changed rollout moves alone. → Compare with the size and time of the plan just before each rename.
-- [ ] **BL-CLEAN-12** A log moved twice keeps its newer usage · `P2` `bug` · from the review of BL-CLEAN-8
+- [x] **BL-CLEAN-12** A log moved twice keeps its newer usage · `P2` `bug` · from the review of BL-CLEAN-8
   - A log put back by hand from the Trash, resumed and moved again keeps its first archive record, so the usage written since is lost. → Replace a record whose stamp differs, and let Undo and a rollback bring the older one back.
-- [ ] **BL-CLEAN-13** A cache entry is checked again before it moves · `P3` `bug` · from the review of BL-CLEAN-8
+- [x] **BL-CLEAN-13** A cache entry is checked again before it moves · `P3` `bug` · from the review of BL-CLEAN-8
   - A `memory` folder or SQLite file made inside a cache entry after the plan goes to the Trash with it (Undo brings it back). → Run `holdsKeptOut` just before the rename.
-- [ ] **BL-CLEAN-14** A twin newer than its rollout counts · `P3` `bug` · from the review of BL-CLEAN-8
+- [x] **BL-CLEAN-14** A twin newer than its rollout counts · `P3` `bug` · from the review of BL-CLEAN-8
   - Only the plain rollout's age is read, and a `.jsonl.zst` made after the plan is not seen, so it can be left alone. → Take the age of the newest of the pair and look for both twin names before the rename.
+- [ ] **BL-CLEAN-15** A cut-short Undo with a file gone since can be finished · `P3` `bug` · from the review of BL-CLEAN-10
+  - The recovery asks only whether something is at each listed path: a restored log its CLI deleted before the next write leaves the entry not undone for good, and a new file at the path of one missing from the Trash folder counts as put back. → Record in the list that the Undo found every file, and trust that instead.
+- [ ] **BL-CLEAN-16** Archived usage survives odd files and a change of form · `P3` `bug` · from the review of BL-CLEAN-12
+  - The recovery drops the record of a log whose place an unreadable file took; a log moved as `.jsonl` and later as `.jsonl.zst` keeps two records, and the token history reads the older; a record of an older parser is kept when the same log moves again. → Let only a log that can be read stand for its record, and key the records by session form.
 
 ## Limits
 
@@ -266,13 +270,13 @@ Candidate UI/UX improvements, bug fixes, refactors and feature upgrades for Winc
   - The tab pills now carry their counts (dark mock port, PT-R4); Failures still has no `RowTableHead`, which the dark mock does not draw either. → Decide whether a head is still wanted, or close the item.
 - [ ] **BL-ACT-6** Dismissed failures can be restored · `P2` `feature` · from BL11
   - Once the toast expires a dismissed failure is gone. → Add an "N dismissed · Restore" footer.
-- [ ] **BL-ACT-7** `Copy Command` is honest about a cut command · `P2` `bug` · from BL11
+- [x] **BL-ACT-7** `Copy Command` is honest about a cut command · `P2` `bug` · from BL11
   - The Activity page offers no `Copy Command`, because the core reports a command normalised (a leading `cd` and line breaks dropped), masked and cut at 120 characters. → Have the core say whether the text is the whole command, and offer the button only then.
 - [x] **BL-ACT-8** Narrow Activity keeps `Current tool` · `P2` `ui` · from BL11
   - The column disappears at narrow widths. → Fold it under the row instead.
 - [x] **BL-ACT-9** Stop alert uses the singular for one session · `P2` `copy` · from BL11
   - `StopAlert.swift` used plural copy for 1 session. → Add the singular.
-- [ ] **BL-ACT-10** A log folder that cannot be read is said · `P3` `bug` · from the last review of the Agents page
+- [x] **BL-ACT-10** A log folder that cannot be read is said · `P3` `bug` · from the last review of the Agents page
   - `usage.scan` takes an unreadable `~/.codex/sessions` or `~/.claude/projects` for an empty one, so Agents says 0 sessions. → Name the folder in the scan's answer, and show "?".
 
 ## Settings

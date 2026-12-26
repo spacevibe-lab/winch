@@ -18,7 +18,8 @@ import (
 // instead of holding paths, so an entry stays a few hundred bytes however many files moved (M4):
 //
 //   - usage-archived {file, list}: file is <data>/usage-archive.json; the list's archived paths are the records this
-//     move added. Undo removes exactly those, so a log that comes back is counted once (CL-R3).
+//     move added. Undo takes out exactly those, and brings back the older records they replaced, so a log that comes
+//     back is counted once (CL-R3).
 //   - system-trash-moved {trash, staging, list}: trash is the folder the move left in the Trash, staging the path it was
 //     built at, list = staging + ".json". File <rel> of group <cli> sits at <trash>/<cli>/<rel>. Undo renames trash back
 //     to staging, then every file back to <root>/<rel>.
@@ -84,7 +85,8 @@ func (c *containment) checkUsageArchived(op Op) error {
 	return nil
 }
 
-// undoUsageArchived removes the records the move added; the put-back adds them again.
+// undoUsageArchived takes out the records the move added and brings back the ones it replaced; the put-back adds the
+// move's records again.
 func (tx *Tx) undoUsageArchived(op Op) (putBack, error) {
 	list, ok := op.str("list")
 	if !ok {
@@ -94,7 +96,7 @@ func (tx *Tx) undoUsageArchived(op Op) (putBack, error) {
 	if err != nil {
 		return nil, err
 	}
-	removed, err := usage.RemoveFromArchive(tx.r.Data, l.Archived)
+	removed, err := usage.RevertArchive(tx.r.Data, l.added(), l.Replaced)
 	if err != nil {
 		return nil, err
 	}
@@ -178,6 +180,8 @@ func (tx *Tx) undoSystemTrash(op Op) (putBack, error) {
 		}
 	}
 	fsx.SyncDirs(dirs)
-	tx.dropStaging(m.staging)
+	// The empty staging folder stays until the journal says that the entry is undone: it tells recoverClean that this
+	// Undo was cut short in between.
+	tx.emptied = append(tx.emptied, m.staging)
 	return back, nil
 }

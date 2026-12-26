@@ -90,11 +90,19 @@ func (s *Scanner) scan(ctx context.Context, progress func(Progress)) (Result, er
 	}
 	cache := loadCache(s.roots.Data)
 	var targets []target
-	for _, p := range logs.Walk(s.roots.Claude.Logs) {
-		targets = append(targets, target{p, Claude})
-	}
-	for _, p := range logs.Walk(s.roots.Codex.Logs) {
-		targets = append(targets, target{p, Codex})
+	var unreadable []CLI
+	var folderProblems []string
+	for _, root := range []target{{s.roots.Claude.Logs, Claude}, {s.roots.Codex.Logs, Codex}} {
+		paths, closed := logs.WalkReport(root.path)
+		for _, p := range paths {
+			targets = append(targets, target{p, root.cli})
+		}
+		for _, folder := range closed {
+			folderProblems = append(folderProblems, folder+" could not be read, so the session logs in it are not counted.")
+		}
+		if len(closed) > 0 {
+			unreadable = append(unreadable, root.cli)
+		}
 	}
 	next := make(map[string]cachedFile, len(targets))
 	reparsed := false
@@ -130,7 +138,8 @@ func (s *Scanner) scan(ctx context.Context, progress func(Progress)) (Result, er
 	// twin of it (same folder and base name), wins.
 	merged, archived, problems := withArchive(next, s.roots.Data)
 	result := aggregate(merged, len(targets)+archived)
-	result.Problems = problems
+	result.Problems = append(folderProblems, problems...)
+	result.Unreadable = unreadable
 	return result, nil
 }
 

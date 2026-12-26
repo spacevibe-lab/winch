@@ -2,11 +2,9 @@ package mutate
 
 import (
 	"context"
-	"os"
 	"slices"
 
 	"winch.spacevibe.dev/core/internal/coreerr"
-	"winch.spacevibe.dev/core/internal/fsx"
 	"winch.spacevibe.dev/core/internal/inventory"
 	"winch.spacevibe.dev/core/internal/ojson"
 	"winch.spacevibe.dev/core/internal/roots"
@@ -56,12 +54,15 @@ func (tx *Tx) addHook(clis []usage.CLI, event string, matcher *string, command s
 		return Entry{}, err
 	}
 
+	text := "Added " + event + " hook to " + labels(clis)
+	tx.named(text)
 	var ops []Op
 	for _, cli := range clis {
 		file := tx.cliRoots(cli).HookFile
-		edit, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+		as := func(edit Op) []Op { return []Op{hookOp("hook-added", file, event, matcher, hook, edit)} }
+		edit, err := tx.applyJSONAs(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 			return hookAdding(doc, file, event, matcher, hook)
-		})
+		}, as)
 		if err != nil {
 			// A later CLI failed: put back the files already changed so no change is left without a journal entry.
 			return Entry{}, tx.afterRollback(ops, err)
@@ -69,9 +70,9 @@ func (tx *Tx) addHook(clis []usage.CLI, event string, matcher *string, command s
 		if edit == nil {
 			continue
 		}
-		ops = append(ops, hookOp("hook-added", file, event, matcher, hook, *edit))
+		ops = append(ops, as(*edit)...)
 	}
-	return tx.RecordMutation("Added "+event+" hook to "+labels(clis), ops)
+	return tx.RecordMutation(text, ops)
 }
 
 func (tx *Tx) removeHook(hook inventory.Hook) (Entry, error) {
@@ -81,7 +82,10 @@ func (tx *Tx) removeHook(hook inventory.Hook) (Entry, error) {
 	file := tx.cliRoots(hook.CLI).HookFile
 	var removed ojson.Value
 	var found bool
-	edit, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+	text := "Removed " + hook.Event + " hook from " + label(hook.CLI)
+	tx.named(text)
+	as := func(edit Op) []Op { return []Op{hookOp("hook-removed", file, hook.Event, hook.Matcher, removed, edit)} }
+	edit, err := tx.applyJSONAs(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 		next, value, ok, err := hookRemoving(doc, file, hook.Event, hook.Matcher, hook.Command)
 		if err != nil {
 			return nil, err
@@ -91,15 +95,14 @@ func (tx *Tx) removeHook(hook inventory.Hook) (Entry, error) {
 		}
 		removed, found = value, true
 		return next, nil
-	})
+	}, as)
 	if err != nil {
 		return Entry{}, err
 	}
 	if edit == nil || !found {
 		return Entry{}, fail("This hook has already changed. Refresh the list.", coreerr.StatusConflict)
 	}
-	op := hookOp("hook-removed", file, hook.Event, hook.Matcher, removed, *edit)
-	return tx.RecordMutation("Removed "+hook.Event+" hook from "+label(hook.CLI), []Op{op})
+	return tx.RecordMutation(text, as(*edit))
 }
 
 // RemoveDeadHooks removes every dead, user-level hook of one CLI in one file write and one journal entry.
@@ -125,12 +128,11 @@ func (tx *Tx) removeDeadHooks(cli usage.CLI) (Entry, error) {
 		return Entry{}, err
 	}
 	file := tx.cliRoots(cli).HookFile
-	type removal struct {
-		hook  inventory.Hook
-		value ojson.Value
-	}
-	var removed []removal
-	edit, err := tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+	var removed []hookRemoval
+	text := func() string { return "Removed " + itoa(len(removed)) + " dead hooks from " + label(cli) }
+	tx.Name(text)
+	as := func(edit Op) []Op { return removedHookOps(file, removed, edit) }
+	edit, err := tx.applyJSONAs(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 		for _, h := range dead {
 			next, value, ok, err := hookRemoving(doc, file, h.Event, h.Matcher, h.Command)
 			if err != nil {
@@ -138,22 +140,32 @@ func (tx *Tx) removeDeadHooks(cli usage.CLI) (Entry, error) {
 			}
 			doc = next
 			if ok {
-				removed = append(removed, removal{h, value})
+				removed = append(removed, hookRemoval{h, value})
 			}
 		}
 		return doc, nil
-	})
+	}, as)
 	if err != nil {
 		return Entry{}, err
 	}
 	if edit == nil || len(removed) == 0 {
 		return Entry{}, fail("No dead hooks to remove.", coreerr.StatusConflict)
 	}
+	return tx.RecordMutation(text(), as(*edit))
+}
+
+// hookRemoval is a hook and the object that left the file.
+type hookRemoval struct {
+	hook  inventory.Hook
+	value ojson.Value
+}
+
+func removedHookOps(file string, removed []hookRemoval, edit Op) []Op {
 	ops := make([]Op, len(removed))
 	for i, rm := range removed {
-		ops[i] = hookOp("hook-removed", file, rm.hook.Event, rm.hook.Matcher, rm.value, *edit)
+		ops[i] = hookOp("hook-removed", file, rm.hook.Event, rm.hook.Matcher, rm.value, edit)
 	}
-	return tx.RecordMutation("Removed "+itoa(len(ops))+" dead hooks from "+label(cli), ops)
+	return ops
 }
 
 func hookOp(kind, file, event string, matcher *string, hook ojson.Value, restore Op) Op {
@@ -207,14 +219,8 @@ func (tx *Tx) undoHooks(ops []Op) (putBack, error) {
 	return tx.undoByHooks(file, ops)
 }
 
-// reversible runs one edit of file and returns what puts the bytes it found back.
-func (tx *Tx) reversible(file string, edit func() (*Op, error)) (putBack, error) {
-	realFile := roots.ResolvedPath(file)
-	before, readErr := readRegular(realFile, -1)
-	mode := os.FileMode(0o600)
-	if info, err := os.Stat(realFile); err == nil {
-		mode = info.Mode().Perm()
-	}
+// reversible runs one edit and returns what puts the bytes it replaced back, while the file still holds what it wrote.
+func (tx *Tx) reversible(edit func() (*Op, error)) (putBack, error) {
 	done, err := edit()
 	if err != nil {
 		return nil, err
@@ -223,15 +229,13 @@ func (tx *Tx) reversible(file string, edit func() (*Op, error)) (putBack, error)
 		return nothingToPutBack, nil
 	}
 	return func() error {
-		if readErr == nil {
-			return fsx.AtomicWrite(realFile, before, mode, fsx.AtomicWriteOptions{})
-		}
-		return fsx.RemoveFile(realFile)
+		_, err := tx.undoFileEdit(*done)
+		return err
 	}, nil
 }
 
 func (tx *Tx) undoByHooks(file string, ops []Op) (putBack, error) {
-	return tx.reversible(file, func() (*Op, error) {
+	return tx.reversible(func() (*Op, error) {
 		return tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
 			// A removed hook that is back in the file (copied from the other CLI, or typed in) must not be added a second
 			// time. Asked before the first is added, so a hook that was removed twice in one entry comes back twice.

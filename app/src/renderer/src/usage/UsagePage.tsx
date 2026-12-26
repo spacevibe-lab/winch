@@ -3,8 +3,9 @@ import { Coins, MessagesSquare, Search } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group'
+import { Progress } from '@/components/ui/progress'
 import { Segmented } from '@/components/ui/segmented'
-import type { RegistryAgent, UsageRow } from '@shared/wire'
+import type { RegistryAgent, TokensProgress, UsageRow } from '@shared/wire'
 import { shortPath } from '../equipment/item-rows'
 import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { NoMatch, Note } from '../equipment/page-parts'
@@ -59,7 +60,7 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
   if (!result || result.scannedAt === null) {
     return (
       <Frame>
-        {error ? <Note title="Usage could not be read" text={error} action={{ label: 'Try Again', run: () => void tryAgain() }} /> : <Note title="Reading the session logs…" />}
+        {error ? <Note title="Usage could not be read" text={error} action={{ label: 'Try Again', run: () => void tryAgain() }} /> : <Reading progress={scan.progress} />}
       </Frame>
     )
   }
@@ -155,6 +156,22 @@ export function UsagePage({ scan, registry, now, home }: { scan: TokenScan; regi
     </Frame>
   )
 }
+
+// The first read takes every log there is, so it says how far it is.
+function Reading({ progress }: { progress: TokensProgress | null }) {
+  return (
+    <div className="flex max-w-100 flex-col gap-4">
+      <Note title="Reading the session logs…" text="The first time takes longest. After that, only logs that changed are read." />
+      {progress && progress.total > 0 && (
+        <Progress value={progress.done} max={progress.total} aria-label="Logs read" getAriaValueText={() => logsRead(progress)}>
+          <span className="text-xs text-muted-foreground tabular-nums">{logsRead(progress)}</span>
+        </Progress>
+      )}
+    </div>
+  )
+}
+
+const logsRead = ({ done, total }: TokensProgress) => `${done.toLocaleString('en')} of ${total.toLocaleString('en')} logs`
 
 function Frame({ children }: { children: React.ReactNode }) {
   return (

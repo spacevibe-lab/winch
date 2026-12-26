@@ -92,7 +92,7 @@ export const mcpStates: PageStates = {
     },
     {
       name: 'copy-hover',
-      about: 'the pointer on the dashed Claude Code logo',
+      about: 'the pointer on the dim Claude Code logo',
       pointer: true,
       home: addMockMcp,
       go: async (page) => {

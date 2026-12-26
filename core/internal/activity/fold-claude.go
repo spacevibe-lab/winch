@@ -28,7 +28,7 @@ func claudeToolResult(st *logState, block jv, at float64) {
 			exit, haveExit = exitCodeOf(output)
 		}
 		if haveExit {
-			recordOutcome(st, id, cmd, at, exit, output)
+			recordOutcome(st, id, cmd, cmd, at, exit, output)
 		}
 	}
 	if edit, ok := st.editsPending[id]; ok {
@@ -131,6 +131,9 @@ func claudeAssistant(st *logState, r jv) {
 			CacheRead: math.Max(values.CacheRead, prev.CacheRead),
 		}
 	}
+	if st.tokensOnly && st.cwd != "" { // see foldClaude
+		return
+	}
 	blocks, _ := m.field("content").array()
 	for _, bv := range blocks {
 		b := present(bv)
@@ -172,6 +175,10 @@ func firstPresent(values ...jv) jv {
 }
 
 func foldClaude(st *logState, line []byte) {
+	// Until the log has named its folder every line goes the long way, because that way says which line names it.
+	if st.tokensOnly && st.cwd != "" && !textjs.Contains(line, `"type":"assistant"`) && !textjs.Contains(line, `"type":"worktree-state"`) {
+		return
+	}
 	resultLine := textjs.Contains(line, `"tool_result"`)
 	if resultLine && !textjs.Contains(line, `"type":"assistant"`) {
 		// Most result lines are big file reads nobody needs: skip them unless a tracked tool owns them.

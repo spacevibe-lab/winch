@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"winch.spacevibe.dev/core/internal/coreerr"
 	"winch.spacevibe.dev/core/internal/proc"
 	"winch.spacevibe.dev/core/internal/roots"
 )
@@ -39,6 +40,21 @@ func NewService(r roots.Roots, adapter proc.Adapter, opts Options, now func() ti
 // Read is the full report (activity.read, and the resync after a restart: a full read, never a delta).
 func (s *Service) Read(ctx context.Context) (Report, error) {
 	return s.engine.Read(ctx, s.roots, s.now(), s.proc, s.opts)
+}
+
+// Command is the last failed run of one row of the failure list, whole and with its credentials masked
+// (activity.command). An engine that has read nothing yet, as after a restart of the core, reads first.
+func (s *Service) Command(ctx context.Context, cli CLI, kind FailureKind, key string) (CommandText, error) {
+	raw, found := s.engine.lastCommand(cli, kind, key)
+	if !found {
+		if _, err := s.Read(ctx); err != nil {
+			return CommandText{}, err
+		}
+		if raw, found = s.engine.lastCommand(cli, kind, key); !found {
+			return CommandText{}, coreerr.NewStatus("That failure is no longer in the logs Winch reads.", coreerr.StatusNotFound)
+		}
+	}
+	return commandText(raw)
 }
 
 // Stop ends the running session cli/id; see Stop. It never takes a pid.

@@ -34,6 +34,7 @@ var AllMethods = []string{
 	"activity.subscribe",
 	"activity.unsubscribe",
 	"activity.stop",
+	"activity.command",
 	"loadout.copyToOther",
 	"loadout.removeItem",
 	"loadout.removeDeadHooks",

@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronRight, Trash2 } from 'lucide-react'
 import { cn } from 'cn'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { AgentTile, AgentToggle } from '../equipment/AgentTile'
+import { AgentStrip } from '../equipment/AgentTile'
 import { ACTIONS, COLUMN, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction } from '../equipment/cells'
 import { SortHeader } from '../equipment/ItemList'
-import type { Sort } from '../equipment/item-rows'
+import { logoPlaces, type Sort } from '../equipment/item-rows'
 import { SourceIcon, SOURCES } from '../equipment/SourceIcon'
 import { canRemoveServer, groupServers, rowLastUsed, rowLine, sourceOf, type McpRow, type McpSlot } from './mcp-rows'
 
@@ -35,7 +34,6 @@ export function McpList({ rows: sorted, projects, selected, sort, now, busy, sho
   // Where the keyboard is: the selected row, else the one selected last, else the first.
   const [lastSelected, setLastSelected] = useState(selected)
   const cursor = at >= 0 ? at : Math.max(rows.findIndex((r) => r.key === lastSelected), 0)
-  const strip = { width: Math.max((rows[0]?.slots.length ?? 0) * 32, 56) }
 
   useEffect(() => {
     if (selected) setLastSelected(selected)
@@ -57,7 +55,7 @@ export function McpList({ rows: sorted, projects, selected, sort, now, busy, sho
         <span className="min-w-0 flex-1">
           <SortHeader label="Server" to={{ by: 'name', dir: 'asc' }} sort={sort} onSort={onSort} />
         </span>
-        <span className="shrink-0" style={strip}>Agents</span>
+        <span className="shrink-0" style={{ width: logoPlaces(rows[0]?.slots.length ?? 0).width }}>Agents</span>
         <span className={COLUMN.used}>
           <SortHeader label="Last used" to={{ by: 'lastUsed', dir: 'desc' }} sort={sort} onSort={onSort} />
         </span>
@@ -110,20 +108,7 @@ export function McpList({ rows: sorted, projects, selected, sort, now, busy, sho
                       </span>
                     </span>
                   </span>
-                  <span className="flex shrink-0 items-center gap-2" style={strip}>
-                    {row.slots.map((slot) =>
-                      slot.state === 'notRead' ? (
-                        <Tooltip key={slot.agent.id}>
-                          <TooltipTrigger render={<span className="flex size-6" />}>
-                            <AgentTile slot={slot} />
-                          </TooltipTrigger>
-                          <TooltipContent>{slot.title}</TooltipContent>
-                        </Tooltip>
-                      ) : (
-                        <AgentToggle key={slot.agent.id} slot={slot} item={row.name} busy={busy} state={stateText(slot)} invites onToggle={(s) => onToggle(row, s)} />
-                      ),
-                    )}
-                  </span>
+                  <AgentStrip slots={row.slots} item={row.name} busy={busy} stateOf={stateText} onToggle={(s) => onToggle(row, s)} />
                   <LastUsedCell used={rowLastUsed(row, now)} verb="used" now={now} />
                   <span className={cn(ACTIONS, 'w-14', ROW_ACTIONS)}>
                     {canRemoveServer(row) && <RowAction label={`Remove ${row.name}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(row)} />}

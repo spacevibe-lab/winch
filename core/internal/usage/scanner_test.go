@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -392,5 +394,24 @@ func TestCodexForkCopyNotCounted(t *testing.T) {
 	}
 	if got := r.Totals.Codex.Skill["baz"].Sessions; got != 1 {
 		t.Errorf("baz: the fork's own use right after its settings, at the end of the log, sessions = %d", got)
+	}
+}
+
+// A folder that cannot be read is not an empty one: the scan names it and its CLI, and counts the rest.
+func TestUnreadableLogFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every folder")
+	}
+	h := newTempHome(t)
+	h.write(".claude/projects/open/s1.jsonl", "{}\n")
+	closed := filepath.Dir(h.write(".claude/projects/closed/s2.jsonl", "{}\n"))
+	if err := os.Chmod(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
+	res := scan(t, h)
+	want := closed + " could not be read, so the session logs in it are not counted."
+	if res.Sessions.Claude != 1 || !slices.Equal(res.Problems, []string{want}) || !slices.Equal(res.Unreadable, []CLI{Claude}) {
+		t.Errorf("sessions %+v, problems %q, unreadable %v", res.Sessions, res.Problems, res.Unreadable)
 	}
 }

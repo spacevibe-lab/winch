@@ -25,6 +25,7 @@ type ModelTokens struct {
 // cannot be read to the end; the error is only the context's. The log text never leaves this function (S-R3).
 func LogTokens(ctx context.Context, path string, cli CLI) (tokens []ModelTokens, ok bool, err error) {
 	st := newLogState(cli)
+	st.tokensOnly = true
 	if ok, err := foldWhole(ctx, st, path, math.Inf(1)); !ok {
 		return nil, false, err
 	}
@@ -49,6 +50,7 @@ type LogUse struct {
 // id of the reply ("" when the log gives none, as in Codex) and the time of its record in ms, 0 when it has none. The additions of a model sum to what LogTokens returns for it.
 func EachUsage(ctx context.Context, path string, cli CLI, nowMs float64, each func(model, id string, at float64, added pricing.Usage)) (use LogUse, ok bool, err error) {
 	st := newLogState(cli)
+	st.tokensOnly = true
 	st.onUsage = each
 	ok, err = foldWhole(ctx, st, path, nowMs)
 	return LogUse{CWD: st.cwd, Worktree: st.worktreeOriginal, Forking: st.cli == CLICodex && st.forkCopy.Holding()}, ok, err

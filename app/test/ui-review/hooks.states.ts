@@ -58,7 +58,7 @@ export const hooksStates: PageStates = {
     { name: 'panel-dead', about: 'a hook whose script is missing selected', home: addMockHooks, go: select('tsc-watch.sh') },
     {
       name: 'copy-hover',
-      about: 'the pointer on the dashed Claude Code logo',
+      about: 'the pointer on the dim Claude Code logo',
       pointer: true,
       home: addMockHooks,
       go: async (page) => {

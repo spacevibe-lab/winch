@@ -1,6 +1,6 @@
 // What the fixture home lacks of the approved Inbox picture (LB7): a limit that runs out too fast and caches worth a look.
 // Its missing scripts, failing hooks, whole-tool rules, gaps and the waiting session are its own.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { editProcesses, noSessions } from './activity-home'
 import type { FixtureHome } from './fixture'
@@ -26,4 +26,25 @@ export function clearHome(home: FixtureHome): void {
   rmSync(join(home.dir, '.agents'), { recursive: true, force: true })
   mkdirSync(join(home.dir, '.claude', 'skills'))
   writeFileSync(join(home.dir, '.claude', 'settings.json'), '{}')
+}
+
+export const REPEATED = 'deck-codex-hook.sh'
+// One missing script that Codex calls on four events, `times` on each, and that two projects have a missing copy of:
+// 4 x times + 4 hooks. Those of the projects are read-only.
+export function addRepeatedHooks(home: FixtureHome, times = 2): void {
+  const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop']
+  const group = (event: string, command: string) => ({ ...(event === 'PreToolUse' ? { matcher: 'Bash' } : {}), hooks: [{ type: 'command', command }] })
+  const file = join(home.dir, '.codex', 'hooks.json')
+  const config = JSON.parse(readFileSync(file, 'utf8'))
+  for (const event of EVENTS) {
+    const own = Array.from({ length: times }, (_, i) => group(event, `sh '${join(home.dir, '.deck', REPEATED)}' --pane ${i + 1}`))
+    config.hooks[event] = [...(config.hooks[event] ?? []), ...own]
+  }
+  writeFileSync(file, JSON.stringify(config, null, 2))
+  for (const project of ['spacevibe-api', 'spacevibe-bench']) {
+    const dir = join(home.dir, 'work', project, '.codex')
+    mkdirSync(dir, { recursive: true })
+    const hooks = Object.fromEntries(['SessionStart', 'Stop'].map((event) => [event, [group(event, `sh '${join(dir, REPEATED)}'`)]]))
+    writeFileSync(join(dir, 'hooks.json'), JSON.stringify({ hooks }))
+  }
 }

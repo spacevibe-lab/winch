@@ -1,6 +1,6 @@
 // The Agents page of the built app on a synthetic home (LB7): its figures are those of the pages they open.
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { rmSync } from 'node:fs'
+import { chmodSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { makeFixtureHome, type FixtureHome } from '../fixture'
 import { launchApp } from '../launch'
@@ -39,6 +39,19 @@ test('counts what each agent has, and a figure opens the page that lists it', as
   await goTo('Agents')
   await figure(/^Codex: \d+ skills?$/).click()
   await expect(page.locator('main h1')).toContainText(/skill/i)
+})
+
+test('says when the logs of an agent cannot be read', async () => {
+  const logs = join(home.dir, '.codex', 'sessions')
+  chmodSync(logs, 0)
+  try {
+    await open()
+    await expect(page.getByRole('button', { name: 'Codex: Not known: some files could not be read' })).toHaveText('?')
+    await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.codex/sessions could not be read')
+    await expect(figure(/^Claude Code: 146 sessions in its logs$/)).toBeVisible()
+  } finally {
+    chmodSync(logs, 0o755)
+  }
 })
 
 test('says when an agent is not on this Mac', async () => {

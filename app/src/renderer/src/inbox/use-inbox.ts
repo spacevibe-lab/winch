@@ -10,7 +10,7 @@ import type { Loadout } from '../loadout'
 import { buildLimits } from '../limits/limit-rows'
 import { buildFiles } from '../rules/rule-rows'
 import { useRules } from '../rules/use-rules'
-import { buildFindings, keptAs, type Finding, type Job } from './inbox-rows'
+import { buildFindings, groupHooks, keptAs, keptByScript, type Finding, type Job } from './inbox-rows'
 
 const EVERY_MS = 60_000
 const SCAN_OLD_MS = 5 * 60_000
@@ -154,8 +154,8 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
   const lockUnknown = storage.data?.clis.some(({ locks }) => [locks.logs, locks.caches].some((lock) => lock?.reason === 'processUnknown'))
 
   return {
-    open: findings.filter((f) => !isKept(f)),
-    kept: findings.filter(isKept),
+    open: groupHooks(findings.filter((f) => !isKept(f))),
+    kept: groupHooks(findings.filter(isKept), (f) => keptByScript(f, keptIds)),
     keptIds,
     canKeep: kept.data !== null && kept.error === null,
     busy: busy || behind || rules.busy,
