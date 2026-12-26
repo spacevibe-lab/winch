@@ -58,6 +58,7 @@ describe('figures', () => {
     expect(figure('neverRan', 0, rowsOf(server('a', has({ use: 'scanning', last: undefined }))), READ).value).toBeNull()
     expect(figure('neverRan', 0, rowsOf(server('a', has({ use: 'unmeasurable' }))), READ).value).toBeNull()
     expect(figure('neverRan', 0, rowsOf(server('a', has())), READ)).toEqual({ value: 0 })
+    expect(figure('neverRan', 0, rowsOf(server('a', has()), server('b', has({ use: 'unmeasurable', partial: true }))), READ).value).toBeNull()
   })
   it('does not count exactly what an unread file can change', () => {
     const rows = rowsOf(server('a', has({ last: null }), { state: 'unknown', removable: false, switchable: false }), server('b', has()))

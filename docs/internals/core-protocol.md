@@ -199,7 +199,7 @@ type Cells = { claude: Cell, codex: Cell }
 type CliCell =                                    // loadout.rows only
   | { state: "counted", sessions: number, days: string[], last: string | null, note?: string }   // skill or agent; days YYYY-MM-DD, sorted
   | { state: "counted", runs: number, errors: number, errorsLast7Days: number, last7Days: HookDay[], last: string | null, note?: string }   // hook; errors is lifetime
-  | { state: "unmeasurable", reason: string }    // installed, nothing Winch can count: never 0
+  | { state: "unmeasurable", reason: string, partial?: true }    // installed, nothing Winch can count: never 0; partial: no use found, but some logs could not be read
   | { state: "scanning" }                         // installed; no usage scan has finished in this process
   | { state: "missing" } | { state: "unknown" } | { state: "notSupported" }
 // note: omitted unless a counted zero may be too new for the logs (D63: "Added in the last 24 hours", "Added after the newest log")
@@ -242,7 +242,7 @@ type UsageResult = {
   totals: { claude: CliTotals, codex: CliTotals }, sessions: { claude: number, codex: number },
   windows: { claude: LogWindow, codex: LogWindow }, files: number,
   problems?: string[]                             // omitted when empty; e.g. the usage archive cannot be read, so the logs Clean moved are not counted, or a log folder that could not be read
-  unreadable?: Cli[]                              // omitted when empty; the CLIs with a log folder that could not be read, so their counts can be too low
+  unreadable?: Cli[]                              // omitted when empty; the CLIs with a log, a log folder or a usage archive that could not be read, so their counts can be too low
 }
 
 type FilterCounts = { all: number, only: { claude: number, codex: number }, neverRan: number, dead: number }

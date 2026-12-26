@@ -399,3 +399,52 @@ func TestCodexForkOwnRow(t *testing.T) {
 		t.Errorf("at %v, windows %+v", *e.At, windows)
 	}
 }
+
+func codexUsed(id string, used int) string {
+	return `{"limit_id":` + id + `,"primary":{"used_percent":` + strconv.Itoa(used) + `,"window_minutes":300,"resets_at":1794200000},"secondary":null,"plan_type":"pro"}`
+}
+
+// A model with a limit of its own, and an event without a window, say nothing about the plan's limit.
+func TestCodexOtherLimitsAreNotTheReading(t *testing.T) {
+	const premium = `{"limit_id":"premium","primary":null,"secondary":null,"plan_type":"pro"}`
+	const bare = `{"limit_id":"codex","primary":null,"secondary":null,"plan_type":"pro"}`
+	for name, id := range map[string]string{"named": `"codex"`, "no id": `null`} {
+		t.Run(name, func(t *testing.T) {
+			h := newTempHome(t)
+			h.rollout("rollout-a", []string{
+				tokenCount("2026-11-03T10:00:00Z", codexUsed(id, 92)),
+				tokenCount("2026-11-03T10:01:00Z", codexUsed(`"codex_bengalfox"`, 3)),
+				tokenCount("2026-11-03T10:02:00Z", premium),
+				tokenCount("2026-11-03T10:03:00Z", bare),
+			}, testNow)
+			// Sessions that ran only on the other limit, all written later.
+			for i := range 4 {
+				h.rollout("rollout-other-"+strconv.Itoa(i), []string{tokenCount("2026-11-03T10:05:00Z", codexUsed(`"codex_bengalfox"`, 3))}, testNow+float64(i+1))
+			}
+			windows := wantMeasured(t, entryFor(t, h, Codex))
+			if len(windows) != 1 || windows[0].UsedPercent != 92 {
+				t.Errorf("windows = %+v", windows)
+			}
+		})
+	}
+	h := newTempHome(t)
+	h.rollout("rollout-a", []string{tokenCount("2026-11-03T10:01:00Z", codexUsed(`"codex_bengalfox"`, 3))}, testNow)
+	if e := entryFor(t, h, Codex); e.State != NotRecorded || len(e.Windows) != 0 {
+		t.Errorf("only another limit: %+v", e)
+	}
+}
+
+// The log written last can hold an older reading than another log.
+func TestCodexNewestReadingWins(t *testing.T) {
+	h := newTempHome(t)
+	h.rollout("rollout-open", []string{tokenCount("2026-11-03T06:00:00Z", codexUsed(`"codex"`, 20))}, testNow)
+	h.rollout("rollout-busy", []string{tokenCount("2026-11-03T10:00:00Z", codexUsed(`"codex"`, 95))}, testNow-60)
+	if windows := wantMeasured(t, entryFor(t, h, Codex)); windows[0].UsedPercent != 95 {
+		t.Errorf("windows = %+v", windows)
+	}
+	// A newer reading in an unknown shape is not replaced by an older one.
+	h.rollout("rollout-new", []string{tokenCount("2026-11-03T11:00:00Z", `{"primary":{"used_percent":12}}`)}, testNow-30)
+	if e := entryFor(t, h, Codex); e.State != Unreadable {
+		t.Errorf("state = %s", e.State)
+	}
+}

@@ -19,7 +19,8 @@ const (
 	CLICellCounted = "counted"
 	// CLICellScanning: installed, and the usage scan of this process has not finished yet.
 	CLICellScanning = "scanning"
-	// CLICellUnmeasurable: installed (loaded), but the CLI keeps no log Winch can count it from. Never 0.
+	// CLICellUnmeasurable: installed (loaded), but the CLI keeps no log Winch can count it from, or no use was found while
+	// some of its logs could not be read (Partial). Never 0.
 	CLICellUnmeasurable = "unmeasurable"
 	// CLICellMissing: the CLI has the concept and its folder was read; the item is not installed there.
 	CLICellMissing = "missing"
@@ -37,6 +38,8 @@ const (
 	NoLogsScanned = "No logs scanned for this CLI yet"
 	// NoCountableLog is why an installed item of a CLI whose registry entry has no logs is unmeasurable.
 	NoCountableLog = "This CLI keeps no log Winch can count"
+	// LogsUnread is why an item with no use found is unmeasurable instead of Never ran.
+	LogsUnread = "Some session logs could not be read"
 )
 
 // CLICell is one CLI's cell for one row. Which members are set depends on State: see MarshalJSON.
@@ -57,6 +60,8 @@ type CLICell struct {
 	Note string
 	// Reason says why a cell is unmeasurable. Unmeasurable only.
 	Reason string
+	// Partial is set when the reason is LogsUnread: unlike the other reasons, a use may exist. Unmeasurable only.
+	Partial bool
 }
 
 // HookWeekDays is how many days a counted hook cell lists: errors in the last 7 days make a failing Hook (RD26).
@@ -104,13 +109,14 @@ type cliCellWire struct {
 	Last            *string        `json:"last"`
 	Note            string         `json:"note,omitempty"`
 	Reason          string         `json:"reason,omitempty"`
+	Partial         bool           `json:"partial,omitempty"`
 }
 
 // MarshalJSON writes:
 //
 //	counted skill or agent  {state, sessions, days, last, note?}
 //	counted hook            {state, runs, errors, errorsLast7Days, last7Days, last, note?}
-//	unmeasurable            {state, reason}
+//	unmeasurable            {state, reason, partial?}
 //	scanning, missing, unknown, notSupported  {state}
 //
 // errorsLast7Days is the sum of last7Days' errors, written so a caller never adds it up differently.
@@ -145,9 +151,10 @@ func (c CLICell) MarshalJSON() ([]byte, error) {
 		}{c.State, derefInt(c.Sessions), days, c.Last, c.Note})
 	case CLICellUnmeasurable:
 		return json.Marshal(struct {
-			State  string `json:"state"`
-			Reason string `json:"reason"`
-		}{c.State, c.Reason})
+			State   string `json:"state"`
+			Reason  string `json:"reason"`
+			Partial bool   `json:"partial,omitempty"`
+		}{c.State, c.Reason, c.Partial})
 	case CLICellScanning, CLICellMissing, CLICellUnknown, CLICellNotSupported:
 		return json.Marshal(struct {
 			State string `json:"state"`
@@ -183,7 +190,7 @@ func (c *CLICell) UnmarshalJSON(data []byte) error {
 			return errBadCell
 		}
 	case CLICellUnmeasurable:
-		*c = CLICell{State: w.State, Reason: w.Reason}
+		*c = CLICell{State: w.State, Reason: w.Reason, Partial: w.Partial}
 	case CLICellScanning, CLICellMissing, CLICellUnknown, CLICellNotSupported:
 		*c = CLICell{State: w.State}
 	default:

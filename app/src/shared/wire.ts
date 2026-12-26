@@ -28,7 +28,7 @@ export interface Registry {
 // A skill's or subagent's cell: `counted` carries sessions. A hook's counts runs (HookCell).
 export type ItemCell =
   | { state: 'counted'; sessions: number; days: string[]; last: string | null; note?: string }
-  | { state: 'unmeasurable'; reason: string }
+  | { state: 'unmeasurable'; reason: string; partial?: boolean } // partial: some logs could not be read, so it may have run
   | { state: 'scanning' | 'missing' | 'unknown' | 'notSupported' }
 
 export interface HookDay {
@@ -40,7 +40,7 @@ export interface HookDay {
 export type HookCell =
   // `runs` and `errors` are lifetime counts inside the scanned logs; `last7Days` lists 7 days, oldest first.
   | { state: 'counted'; runs: number; errors: number; errorsLast7Days: number; last7Days: HookDay[]; last: string | null; note?: string }
-  | { state: 'unmeasurable'; reason: string }
+  | { state: 'unmeasurable'; reason: string; partial?: boolean }
   | { state: 'scanning' | 'missing' | 'unknown' | 'notSupported' }
 
 export interface InventoryHook {
@@ -110,7 +110,7 @@ export interface UsageResult {
   sessions: Record<string, number>
   windows: Record<string, { files: number; oldest: string | null; newest: number | null }>
   problems?: string[]
-  unreadable?: string[] // the agents with a log folder that could not be read: their counts can be too low
+  unreadable?: string[] // the agents with logs that could not be read: their counts can be too low
 }
 
 export interface JournalEntryRef {
@@ -165,6 +165,7 @@ export interface McpCell {
   last?: string | null // YYYY-MM-DD; null with `counted` is Never ran
   note?: string // a counted null that may be too new for the logs
   reason?: string // why it is unmeasurable
+  partial?: boolean // unmeasurable because some logs could not be read, so it may have run
   skipped?: string // why Claude Code does not load it
   offIn?: string[] // Claude Code, user and plugin servers: the project folders it is turned off in
   replacedIn?: string[] // Claude Code: projects where the project's own server is used instead (user: same name; plugin: same endpoint)

@@ -80,7 +80,7 @@ _Avoid_: level, location
 An item that appears in the scanned local logs at least once, with its count.
 
 **Never ran**:
-An item that appears in no scanned log. A state to act on. A newly added item carries a quiet note ("added recently") so a fresh install is not removed by mistake. D63 decided that this note replaces the separate `pending` state; the shell already shows it that way, while the core still reports such an item with the wire state `pending` and a reason ([inventory.md](docs/internals/inventory.md#usage-cell-states)).
+An item that appears in no scanned log, those the agent has deleted since included. A state to act on, so it is not said while some logs could not be read: the item is then Unmeasurable. A newly added item carries a quiet note ("added recently") so a fresh install is not removed by mistake. D63 decided that this note replaces the separate `pending` state; the shell already shows it that way, while the core still reports such an item with the wire state `pending` and a reason ([inventory.md](docs/internals/inventory.md#usage-cell-states)).
 _Avoid_: unused, dead, pending, not counted yet (in labels)
 
 **Unmeasurable**:

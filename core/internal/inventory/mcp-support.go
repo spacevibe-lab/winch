@@ -69,6 +69,12 @@ func PendingReason(addedMs *float64, window *usage.LogWindow, now time.Time) str
 	return pendingReason(addedMs, window, float64(now.UnixNano())/1e6)
 }
 
+// ZeroUnknown says that no use found is not "Never ran", because some of the CLI's logs could not be read (unreadable). An
+// item too new for the logs keeps its pending reason.
+func ZeroUnknown(pending string, unreadable bool) bool {
+	return unreadable && (pending == "" || pending == NoLogsScanned)
+}
+
 // Usage is the last finished scan of this process, if any.
 func (s *Service) Usage() (usage.Result, bool) {
 	if s.usage == nil {

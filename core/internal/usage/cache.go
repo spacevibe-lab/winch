@@ -21,7 +21,7 @@ const maxCacheBytes = 512 << 20
 // errCacheTooLarge stops the chunked read of an oversized cache.
 var errCacheTooLarge = errors.New("usage cache is too large")
 
-// cachedFile is one scanned log as the cache keeps it. The layout is the one of Node usage and the Swift engine
+// cachedFile is one scanned log as the cache keeps it, also after the log is gone (keptRecords). The layout is the one of Node usage and the Swift engine
 // (UsageScanCache.swift:3-16) plus rec.hookDays and rec.mcp, so their caches still load; their version 2 entries are parsed
 // again because their version is below ScanVersion.
 type cachedFile struct {

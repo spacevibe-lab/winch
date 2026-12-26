@@ -45,6 +45,27 @@ test.afterEach(async () => {
   home.remove()
 })
 
+test('does not call a skill never ran while a log could not be read, and keeps the use of a deleted log', async () => {
+  const log = join(home.dir, '.claude/projects/-tmp-old/old.jsonl')
+  mkdirSync(join(log, '..'), { recursive: true })
+  writeFileSync(log, '{"type":"assistant","timestamp":"2026-10-01T10:00:00Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"review-change"}}]}}\n')
+  await open()
+  await expect(row('review-change')).not.toContainText('Never ran')
+  await expect(metric('Never ran: 2')).toBeVisible()
+  await app.close()
+
+  rmSync(log)
+  await open()
+  await expect(metric('Never ran: 2')).toBeVisible()
+  await app.close()
+
+  // Compressed by name, but not readable as such.
+  for (const file of ['.claude/projects/-tmp-old/broken.jsonl.zst', '.codex/sessions/broken.jsonl.zst']) writeFileSync(join(home.dir, file), 'not a log')
+  await open()
+  await expect(metric('Never ran: not known')).toBeVisible()
+  await expect(page.getByText('could not be read, so new use in it is not counted').first()).toBeVisible()
+})
+
 test('lists, filters and sorts the skills of both agents', async () => {
   await open()
   await expect(page.locator('main h1')).toHaveText('Skills')
