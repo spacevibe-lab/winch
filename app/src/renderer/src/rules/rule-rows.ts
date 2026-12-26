@@ -180,11 +180,11 @@ export function codexFacts(c: CodexPermissions): CodexFact[] {
   const { allow, prompt, forbidden, other, folderNotReadable } = c.rules
   return [
     { label: 'Approval', value: known(approval) },
-    ...(c.model === 'legacy' ? [] : [{ label: 'Permission profile', value: known(c.defaultPermissions) }]),
+    ...(c.model === 'legacy' ? [] : [{ label: 'Permission profile', value: known(c.defaultPermissions), open: c.model === 'profiles' && c.unrestricted }]),
     ...(c.model === 'profiles' ? [] : [{ label: 'Sandbox', value: known(c.sandboxMode), open: c.unrestricted }]),
     {
       label: 'Network',
-      value: known(c.model === 'profiles' ? onOff(profile?.networkFlags.find((f) => f.key === 'enabled')?.value) : c.unrestricted ? 'not limited' : network(c)),
+      value: known(c.unrestricted ? 'not limited' : c.model === 'profiles' ? onOff(profile?.networkFlags.find((f) => f.key === 'enabled')?.value) : network(c)),
     },
     { label: 'Trusted projects', value: c.notReadable ? 'not known' : String(c.projects.filter((p) => p.trustLevel === 'trusted').length) },
     { label: 'Command rules', value: folderNotReadable ? 'not known' : `${allow} allow · ${prompt} prompt · ${forbidden} forbidden${other > 0 ? ` · ${other} other` : ''}` },

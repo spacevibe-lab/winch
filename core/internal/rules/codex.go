@@ -99,10 +99,11 @@ type RulesSummary struct {
 // CodexPermissions are the permission keys of Codex config.toml.
 type CodexPermissions struct {
 	// Present is false when there is no config.toml.
-	Present      bool            `json:"present"`
-	Model        PermissionModel `json:"model"`
-	Unrestricted bool            `json:"unrestricted"`
-	Warnings     []string        `json:"warnings"`
+	Present bool            `json:"present"`
+	Model   PermissionModel `json:"model"`
+	// Unrestricted is true when Codex runs commands with no sandbox, whichever model says so.
+	Unrestricted bool     `json:"unrestricted"`
+	Warnings     []string `json:"warnings"`
 	// ApprovalPolicy is null when none is set.
 	ApprovalPolicy        *ApprovalPolicy `json:"approvalPolicy"`
 	SandboxMode           *string         `json:"sandboxMode"`
@@ -158,9 +159,19 @@ func ReadCodexPermissions(r roots.Roots) CodexPermissions {
 	if out.Model == ModelBoth {
 		out.Warnings = append(out.Warnings, "Both default_permissions and sandbox_mode are set. Codex expects only one of them.")
 	}
-	out.Unrestricted = out.SandboxMode != nil && *out.SandboxMode == "danger-full-access"
+	out.Unrestricted = out.noSandbox()
 	out.Warnings = append(out.Warnings, out.unknownWarnings()...)
 	return out
+}
+
+// noSandbox: the setting Codex follows removes the sandbox. Where both models are set Codex follows sandbox_mode
+// (https://learn.chatgpt.com/docs/permissions). The built-in profile is matched by its exact name, since no other
+// profile can extend it.
+func (c CodexPermissions) noSandbox() bool {
+	if c.SandboxMode != nil {
+		return *c.SandboxMode == "danger-full-access"
+	}
+	return c.DefaultPermissions != nil && *c.DefaultPermissions == ":danger-full-access"
 }
 
 // unknownWarnings say what could not be read, so the values above are not mistaken for the defaults (G-fix.18). Fixed

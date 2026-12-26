@@ -152,6 +152,15 @@ export const rulesStates: PageStates = {
         for (const project of ['spacevibe-bench', 'spacevibe-api', 'spacevibe-academy']) writeFileSync(projectSettings(home, project), '{}')
       },
     },
+    {
+      name: 'codex-open-profile',
+      about: 'a built-in permission profile runs Codex with no sandbox',
+      home: (home) => {
+        writeFileSync(codexConfig(home), 'approval_policy = "never"\ndefault_permissions = ":danger-full-access"\n')
+        editPermissions(globalSettings(home), (p) => (p.allow = ['Read(*)']))
+        for (const project of ['spacevibe-bench', 'spacevibe-api', 'spacevibe-academy']) writeFileSync(projectSettings(home, project), '{}')
+      },
+    },
     { name: 'reading', about: 'the core has not answered yet', core: '#!/bin/sh\nexec cat >/dev/null\n', open: false },
     { name: 'core-failed', about: 'the core cannot start', core: '#!/bin/sh\nexit 1\n', open: false, go: (page) => expect(page.getByRole('button', { name: 'Try Again' })).toBeVisible({ timeout: 30_000 }) },
   ],
