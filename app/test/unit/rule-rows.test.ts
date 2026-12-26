@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CapabilityPreview, CodexPermissions, Rule, RulesSnapshot, RuleScope, Verdict } from '../../src/shared/wire'
-import { buildFiles, changesNothing, codexFacts, countRules, dropped, filterFiles, findRow, nextVerdict, skippedAllow } from '../../src/renderer/src/rules/rule-rows'
+import { buildFiles, changesNothing, codexFacts, countRules, dropped, filterFiles, findRow, holdSections, nextVerdict, skippedAllow } from '../../src/renderer/src/rules/rule-rows'
 import { readAll } from '../../src/renderer/src/rules/use-rules'
 
 const HOME = '/h'
@@ -173,4 +173,17 @@ describe('readAll', () => {
   it('does not take the global file for a project the core no longer lists', async () => {
     expect(await read(async (scope, dir) => (dir === '/h/b' ? snapshot('global', null, []) : own(scope, dir)))).toHaveLength(3)
   })
+})
+
+it('holds the rules in place while a hand is on the list', () => {
+  const build = (...rules: Rule[]) => buildFiles([snapshot('global', null, rules)], GLOBAL)
+  const [a, b, bAsk, c] = [rule('global', 'allow', 'a'), rule('global', 'allow', 'b'), rule('global', 'ask', 'b'), rule('global', 'allow', 'c')]
+  const held = (before: Rule[], after: Rule[], filter: 'all' | 'allow' = 'all') =>
+    holdSections(filterFiles(build(...before), { kind: filter }, ''), build(...after)).flatMap((s) => s.rows.map((r) => `${r.rule} ${r.verdict}`))
+  // A changed verdict stays, also under a filter that no longer has it; a new rule waits; one that is gone leaves.
+  expect(held([a, b, c], [a, c, bAsk], 'allow')).toEqual(['a allow', 'b ask', 'c allow'])
+  expect(held([a, b], [c, b])).toEqual(['b allow'])
+  // A rule under two verdicts is two rows, and one never shows twice.
+  expect(held([a, b, bAsk], [a, bAsk])).toEqual(['a allow', 'b ask'])
+  expect(holdSections(filterFiles(build(a), { kind: 'all' }, ''), [])).toEqual([])
 })

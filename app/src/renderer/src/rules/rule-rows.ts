@@ -93,7 +93,12 @@ export const shownFiles = (files: RuleFile[]) => files.filter((f) => f.scope ===
 
 export type RuleFilter = { kind: 'all' | 'open' | Verdict } | { kind: 'file'; key: string }
 
-export function filterFiles(files: RuleFile[], filter: RuleFilter, query: string): { file: RuleFile; rows: RuleRow[] }[] {
+export interface Section {
+  file: RuleFile
+  rows: RuleRow[]
+}
+
+export function filterFiles(files: RuleFile[], filter: RuleFilter, query: string): Section[] {
   const q = query.trim().toLowerCase()
   const keep = (row: RuleRow) => {
     if (filter.kind === 'open' && !row.open) return false
@@ -105,6 +110,24 @@ export function filterFiles(files: RuleFile[], filter: RuleFilter, query: string
     .filter((file) => filter.kind !== 'file' || file.key === filter.key)
     .map((file) => ({ file, rows: file.rows.filter(keep) }))
     .filter(({ rows }) => whole || rows.length > 0)
+}
+
+// The sections as they stood, with what each rule says now, while a hand is on the list (`useHands`): a rule that changed its
+// verdict keeps its place, one that is gone leaves, and a new one waits.
+export function holdSections(shown: Section[], files: RuleFile[]): Section[] {
+  return shown.flatMap((s) => {
+    const file = files.find((f) => f.key === s.file.key)
+    if (!file) return []
+    const now = new Map(file.rows.map((r) => [r.key, r]))
+    const taken = new Set(s.rows.filter((r) => now.has(r.key)).map((r) => r.key))
+    const rows = s.rows.flatMap((old) => {
+      const row = now.get(old.key) ?? file.rows.find((r) => r.rule === old.rule && !taken.has(r.key))
+      if (!row) return []
+      taken.add(row.key)
+      return [row]
+    })
+    return [{ file, rows }]
+  })
 }
 
 export function countRules(files: RuleFile[]) {
