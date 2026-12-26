@@ -365,7 +365,7 @@ func (s *Service) Move(ctx context.Context, p MoveParams, progress func(Progress
 			return err
 		}
 		var err error
-		outcome, err = mutate.MoveToSystemTrash(ctx, tx, mutate.TrashPlan{Files: files, Label: label}, func(pr mutate.TrashProgress) {
+		outcome, err = mutate.MoveToSystemTrash(ctx, tx, mutate.TrashPlan{Files: files, Label: label, KeptOut: holdsKeptOut}, func(pr mutate.TrashProgress) {
 			notify("moving", pr.Done, pr.Total, pr.Bytes)
 		})
 		return err

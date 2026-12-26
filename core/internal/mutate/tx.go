@@ -13,6 +13,10 @@ type Tx struct {
 	r roots.Roots
 	// putBack is what recoverClean did when the lock was taken.
 	putBack PutBackResult
+	// finished are the entries whose Undo a dead core had begun and recoverClean ended when the lock was taken.
+	finished map[string]bool
+	// emptied are the staging folders an Undo in this lock emptied; dropEmptied removes them once the journal is written.
+	emptied []string
 
 	// The note of the change in progress (pending.go). entryID and entryAt are set by PrepareMutation.
 	entryID, entryAt string
