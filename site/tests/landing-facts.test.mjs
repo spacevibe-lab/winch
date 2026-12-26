@@ -95,7 +95,7 @@ test("no figure shows twice", () => {
 
 test("the download card holds the three facts, and the ending links to the releases", () => {
   const note = block("HERO").match(/note: "([^"]+)"/)?.[1] ?? "";
-  for (const fact of ["Free", "macOS 15 or later", "Apple silicon"]) assert.ok(note.includes(fact), `the download note lacks "${fact}"`);
+  for (const fact of ["Free", "macOS 13 or later", "Apple silicon"]) assert.ok(note.includes(fact), `the download note lacks "${fact}"`);
   assert.match(block("ENDING"), /note: HERO\.cta\.note/, "the ending's download card must show the hero's note");
   assert.match(content, /export const DOWNLOAD_URL = `\$\{GITHUB_URL\}\/releases\/latest`/);
   assert.match(content, /export const WATCH_URL = `\$\{GITHUB_URL\}\/releases`/);

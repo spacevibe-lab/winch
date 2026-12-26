@@ -127,5 +127,5 @@ Winch's record of every write to an agent's configuration, holding the old bytes
 _Avoid_: history, log (a log is what an agent writes)
 
 **Undo**:
-Restores what one Journal entry replaced. Offered from the toast after a write, and for the rest of the session from the `Z` key and Edit › Undo: each runs the newest write not yet undone, up to 20. It never reaches a write from an earlier session. One Undo runs at a time; a key press while one runs does nothing. Dismissing a failed command in Activity is not a write: its Undo stays on its own toast.
+Restores what one Journal entry replaced. Offered for 10 seconds in the toast after a write, and on that change in Settings › Changes for as long as the Journal keeps its entry, so also for a write from an earlier session. The core refuses some Undos after a later edit of the same file ([which](docs/internals/mutations.md#rules-that-are-easy-to-get-wrong)). Undoing an added Skill, Subagent or Hook from Settings asks first, because it takes away what was added as it is now. No key and no menu item undoes a write: Edit › Undo and `⌘Z` undo typing only.
 _Avoid_: rollback, revert

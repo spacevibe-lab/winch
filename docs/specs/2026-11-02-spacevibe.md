@@ -93,7 +93,8 @@ Execution: [Go core and identity plan](../plans/2026-11-07-go-core-and-spacevibe
   running sessions is a later addition, not part of the first cut. The command palette (`⌘K`) and the toast with Undo
   are custom SwiftUI views.
 - Native macOS app built with SwiftPM and the Command Line Tools as in `spacevibe-board`; no Xcode required. Minimum
-  macOS 15. The core is built with the Go toolchain.
+  macOS 15 (superseded on 2026-12-12: the Electron app needs macOS 13, see the
+  [shell spec](2026-12-12-electron-shell.md)). The core is built with the Go toolchain.
 - Windows and Linux (SV2): the shells are committed within about 3 to 6 months, which is the reason for the Go core
   (owner, 2026-11-07, building on the 2026-11-02 reversal of "Windows is dropped"). They are separate work, outside
   this spec's acceptance criteria. The UI technology for them (native per OS or a shared web UI) is **open** and is needed
