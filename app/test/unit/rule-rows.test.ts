@@ -184,6 +184,9 @@ it('holds the rules in place while a hand is on the list', () => {
   expect(held([a, b, c], [a, c, bAsk], 'allow')).toEqual(['a allow', 'b ask', 'c allow'])
   expect(held([a, b], [c, b])).toEqual(['b allow'])
   // A rule under two verdicts is two rows, and one never shows twice.
-  expect(held([a, b, bAsk], [a, bAsk])).toEqual(['a allow', 'b ask'])
+  expect(held([a, b, bAsk], [a, b, bAsk])).toEqual(['a allow', 'b allow', 'b ask'])
+  // Made one with its twin, it keeps the place of the click, also where the filter hid the twin.
+  expect(held([b, c, bAsk], [c, bAsk])).toEqual(['b ask', 'c allow'])
+  expect(held([b, c, bAsk], [c, bAsk], 'allow')).toEqual(['b ask', 'c allow'])
   expect(holdSections(filterFiles(build(a), { kind: 'all' }, ''), [])).toEqual([])
 })

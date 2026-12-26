@@ -113,17 +113,18 @@ export function filterFiles(files: RuleFile[], filter: RuleFilter, query: string
 }
 
 // The sections as they stood, with what each rule says now, while a hand is on the list (`useHands`): a rule that changed its
-// verdict keeps its place, one that is gone leaves, and a new one waits.
+// verdict keeps its place, one that is gone leaves, and a new one waits. A rule that became one with its twin under the new
+// verdict keeps the upper place, where the click was, so that no other rule slides under the pointer.
 export function holdSections(shown: Section[], files: RuleFile[]): Section[] {
   return shown.flatMap((s) => {
     const file = files.find((f) => f.key === s.file.key)
     if (!file) return []
     const now = new Map(file.rows.map((r) => [r.key, r]))
-    const taken = new Set(s.rows.filter((r) => now.has(r.key)).map((r) => r.key))
+    const placed = new Set<string>()
     const rows = s.rows.flatMap((old) => {
-      const row = now.get(old.key) ?? file.rows.find((r) => r.rule === old.rule && !taken.has(r.key))
-      if (!row) return []
-      taken.add(row.key)
+      const row = now.get(old.key) ?? file.rows.find((r) => r.rule === old.rule && !placed.has(r.key))
+      if (!row || placed.has(row.key)) return []
+      placed.add(row.key)
       return [row]
     })
     return [{ file, rows }]
