@@ -16,7 +16,8 @@ import (
 //	counted       Runs is how many times it ran (hooks) or how many sessions used it (skills, agents); 0 = never
 //	              ran inside the scanned logs. Errors is set for hooks.
 //	pending       installed, but no scanned log can have covered it yet (see pendingReason)
-//	unmeasurable  the CLI does not log it (Codex hooks); Reason says why
+//	unmeasurable  the CLI does not log it (Codex hooks), or no use was found but some of its logs could not be read;
+//	              Reason says why
 //	missing       not installed in that CLI
 //
 // loadout.rows also writes cliCells, one per registry CLI, from the same readings (cli-cells.go).
@@ -71,7 +72,8 @@ type rowGroup struct {
 }
 
 // reading is what the scanned logs say about one member: runs (hooks) or sessions (skills, agents), the days
-// of use (skills and agents), the last day, hook errors, and the pending reason when the count is zero.
+// of use (skills and agents), the last day, hook errors, and when the count is zero the pending reason, or unread when
+// a log that could not be read may hold a use.
 type reading struct {
 	runs    int
 	days    []string
@@ -79,6 +81,7 @@ type reading struct {
 	errors  *int
 	week    []HookDayCount
 	pending string
+	unread  bool
 }
 
 // AttachUsage returns a copy of the snapshot with Cells on every item and hook, and Usage on every Claude hook
@@ -180,6 +183,9 @@ func attachUsage(inv Snapshot, in *usage.Input, now time.Time, firstSeen map[str
 				window = &w
 			}
 			r.pending = pendingReason(addedAt(row.id, row.file), window, nowMs)
+			if r.unread = ZeroUnknown(r.pending, slices.Contains(in.Unreadable, cli)); r.unread {
+				r.pending = ""
+			}
 		}
 		return r
 	}
@@ -194,6 +200,9 @@ func attachUsage(inv Snapshot, in *usage.Input, now time.Time, firstSeen map[str
 			return Pending(ScanNotFinished)
 		}
 		r := read(*row, cli)
+		if r.unread {
+			return Unmeasurable(LogsUnread)
+		}
 		if r.pending != "" {
 			return Pending(r.pending)
 		}
@@ -224,6 +233,9 @@ func attachUsage(inv Snapshot, in *usage.Input, now time.Time, firstSeen map[str
 			return CLICell{State: CLICellScanning}
 		}
 		r := read(row, cli)
+		if r.unread {
+			return CLICell{State: CLICellUnmeasurable, Reason: LogsUnread, Partial: true}
+		}
 		if r.pending == NoLogsScanned {
 			return CLICell{State: CLICellUnmeasurable, Reason: NoLogsScanned}
 		}

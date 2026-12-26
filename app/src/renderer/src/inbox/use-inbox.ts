@@ -155,7 +155,7 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
   const unseen = activity.data && missingSessions(activity.data)
   const problems = [...new Set([...problemsOf(loadout), ...files.flatMap((f) => f.problems), ...(unseen ? [unseen] : []), ...(storage.data?.problems ?? [])])]
   const unread = (kind: 'skill' | 'agent' | 'hook') => Object.values(rows?.unreadable ?? {}).some((kinds) => kinds.includes(kind))
-  const noLogs = logs || scanFailed
+  const noLogs = logs || scanFailed || (loadout.usage?.unreadable ?? []).length > 0
   const items = loadError !== null || unread('skill') || unread('agent')
   // Claude Code at a permission prompt looks like a long tool run, so a session the core cannot place may be waiting.
   // A Codex process with no thread yet, whose id is then its pid, is not.

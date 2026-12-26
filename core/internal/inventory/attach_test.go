@@ -194,3 +194,32 @@ func TestFilterCountsWithoutCells(t *testing.T) {
 		t.Errorf("counts = %+v", got)
 	}
 }
+
+// A zero is not "never ran" while a log that could not be read may hold the use.
+func TestCellsWhenALogCouldNotBeRead(t *testing.T) {
+	f := newCellsFixture(t)
+	in := &usage.Input{State: "ready", Totals: f.totals(), Windows: f.windows(), Unreadable: []usage.CLI{usage.Claude}}
+	inv := AttachUsage(f.inventory, in, f.now)
+	if got := cellOf(inv, "only-claude", Claude, Claude); !reflect.DeepEqual(got, Unmeasurable(LogsUnread)) {
+		t.Errorf("only-claude = %+v", got)
+	}
+	if got := cellOf(inv, "both", Claude, Claude); got.State != StateCounted || got.Runs != 3 {
+		t.Errorf("a use that was read = %+v", got)
+	}
+	if got := cellOf(inv, "both", Codex, Codex); got.State != StateCounted || got.Runs != 0 {
+		t.Errorf("the other CLI = %+v", got)
+	}
+	if got := cellOf(inv, "fresh", Claude, Claude); got.State != StatePending {
+		t.Errorf("fresh = %+v", got)
+	}
+	row := FilterRow{Key: "x", CLI: Claude, Cells: &Cells{Claude: Unmeasurable(LogsUnread), Codex: Counted(0, nil, nil)}}
+	if got := FilterCountsOfRows([]FilterRow{row}); got.NeverRan != 0 {
+		t.Errorf("counts = %+v", got)
+	}
+	noLogs := f.windows()
+	noLogs.Claude = usage.LogWindow{}
+	in.Windows = noLogs
+	if got := cellOf(AttachUsage(f.inventory, in, f.now), "only-claude", Claude, Claude); !reflect.DeepEqual(got, Unmeasurable(LogsUnread)) {
+		t.Errorf("no log could be read = %+v", got)
+	}
+}

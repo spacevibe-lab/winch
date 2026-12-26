@@ -21,7 +21,8 @@ func HookFilterRow(h Hook) FilterRow {
 }
 
 // FilterCountsOf counts items and hooks for the filter chips. Rows are deduplicated by key, so a skill in
-// both CLIs counts once. NeverRan: it ran in no CLI that logs it, and at least one CLI counted it; a dead hook
+// both CLIs counts once. NeverRan: it ran in no CLI that logs it, at least one CLI counted it, and no
+// CLI that has it has a log that could not be read; a dead hook
 // is counted only under Dead.
 func FilterCountsOf(items []Item, hooks []Hook) FilterCounts {
 	rows := make([]FilterRow, 0, len(items)+len(hooks))
@@ -80,6 +81,9 @@ func FilterCountsOfRows(rows []FilterRow) FilterCounts {
 			if cell.State == StateCounted {
 				counted++
 				allZero = allZero && cell.Runs == 0
+			}
+			if cell.State == StateUnmeasurable && cell.Reason == LogsUnread {
+				allZero = false
 			}
 		}
 		if !g.dead && counted > 0 && allZero {

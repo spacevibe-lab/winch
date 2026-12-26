@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"winch.spacevibe.dev/core/internal/config"
 	"winch.spacevibe.dev/core/internal/coreerr"
@@ -410,8 +411,136 @@ func TestUnreadableLogFolder(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(closed, 0o755) })
 	res := scan(t, h)
-	want := closed + " could not be read, so the session logs in it are not counted."
+	want := closed + " could not be read, so new use in its session logs is not counted."
 	if res.Sessions.Claude != 1 || !slices.Equal(res.Problems, []string{want}) || !slices.Equal(res.Unreadable, []CLI{Claude}) {
 		t.Errorf("sessions %+v, problems %q, unreadable %v", res.Sessions, res.Problems, res.Unreadable)
+	}
+}
+
+func skillLine(day, name string) string {
+	return `{"type":"assistant","timestamp":"` + day + `T10:00:00Z","message":{"content":[{"type":"tool_use","name":"Skill","input":{"skill":"` + name + `"}}]}}` + "\n"
+}
+
+// Claude Code deletes its logs after 30 days. What they said still counts, also after a restart and a later parser.
+func TestDeletedLogStillCounts(t *testing.T) {
+	h := newTempHome(t)
+	old := h.write(".claude/projects/p/old.jsonl", skillLine("2026-09-01", "tdd"))
+	h.write(".claude/projects/p/new.jsonl", skillLine("2026-10-01", "foo"))
+	before := scan(t, h)
+	if err := os.Remove(old); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if after := scan(t, h); !reflect.DeepEqual(after, before) {
+			t.Fatalf("after the log went:\n%+v\nbefore:\n%+v", after, before)
+		}
+	}
+	data := h.roots().Data
+	cache := loadCache(data)
+	entry := cache[old]
+	entry.V = ScanVersion - 1
+	cache[old] = entry
+	saveCache(cache, data)
+	if after := scan(t, h); after.Totals.Claude.Skill["tdd"].Sessions != 1 {
+		t.Errorf("a record of an older parser was dropped: %+v", after.Totals.Claude.Skill)
+	}
+	// The log comes back, with more in it: it counts once.
+	h.write(".claude/projects/p/old.jsonl", skillLine("2026-09-01", "tdd")+skillLine("2026-09-02", "tdd"))
+	if back := scan(t, h); back.Totals.Claude.Skill["tdd"].Sessions != 1 || back.Files != 2 || back.Windows.Claude.Files != 2 {
+		t.Errorf("a log that came back: %+v", back)
+	}
+}
+
+// A log that only moved or was compressed is one log, and one of another root is not of this one.
+func TestMovedLogCountsOnce(t *testing.T) {
+	hook := attach("2026-10-01", map[string]any{"type": "hook_success", "hookEvent": "Stop", "command": "c"}) + "\n"
+	h := newTempHome(t)
+	from := h.write(".claude/projects/p/s1.jsonl", hook)
+	plain := h.write(".codex/sessions/2026/rollout-a.jsonl", codexCall("2026-10-01", "foo"))
+	scan(t, h)
+	if err := os.Rename(filepath.Dir(from), h.path(".claude/projects/renamed")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(plain); err != nil {
+		t.Fatal(err)
+	}
+	h.write(".codex/sessions/2026/rollout-a.jsonl.zst", zstdRawFrame([]byte(codexCall("2026-10-01", "foo"))))
+	r := scan(t, h)
+	if hk, _ := hookOf(r, "Stop", "c"); hk.Runs != 1 || r.Files != 2 || r.Sessions != (Sessions{Claude: 1, Codex: 1}) {
+		t.Errorf("runs %d, files %d, sessions %+v", hk.Runs, r.Files, r.Sessions)
+	}
+
+	data := h.roots().Data
+	cache := loadCache(data)
+	other := "/elsewhere/projects/p/x.jsonl"
+	cache[other] = cachedFile{V: ScanVersion, Stamp: "1:2", CLI: Claude, Session: "x", Rec: newFileRecord()}
+	saveCache(cache, data)
+	if r = scan(t, h); r.Sessions.Claude != 1 {
+		t.Errorf("a log of another root counted: %+v", r.Sessions)
+	}
+	if _, ok := loadCache(data)[other]; !ok {
+		t.Error("the record of another root was dropped")
+	}
+}
+
+// A log that cannot be read names itself and its CLI, and what an earlier scan read of it still counts.
+func TestUnreadableLog(t *testing.T) {
+	h := newTempHome(t)
+	zst := h.write(".codex/sessions/2026/rollout-a.jsonl.zst", zstdRawFrame([]byte(codexCall("2026-10-01", "foo"))))
+	if r := scan(t, h); len(r.Unreadable) != 0 || len(r.Problems) != 0 {
+		t.Fatalf("a readable log: %+v", r)
+	}
+	h.write(".codex/sessions/2026/rollout-a.jsonl.zst", "not zstd at all")
+	r := scan(t, h)
+	want := zst + " could not be read, so new use in it is not counted."
+	if !slices.Equal(r.Unreadable, []CLI{Codex}) || !slices.Equal(r.Problems, []string{want}) {
+		t.Errorf("unreadable %v, problems %q", r.Unreadable, r.Problems)
+	}
+	if r.Totals.Codex.Skill["foo"].Sessions != 1 || r.Files != 1 {
+		t.Errorf("foo %+v, files %d", r.Totals.Codex.Skill["foo"], r.Files)
+	}
+	h.write(".codex/sessions/2026/rollout-b.jsonl.zst", "not zstd either")
+	r = scan(t, h)
+	want = h.roots().Codex.Logs + " holds 2 session logs that could not be read, so new use in them is not counted."
+	if !slices.Equal(r.Problems, []string{want}) || r.Files != 2 {
+		t.Errorf("problems %q, files %d", r.Problems, r.Files)
+	}
+}
+
+// A moved log that was put back by hand, written again and then deleted counts as last read, not as archived.
+func TestDeletedLogBeatsItsOlderArchive(t *testing.T) {
+	h := newTempHome(t)
+	path := h.write(".claude/projects/p/s.jsonl", skillLine("2026-10-01", "tdd"))
+	s := NewScanner(h.roots())
+	noTokens := func(context.Context, string, CLI) ([]ModelTokens, bool, error) { return nil, true, nil }
+	records, err := s.ArchiveRecords(t.Context(), []LogRef{{path, Claude}}, noTokens, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := AddToArchive(h.roots().Data, records); err != nil {
+		t.Fatal(err)
+	}
+	h.write(".claude/projects/p/s.jsonl", skillLine("2026-10-01", "tdd")+skillLine("2026-10-09", "foo"))
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	scan(t, h)
+	// Renamed, the log itself stands for that reading.
+	renamed := h.path(".claude/projects/q")
+	if err := os.Rename(filepath.Dir(path), renamed); err != nil {
+		t.Fatal(err)
+	}
+	if kept := keptRecords(loadCache(h.roots().Data), map[string]cachedFile{}, map[string]cachedFile{filepath.Join(renamed, "s.jsonl"): loadCache(h.roots().Data)[path]}); len(kept) != 0 {
+		t.Errorf("kept beside the renamed log: %+v", kept)
+	}
+	if err := os.RemoveAll(renamed); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		r := scan(t, h)
+		if r.Totals.Claude.Skill["foo"].Sessions != 1 || r.Totals.Claude.Skill["tdd"].Sessions != 1 || r.Files != 1 || r.Sessions.Claude != 1 {
+			t.Fatalf("%+v, files %d", r.Totals.Claude.Skill, r.Files)
+		}
 	}
 }

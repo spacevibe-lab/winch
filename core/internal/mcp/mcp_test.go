@@ -410,6 +410,12 @@ func TestLastUsedOfOneName(t *testing.T) {
 	if solo := rows[2].Cells; solo["codex"].Note == "" || solo["claude"].Note != "" {
 		t.Errorf("only the fresh copy is new: %+v", solo)
 	}
+	result.Unreadable = []usage.CLI{usage.Claude, usage.Codex}
+	unread := build()
+	if solo := unread[2].Cells; solo["claude"].Use != "unmeasurable" || !solo["claude"].Partial || solo["codex"].Note == "" || unread[0].Cells["claude"].Use != "counted" {
+		t.Errorf("a log could not be read: %+v", unread)
+	}
+	result.Unreadable = nil
 	h.write(".claude/settings.json", `{"enabledMcpjsonServers":["db"]}`)
 	for _, row := range build()[:2] {
 		if row.Cells["claude"].Use != "unmeasurable" {

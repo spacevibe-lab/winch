@@ -34,6 +34,7 @@ func TestCLICellWireShapes(t *testing.T) {
 			Week: []HookDayCount{{Day: "2026-10-31", Runs: 3, Errors: 1}, {Day: "2026-11-01", Runs: 4, Errors: 1}}},
 			`{"state":"counted","runs":7,"errors":2,"errorsLast7Days":2,"last7Days":[{"day":"2026-10-31","runs":3,"errors":1},{"day":"2026-11-01","runs":4,"errors":1}],"last":"2026-11-01"}`},
 		{CLICell{State: CLICellUnmeasurable, Reason: CodexHooksReason}, `{"state":"unmeasurable","reason":"Codex does not log hook runs"}`},
+		{CLICell{State: CLICellUnmeasurable, Reason: LogsUnread, Partial: true}, `{"state":"unmeasurable","reason":"Some session logs could not be read","partial":true}`},
 		{CLICell{State: CLICellScanning}, `{"state":"scanning"}`},
 		{CLICell{State: CLICellMissing}, `{"state":"missing"}`},
 		{CLICell{State: CLICellUnknown}, `{"state":"unknown"}`},
