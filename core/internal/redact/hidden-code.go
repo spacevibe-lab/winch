@@ -62,14 +62,15 @@ func (m *masked) mask(spans []span) {
 const hiddenCode = "⟨…⟩"
 
 // ShownCommand is Command for a person who reads what a command does. Where something that may run was masked with a
-// credential, hiddenCode follows the mark, and hidesCode says so. In doubt it is there: a credential that holds such a
-// character looks the same as code when it stands in a script of an inner shell.
+// credential, hiddenCode follows the mark, and hidesCode says so. In doubt it is there, also for a password that only holds
+// such a character.
 func ShownCommand(text string) (shown string, hidesCode bool) {
 	m := maskCommand(text)
+	quoted := quotedData(text)
 	var b strings.Builder
 	last := 0
 	for _, k := range m.marks {
-		if !mayRun(text, k.hidden) {
+		if !mayRun(text, k.hidden, quoted) {
 			continue
 		}
 		end := k.at + len(Mark)
@@ -83,57 +84,62 @@ func ShownCommand(text string) (shown string, hidesCode bool) {
 	return b.String() + m.text[last:], true
 }
 
-// innerShell is a program that may run an argument or its input as a command, so that quotes around code do not stop it.
-var innerShell = regexp.MustCompile(`(?:^|[\s/;|&("'` + "`" + `])(?:(?:ba|z|da|k|c|tc|fi|a|r|s|mo)?sh|eval|su|trap|xargs|watch|parallel|tmux|screen|env|script|flock|source|entr)(?:[\s"'<;|&)]|$)|\s-[A-Za-z]*c[\s"']`)
+// sender is a program that only sends its arguments; plain is a command without what makes quotes hard to follow.
+var (
+	sender        = regexp.MustCompile(`^\s*(?:curl|wget|https?)\s`)
+	notPlain      = regexp.MustCompile("[\n`|]|\\$[({']")
+	joinedStreams = regexp.MustCompile(`^>&\d`)
+)
 
-// mayRun says whether a shell may run something in this part of a command.
-func mayRun(text string, part span) bool {
-	before := text[:part.from]
-	// Behind these the quotes counted here can be wrong: a comment or a heredoc may hold one, a substitution starts anew.
-	unsure := innerShell.MatchString(text) || strings.Contains(text[:part.to], "$'") ||
-		strings.ContainsAny(before, "\n`") || strings.Contains(before, "$(") || strings.Contains(before, "<<")
+// quotedData says for each byte whether it is surely only text: escaped or in quotes, in a plain command of a sender. Any other
+// program may run what it is given (sh -c, ssh, perl -e, a variable that holds a command), so for those it is nil.
+func quotedData(text string) []bool {
+	if !sender.MatchString(text) || notPlain.MatchString(text) {
+		return nil
+	}
+	out := make([]bool, len(text))
 	var quote byte
-	for i := 0; i < part.to; i++ {
-		c, rest, active := text[i], text[i:], quote == 0
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		out[i] = quote != 0
 		switch {
 		case c == '\\' && quote != '\'':
-			i++
-			if i >= part.to {
-				return false
+			if i++; i < len(text) {
+				out[i] = true
 			}
-			c, rest, active = text[i], text[i:], false
-		case c == '"' && quote != '\'', c == '\'' && quote != '"':
-			if quote == 0 {
-				quote = c
-			} else {
-				quote = 0
-			}
-			continue
-		case quote == '"':
-			active = c == '`' || c == '$'
+		case quote == 0 && (c == '"' || c == '\''):
+			quote = c
+		case c == quote:
+			quote = 0
+		case quote == 0 && (c == ';' || c == '&' && !(i > 0 && joinedStreams.MatchString(text[i-1:min(i+2, len(text))]))):
+			return nil // another command follows
 		}
-		if i < part.from || !active && !unsure {
+	}
+	return out
+}
+
+// mayRun says whether a shell may run something in this part of a command.
+func mayRun(text string, part span, quoted []bool) bool {
+	// An operator at the end hides nothing: what runs next stands behind the mark.
+	end := part.from + len(strings.TrimRight(text[part.from:part.to], ";|&<>)\n\"'"))
+	for i := part.from; i < part.to; i++ {
+		if quoted != nil && quoted[i] {
 			continue
 		}
-		switch c {
+		switch text[i] {
 		case '`':
 			return true
 		case '$':
-			if strings.HasPrefix(rest, "$(") {
+			if strings.HasPrefix(text[i:], "$(") {
 				return true
 			}
-		case ';', '|', '&', '<', '>', '\n':
-			if joinedStreams.MatchString(rest) { // 2>&1 runs nothing
+		case ';', '|', '&', '<', '>', ')', '\n':
+			if joinedStreams.MatchString(text[i:min(i+3, len(text))]) { // 2>&1 runs nothing
 				i += 2
-				continue
-			}
-			// An operator at the end hides nothing: what runs next stands behind the mark.
-			if strings.Trim(text[i:part.to], ";|&<>\n\"'") != "" {
+			} else if i < end {
 				return true
 			}
 		}
 	}
 	return false
 }
-
-var joinedStreams = regexp.MustCompile(`^>&\d`)

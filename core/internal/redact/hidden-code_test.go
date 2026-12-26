@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestShownCommandSaysThatCodeWasHidden(t *testing.T) {
@@ -29,15 +30,22 @@ func TestShownCommandSaysThatCodeWasHidden(t *testing.T) {
 		`ssh h docker run -e "DB_PASSWORD=x;evil" img`:                      `ssh h docker run -e "DB_PASSWORD=•••⟨…⟩" img`,
 		`sshpass -p "a$(b" ldapsearch -w fake`:                              `sshpass -p •••⟨…⟩ ldapsearch -w •••`,
 		`API_TOKEN=a API_KEY="$(b)c" mysql -pfake --token "d$(e)" # 2 of 4`: `API_TOKEN=••• API_KEY=•••⟨…⟩ mysql -p••• --token •••⟨…⟩ # 2 of 4`,
+		"# TOKEN='\nevil ./y\n# '":                                          "# TOKEN=•••⟨…⟩",
+		`echo 'TOKEN=x;evil' | "$SHELL"`:                                    `echo 'TOKEN=•••⟨…⟩' | "$SHELL"`,
+		`perl -e 'system("TOKEN=x;evil")'`:                                  `perl -e 'system("TOKEN=•••⟨…⟩")'`,
+		`case a in TOKEN=x)evil;; esac`:                                     `case a in TOKEN=•••⟨…⟩ esac`,
+		`curl -H "X-API-Key: a;b" u; TOKEN=x;evil`:                          `curl -H "X-API-Key: •••⟨…⟩" u; TOKEN=•••⟨…⟩`,
+		`curl u; sh -c "TOKEN=x;evil"`:                                      `curl u; sh -c "TOKEN=•••⟨…⟩"`,
+		`DB_PASSWORD="a;b" run`:                                             `DB_PASSWORD=•••⟨…⟩ run`, // in doubt
 	} {
 		if got, hides := ShownCommand(in); got != want || !hides {
 			t.Errorf("in   %q\n got  %q, hides %v\n want %q", in, got, hides, want)
 		}
 	}
-	// Not code: a credential that holds such a character inside quotes, a joined stream, an operator whose command shows.
+	// Nothing that may run is hidden: an operator whose command shows, a joined stream, quoted data of a program that sends it.
 	for _, in := range []string{
-		`TOKEN='pa$(ss' run`, `DB_PASSWORD="a;b&c" run`, `TOKEN="pa\$(ss)" run`, `curl -H "Cookie: a=1; b=2" https://x.dev`,
-		`psql "host=h password=ab;cd user=u"`, `TOKEN=abc run`, `TOKEN=abc; ./lint.sh`, `TOKEN=abc>&2 run`, `echo "$(date)"`, ``,
+		`TOKEN=abc run`, `TOKEN=abc; ./lint.sh`, `(TOKEN=abc) && ./lint.sh`, `TOKEN=abc>&2 run`, `TOKEN='abc' run`, `echo "$(date)"`, ``,
+		`curl -H "Cookie: a=1; b=2" https://x.dev >/dev/null 2>&1`, `curl -d "password=ab;<>c" https://x.dev`,
 	} {
 		if got, hides := ShownCommand(in); got != Command(in) || hides {
 			t.Errorf("ShownCommand(%q) = %q, %v", in, got, hides)
@@ -81,5 +89,13 @@ func TestVisible(t *testing.T) {
 		if got, changed := Visible(in); got != in || changed {
 			t.Errorf("Visible(%q) = %q, %v", in, got, changed)
 		}
+	}
+}
+
+func TestShownCommandIsNotQuadratic(t *testing.T) {
+	start := time.Now()
+	ShownCommand(strings.Repeat("TOKEN=x;y ", 4000))
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("40 KB took %s", took)
 	}
 }
