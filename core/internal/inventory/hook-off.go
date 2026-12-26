@@ -1,11 +1,15 @@
 package inventory
 
 import (
+	"bytes"
+	"encoding/json"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
 
 	"winch.spacevibe.dev/core/internal/fsx"
+	"winch.spacevibe.dev/core/internal/hashes"
 	"winch.spacevibe.dev/core/internal/ojson"
 )
 
@@ -36,6 +40,7 @@ type HookOff struct {
 type hookPlace struct {
 	source         string
 	group, handler int
+	hash           string // codexHookHash
 }
 
 // Claude Code.
@@ -107,29 +112,73 @@ func codexHooksOff(hooks []Hook, global codexConfig, nearest ...codexConfig) {
 	inHooks, _ := table.Member("hooks")
 	state, _ := inHooks.Member("state")
 	complete = complete && global.reason == "" && global.doc.SkippedLines == 0
+	reviewed := map[string]bool{}
+	entries, _ := state.ObjectValue()
+	for _, entry := range entries {
+		if hash := trustedHash(entry.Value); hash != "" {
+			reviewed[hash] = true
+		}
+	}
 	for i := range hooks {
 		if hooks[i].off = all; all != nil {
 			continue
 		}
 		keys := codexStateKeys(hooks[i])
-		var trusted bool
+		var trusted, same bool
 		for _, key := range keys {
 			entry, _ := state.Member(key)
 			enabled, _ := entry.Member("enabled")
 			if on, ok := enabled.BoolValue(); ok && !on {
 				hooks[i].off = &HookOff{Why: OffHook, File: global.file}
 			}
-			hash, _ := entry.Member("trusted_hash")
-			if text, ok := hash.StringValue(); ok && text != "" {
+			if hash := trustedHash(entry); hash != "" {
 				trusted = true
+				same = same || hash == hooks[i].place.hash
 			}
 		}
-		// A hook that was edited since its review waits for another one. Codex sees that by its hash; that is not checked here,
-		// because a hash made another way than the installed Codex makes it would call a hook that runs off.
+		// The review of another hook does not count: when a hook goes, those behind it take its place, and Codex runs none of
+		// them until they are reviewed. Only a hash that is found at another place proves that. One found nowhere is a hook that
+		// was edited since, or a Codex that makes its hashes another way, and then a hook that runs must not be called off.
+		if trusted && !same && reviewed[hooks[i].place.hash] {
+			trusted = false
+		}
 		if hooks[i].off == nil && !trusted && complete && len(keys) > 0 {
 			hooks[i].off = &HookOff{Why: OffUntrusted, File: global.file}
 		}
 	}
+}
+
+func trustedHash(entry ojson.Value) string {
+	hash, _ := entry.Member("trusted_hash")
+	text, _ := hash.StringValue()
+	return text
+}
+
+// codexHookHash is the hash Codex 0.133 keeps of a hook it was told to trust: of its fields with the defaults filled in, as
+// JSON with sorted keys.
+func codexHookHash(h Hook, hook ojson.Value) string {
+	timeout := 600.0
+	if h.Timeout != nil {
+		timeout = *h.Timeout
+	}
+	handler := map[string]any{"type": "command", "command": h.Command, "timeout": timeout, "async": h.Async}
+	for _, name := range []string{"commandWindows", "statusMessage"} {
+		v, _ := hook.Member(name)
+		if text, ok := v.StringValue(); ok {
+			handler[name] = text
+		}
+	}
+	identity := map[string]any{"event_name": snakeCase(h.Event), "hooks": []any{handler}}
+	if h.Matcher != nil && h.Event != "UserPromptSubmit" && h.Event != "Stop" {
+		identity["matcher"] = *h.Matcher
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(identity) != nil {
+		return ""
+	}
+	return "sha256:" + hashes.SHA256Hex(bytes.TrimSuffix(b.Bytes(), []byte("\n")))
 }
 
 // codexHooksFeature is [features] hooks of one config.toml, codex_hooks in older ones; nil when it does not say.
@@ -155,7 +204,8 @@ func codexStateKeys(h Hook) []string {
 		if h.Owner != "user" {
 			return nil
 		}
-		sources = []string{h.File, fsx.RealPath(h.File)}
+		// Codex follows the links of its folder, and hooks.json can be a link itself.
+		sources = []string{h.File, filepath.Join(fsx.RealPath(filepath.Dir(h.File)), filepath.Base(h.File)), fsx.RealPath(h.File)}
 	}
 	var out []string
 	for _, source := range sources {

@@ -3,10 +3,12 @@ package inventory
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
 
+	"winch.spacevibe.dev/core/internal/ojson"
 	"winch.spacevibe.dev/core/internal/usage"
 )
 
@@ -103,6 +105,38 @@ func TestCodexHooksTurnedOffInOtherFiles(t *testing.T) {
 		"plugin-new":    "untrusted .codex/config.toml",
 		"plugin-inline": "", // what Codex calls it is not known, so nothing is said
 	}
+	if got := offOf(h); !reflect.DeepEqual(got, want) {
+		t.Errorf("off = %q, want %q", got, want)
+	}
+}
+
+// Codex keeps a review by the place of the hook, so the hooks behind one that was removed lose theirs.
+func TestCodexHookThatTookThePlaceOfAnother(t *testing.T) {
+	// The hash Codex 0.133 made of this hook: https://docs.rs/crate/sidekick/0.7.0/source/src/codex_trust.rs
+	const golden = "sha256:273d8f0f9cac71688dd7a0c3fd472fcfd010dfbb17758a4eb43b8b0777cff6ea"
+	hashOf := func(command string) string {
+		return codexHookHash(Hook{Event: "UserPromptSubmit", Command: command}, ojson.Value{})
+	}
+	if got := hashOf("sidekick hook"); got != golden {
+		t.Fatalf("hash = %s", got)
+	}
+	h := newTempHome(t)
+	link := h.write("dotfiles/hooks.json", `{"hooks": {"UserPromptSubmit": [{"hooks": [
+		{"type": "command", "command": "echo b"}, {"type": "command", "command": "echo c"}, {"type": "command", "command": "echo edited"}, {"type": "command", "command": "echo d"}]}]}}`)
+	h.write("codex/keep", "")
+	for from, to := range map[string]string{h.path(".codex"): h.path("codex"), h.path("codex/hooks.json"): link} {
+		if err := os.Symlink(to, from); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// a stood first when the hooks were reviewed.
+	config := ""
+	for i, hash := range []string{hashOf("echo a"), hashOf("echo b"), hashOf("echo before"), hashOf("echo d")} {
+		config += fmt.Sprintf("[hooks.state.\"%s:user_prompt_submit:0:%d\"]\ntrusted_hash = \"%s\"\n", h.path("codex/hooks.json"), i, hash)
+	}
+	h.write("codex/config.toml", config)
+	// c is reviewed nowhere under its own hash, which an edit would look like too, so nothing is said of it.
+	want := map[string]string{"b": "untrusted .codex/config.toml", "c": "", "edited": "", "d": ""}
 	if got := offOf(h); !reflect.DeepEqual(got, want) {
 		t.Errorf("off = %q, want %q", got, want)
 	}

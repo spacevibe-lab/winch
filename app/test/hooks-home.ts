@@ -1,7 +1,7 @@
 // The rows of the approved Hooks mock (HK1) the fixture home has no hook for: Codex only, a plugin's, an event Codex
 // lacks, a credential in a command.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { FixtureHome } from './fixture'
 
 // Hooks of Codex's config.toml: one that stands in hooks.json too, one of its own on an event Codex got later.
@@ -24,8 +24,10 @@ hooks = [{ type = "command", command = "~/.codex/save-notes.sh" }]
 
 // Codex runs a hook only after its review, which it keeps by the place the hook stands at.
 export function reviewCodexHooks(home: FixtureHome, file: string, places: string[]): void {
-  const state = places.map((at) => `\n[hooks.state.${JSON.stringify(`${join(home.dir, '.codex', file)}:${at}`)}]\ntrusted_hash = "sha256:0"\n`)
-  appendFileSync(join(home.dir, '.codex', 'config.toml'), state.join(''))
+  const config = join(home.dir, '.codex', 'config.toml')
+  const before = readFileSync(config, 'utf8')
+  const headers = places.map((at) => `[hooks.state.${JSON.stringify(`${resolve(home.dir, '.codex', file)}:${at}`)}]`)
+  appendFileSync(config, headers.filter((h) => !before.includes(h)).map((h) => `\n${h}\ntrusted_hash = "sha256:0"\n`).join(''))
 }
 
 export function addMockHooks(home: FixtureHome): void {

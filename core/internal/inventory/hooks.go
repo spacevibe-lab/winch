@@ -96,6 +96,9 @@ func parseHooks(config ojson.Value, cli CLI, owner *string, sourceFile string, p
 					Dead: dead, Paths: paths, Hash: hashes.HookHash(member.Key, command), File: sourceFile,
 					Scope: scopeOf(project), Project: project, place: &hookPlace{group: groupAt, handler: handlerAt},
 				})
+				if cli == Codex {
+					out[len(out)-1].place.hash = codexHookHash(out[len(out)-1], hook)
+				}
 			}
 		}
 	}

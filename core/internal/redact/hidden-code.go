@@ -62,33 +62,47 @@ func (m *masked) mask(spans []span) {
 const hiddenCode = "⟨…⟩"
 
 // ShownCommand is Command for a person who reads what a command does. Where something that may run was masked with a
-// credential, hiddenCode follows the mark, and hidesCode says so. In doubt it is there, also for a password that only holds
-// such a character.
+// credential, hiddenCode follows the mark, and hidesCode says so. It goes by the shell's operators and substitutions, and in
+// doubt it is there, also for a password that only holds such a character. A value without one that another part of the
+// command runs, as in TOKEN="evil now" sh -c '$TOKEN', shows as the mark alone.
 func ShownCommand(text string) (shown string, hidesCode bool) {
 	m := maskCommand(text)
 	quoted := quotedData(text)
 	var b strings.Builder
 	last := 0
 	for _, k := range m.marks {
-		if !mayRun(text, k.hidden, quoted) {
-			continue
-		}
 		end := k.at + len(Mark)
 		b.WriteString(m.text[last:end])
-		b.WriteString(hiddenCode)
 		last = end
+		runs := programName.MatchString(text[:k.hidden.from])
+		if operators := operatorsAtEnd(text, k.hidden); operators != "" && !runs {
+			b.WriteString(operators)
+		} else if runs || mayRun(text, k.hidden, quoted) {
+			b.WriteString(hiddenCode)
+			hidesCode = true
+		}
 	}
-	if last == 0 {
-		return m.text, false
+	return b.String() + m.text[last:], hidesCode
+}
+
+// operatorsAtEnd are the operators a value ends with, as in TOKEN=x; ./run, when nothing else in it could run. They belong to
+// the shell and not to the credential only where nothing before them quotes, escapes or comments.
+func operatorsAtEnd(text string, part span) string {
+	value := text[part.from:part.to]
+	bare := strings.TrimRight(value, ";|&)")
+	if strings.ContainsAny(text[:part.to], "'\"\\`#\n") || strings.ContainsAny(bare, ";|&<>()") {
+		return ""
 	}
-	return b.String() + m.text[last:], true
+	return value[len(bare):]
 }
 
 // sender is a program that only sends its arguments; plain is a command without what makes quotes hard to follow.
 var (
 	sender        = regexp.MustCompile(`^\s*(?:curl|wget|https?)\s`)
-	notPlain      = regexp.MustCompile("[\n`|]|\\$[({']")
+	notPlain      = regexp.MustCompile("[\n`|]|\\$[({']|[<>]\\(")
 	joinedStreams = regexp.MustCompile(`^>&\d`)
+	// programName is a variable whose value is a program to run, which is masked for the PASS in its name.
+	programName = regexp.MustCompile(`(?:ASKPASS|_COMMAND|_CMD|_PROGRAM|_HELPER)=["']?$`)
 )
 
 // quotedData says for each byte whether it is surely only text: escaped or in quotes, in a plain command of a sender. Any other
@@ -120,8 +134,6 @@ func quotedData(text string) []bool {
 
 // mayRun says whether a shell may run something in this part of a command.
 func mayRun(text string, part span, quoted []bool) bool {
-	// An operator at the end hides nothing: what runs next stands behind the mark.
-	end := part.from + len(strings.TrimRight(text[part.from:part.to], ";|&<>)\n\"'"))
 	for i := part.from; i < part.to; i++ {
 		if quoted != nil && quoted[i] {
 			continue
@@ -136,9 +148,9 @@ func mayRun(text string, part span, quoted []bool) bool {
 		case ';', '|', '&', '<', '>', ')', '\n':
 			if joinedStreams.MatchString(text[i:min(i+3, len(text))]) { // 2>&1 runs nothing
 				i += 2
-			} else if i < end {
-				return true
+				continue
 			}
+			return true
 		}
 	}
 	return false

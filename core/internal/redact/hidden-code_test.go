@@ -36,6 +36,10 @@ func TestShownCommandSaysThatCodeWasHidden(t *testing.T) {
 		`case a in TOKEN=x)evil;; esac`:                                     `case a in TOKEN=•••⟨…⟩ esac`,
 		`curl -H "X-API-Key: a;b" u; TOKEN=x;evil`:                          `curl -H "X-API-Key: •••⟨…⟩" u; TOKEN=•••⟨…⟩`,
 		`curl u; sh -c "TOKEN=x;evil"`:                                      `curl u; sh -c "TOKEN=•••⟨…⟩"`,
+		`curl -K <(sh -c "TOKEN=x;evil") u`:                                 `curl -K <(sh -c "TOKEN=•••⟨…⟩") u`,
+		`GIT_ASKPASS=/tmp/evil.sh; git pull`:                                `GIT_ASKPASS=•••⟨…⟩ git pull`,
+		`GIT_ASKPASS=/tmp/evil.sh git pull`:                                 `GIT_ASKPASS=•••⟨…⟩ git pull`,
+		`echo "a" TOKEN=x; evil`:                                            `echo "a" TOKEN=•••⟨…⟩ evil`,
 		`DB_PASSWORD="a;b" run`:                                             `DB_PASSWORD=•••⟨…⟩ run`, // in doubt
 	} {
 		if got, hides := ShownCommand(in); got != want || !hides {
@@ -44,7 +48,7 @@ func TestShownCommandSaysThatCodeWasHidden(t *testing.T) {
 	}
 	// Nothing that may run is hidden: an operator whose command shows, a joined stream, quoted data of a program that sends it.
 	for _, in := range []string{
-		`TOKEN=abc run`, `TOKEN=abc; ./lint.sh`, `(TOKEN=abc) && ./lint.sh`, `TOKEN=abc>&2 run`, `TOKEN='abc' run`, `echo "$(date)"`, ``,
+		`TOKEN=abc run`, `TOKEN=abc>&2 run`, `TOKEN='abc' run`, `echo "$(date)"`, ``,
 		`curl -H "Cookie: a=1; b=2" https://x.dev >/dev/null 2>&1`, `curl -d "password=ab;<>c" https://x.dev`,
 	} {
 		if got, hides := ShownCommand(in); got != Command(in) || hides {
@@ -97,5 +101,19 @@ func TestShownCommandIsNotQuadratic(t *testing.T) {
 	ShownCommand(strings.Repeat("TOKEN=x;y ", 4000))
 	if took := time.Since(start); took > 5*time.Second {
 		t.Errorf("40 KB took %s", took)
+	}
+}
+
+func TestShownCommandKeepsTheOperatorBehindACredential(t *testing.T) {
+	for in, want := range map[string]string{
+		`: API_KEY=x& evil --now`:   `: API_KEY=•••& evil --now`,
+		`echo TOKEN=x; evil --now`:  `echo TOKEN=•••; evil --now`,
+		`TOKEN=x|| evil`:            `TOKEN=•••|| evil`,
+		`(TOKEN=abc) && ./lint.sh`:  `(TOKEN=•••) && ./lint.sh`,
+		`TOKEN=x& PASSWORD=y; evil`: `TOKEN=•••& PASSWORD=•••; evil`,
+	} {
+		if got, hides := ShownCommand(in); got != want || hides {
+			t.Errorf("in   %q\n got  %q, hides %v\n want %q", in, got, hides, want)
+		}
 	}
 }

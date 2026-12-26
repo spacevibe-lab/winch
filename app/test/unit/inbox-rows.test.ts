@@ -44,6 +44,13 @@ describe('hooks of one missing script', () => {
     expect(jobHint(rows, 'control')).toBe('2 scripts missing')
   })
 
+  it('are not said to be called when their agent does not run them', () => {
+    const off = { ...deck[0], off: { why: 'hook', file: '/h/.codex/config.toml' } } as InventoryHook
+    const hooks = [deck[0], { ...off, id: 'off', key: 'off', event: 'Stop', hash: 'off' }]
+    const folders = [{ ...folder('codex'), path: '/h/.codex/hooks.json', realPath: '/h/.codex/hooks.json', kind: 'hook' as const }]
+    expect(find({ rows: { ...rowsWith(), hooks, folders, events: { codex: ['Start', 'Stop'] } } }).map((f) => f.why).sort()).toEqual(['Called on Start, but its script is missing', 'Does not run now, and its script is missing'])
+  })
+
   it('stay kept with their script, also one that calls it later, and not one whose own file went missing later', () => {
     const [row] = groupHooks(hooksOf(...deck.slice(0, 2)))
     const kept = [storedId(row)]

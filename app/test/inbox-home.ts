@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { editProcesses, noSessions } from './activity-home'
 import type { FixtureHome } from './fixture'
+import { reviewCodexHooks } from './hooks-home'
 import { writeClaudeLimits } from './limits-home'
 
 export function addFindings(home: FixtureHome): void {
@@ -41,10 +42,13 @@ export function addRepeatedHooks(home: FixtureHome, times = 2): void {
     config.hooks[event] = [...(config.hooks[event] ?? []), ...own]
   }
   writeFileSync(file, JSON.stringify(config, null, 2))
+  const places: Record<string, string> = { SessionStart: 'session_start', UserPromptSubmit: 'user_prompt_submit', PreToolUse: 'pre_tool_use', Stop: 'stop' }
+  reviewCodexHooks(home, file, EVENTS.flatMap((event) => config.hooks[event].map((_: unknown, i: number) => `${places[event]}:${i}:0`)))
   for (const project of ['spacevibe-api', 'spacevibe-bench']) {
     const dir = join(home.dir, 'work', project, '.codex')
     mkdirSync(dir, { recursive: true })
     const hooks = Object.fromEntries(['SessionStart', 'Stop'].map((event) => [event, [group(event, `sh '${join(dir, REPEATED)}'`)]]))
     writeFileSync(join(dir, 'hooks.json'), JSON.stringify({ hooks }))
+    reviewCodexHooks(home, join(dir, 'hooks.json'), ['session_start:0:0', 'stop:0:0'])
   }
 }

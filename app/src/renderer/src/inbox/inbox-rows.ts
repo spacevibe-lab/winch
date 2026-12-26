@@ -114,11 +114,13 @@ function hookFindings(rows: HookRow[]): Finding[] {
   const missing = dead.map((row): Finding => {
     const one = row.missingScripts.length === 1
     const script = scriptOf(row)
+    const holders = row.slots.filter(holds)
+    const idle = holders.length > 0 && holders.every((s) => s.off)
     return {
       ...base(row),
       id: `hook-script:${hash(row.key)}`,
       keep: plain(`hook-script:${hash(row.key)}`),
-      why: `Called ${eventText(row.event) || `on ${row.event}`}, but its ${one ? 'script is' : 'scripts are'} missing`,
+      why: idle ? `Does not run now, and its ${one ? 'script is' : 'scripts are'} missing` : `Called ${eventText(row.event) || `on ${row.event}`}, but its ${one ? 'script is' : 'scripts are'} missing`,
       state: { icon: 'missing', text: 'Missing', hint: one ? 'Its script is missing' : 'Its scripts are missing', tone: 'warn' },
       hook: row,
       script: names(`hook-files:${hash(script)}`, pathsOf.get(script)!, row.missingScripts),
