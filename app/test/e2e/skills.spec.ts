@@ -93,7 +93,7 @@ test('puts what an agent lacks first, the most used on top, and what is read-onl
   expect(await names('Missing in Codex')).toEqual(['ponytail', 'diagnosing-bugs', 'tdd', 'review-change', 'skill-creator'])
   expect(await names('In every agent')).toEqual(['impeccable', 'explain', 'kyant-kanban', 'webapp-testing'])
   expect(await names('From a project or plugin')).toEqual(['neon-postgres', 'bench-checklist'])
-  await expect(row('impeccable')).toContainText('87')
+  await expect(row('impeccable')).toContainText('118')
   await expect(row('impeccable')).toContainText('31')
 
   // The arrow keys follow the order on the page, across the groups.
@@ -102,53 +102,59 @@ test('puts what an agent lacks first, the most used on top, and what is read-onl
   await expect(row('impeccable')).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Escape')
 
-  await page.getByRole('button', { name: 'Sort by Agents, descending' }).click()
+  await page.getByRole('button', { name: 'Sort by Sessions, descending' }).click()
   expect((await names('In every agent'))[0]).toBe('webapp-testing')
 })
 
-test('has one column for five agents: the most used first, who lacks it still offered, the rest behind "+N"', async () => {
+const logos = (name: string) => row(name).locator('[role="img"]').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))
+// How far apart the logos of a row stand, in px.
+const steps = (name: string) => row(name).locator('[role="img"]').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().x)).map((x, i, xs) => (i ? x - xs[i - 1] : 0)).slice(1))
+
+test('has one column for five agents, in the same order in every row, that come apart under the pointer', async () => {
   const core = join(home.dir, 'five-agents-core')
   writeFileSync(core, fiveAgentsItems())
   chmodSync(core, 0o755)
   await open(core)
   await expect(page.getByText('Logs scanned just now')).toBeVisible()
-  const logos = (name: string) => row(name).locator('[role="img"]:visible').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))
-  expect(await logos('impeccable')).toEqual(['Cursor CLI: has it', 'Claude Code: has it', 'OpenCode: has it', 'Qwen Code: missing'])
-  await row('impeccable').getByText('+1', { exact: true }).hover()
-  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Codex31 sessions')
-  expect((await row('impeccable').getByText('+1', { exact: true }).boundingBox())!.x).toBeLessThan((await row('impeccable').getByRole('button', { name: 'Add impeccable to Qwen Code' }).boundingBox())!.x)
-  await row('impeccable').getByText('127', { exact: true }).hover()
-  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('127 sessions')
+  expect(await logos('impeccable')).toEqual(['Claude Code: has it', 'Codex: has it', 'OpenCode: has it', 'Cursor CLI: has it', 'Qwen Code: missing'])
+  expect(await logos('tdd')).toEqual(['Claude Code: has it', 'Codex: missing', 'OpenCode: has it', 'Cursor CLI: has it', 'Qwen Code: has it'])
   await shot('five-agents')
-  // No row is wider than its column, and the name keeps its room.
   for (const [width, height] of [[1280, 1024], [960, 600]]) {
     await page.setViewportSize({ width, height })
-    for (const option of await page.getByRole('option').all()) {
-      const cell = option.locator('> span').nth(1)
-      expect(await cell.evaluate((e) => Math.max(...[...e.children].map((c) => c.getBoundingClientRect().right)) <= e.getBoundingClientRect().right)).toBe(true)
-      expect((await option.locator('> span').first().boundingBox())!.width).toBeGreaterThan(200)
-    }
+    await page.mouse.move(5, 5)
+    await expect.poll(() => steps('impeccable')).toEqual([20, 20, 20, 20])
+    const figure = row('impeccable').getByText('319', { exact: true })
+    const before = await figure.boundingBox()
+    await row('impeccable').hover(NAME)
+    await expect.poll(() => steps('impeccable')).toEqual([30, 30, 30, 30])
+    expect(await steps('tdd')).toEqual([20, 20, 20, 20])
+    expect(await figure.boundingBox()).toEqual(before)
+    await shot(`five-agents-hover-${width}`)
+    // No row is wider than its column, and the name keeps its room.
+    const [strip, last] = [await row('impeccable').locator('> span').nth(1).boundingBox(), await row('impeccable').locator('[role="img"]').last().boundingBox()]
+    expect(last!.x + last!.width).toBeLessThanOrEqual(strip!.x + strip!.width)
+    expect((await row('impeccable').locator('> span').first().boundingBox())!.width).toBeGreaterThan(200)
   }
-  await shot('five-agents-small')
-  await expect(row('impeccable').getByText('+2', { exact: true })).toBeVisible()
+  await row('impeccable').getByText('319', { exact: true }).hover()
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('319 sessions: Claude Code 87, Codex 31, OpenCode 74, Cursor CLI 127')
 })
 
-test('keeps the logos of a row in place while the pointer is on them', async () => {
+test('keeps the logos of a row in place through a write', async () => {
   await open()
   await expect(page.getByText('Logs scanned just now')).toBeVisible()
-  const logos = () => row('explain').locator('[role="img"]').evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')))
   await row('explain').getByRole('button', { name: 'Remove explain from Claude Code' }).click()
   await expect(row('explain').getByRole('button', { name: 'Add explain to Claude Code' })).toBeVisible()
-  expect(await logos()).toEqual(['Claude Code: missing', 'Codex: has it']) // a second click must not land on Codex
+  expect(await logos('explain')).toEqual(['Claude Code: missing', 'Codex: has it']) // a second click must not land on Codex
   await page.mouse.move(5, 5)
-  await expect.poll(logos).toEqual(['Codex: has it', 'Claude Code: missing'])
+  await expect.poll(() => steps('explain')).toEqual([20])
+  expect(await logos('explain')).toEqual(['Claude Code: missing', 'Codex: has it'])
 })
 
 test('offers Add and Remove on the row under the pointer', async () => {
   await open()
   const remove = row('diagnosing-bugs').getByRole('button', { name: 'Remove diagnosing-bugs…' })
   const plus = row('diagnosing-bugs').getByRole('button', { name: 'Add diagnosing-bugs to Codex' }).locator('.lucide-plus').first()
-  await expect(plus).toBeVisible() // also before the pointer comes: what can be added must show
+  await expect(plus).toBeHidden()
   await expect(row('impeccable').locator('.lucide-plus').first()).toBeHidden()
   await expect(remove).toHaveCount(0)
   await row('diagnosing-bugs').hover({ position: { x: 100, y: 20 } })
@@ -168,7 +174,7 @@ test('says where a skill comes from and what its logos mean without a legend', a
   await expect(row('bench-checklist')).toContainText('spacevibe-bench · ')
   await expect(row('explain')).not.toContainText('Global')
   await row('explain').getByRole('button', { name: 'Remove explain from Codex' }).hover()
-  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Has it · Remove from Codex')
+  await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('6 sessions · Remove from Codex')
   await shot('logo-has')
   await row('tdd').getByRole('button', { name: 'Add tdd to Codex' }).hover()
   await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText('Missing · Add to Codex')
@@ -187,7 +193,7 @@ test('says where a skill comes from and what its logos mean without a legend', a
   // The narrowest window keeps the logos and the numbers.
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 960, height: 600 })
-  await expect(row('impeccable').getByText('87', { exact: true })).toBeVisible()
+  await expect(row('impeccable').getByText('118', { exact: true })).toBeVisible()
   await shot('narrow')
   await row('impeccable').click(NAME)
   await shot('narrow-selected')
@@ -237,13 +243,13 @@ test('a click on a lit logo removes, a click on it again copies, and each is und
   await open()
   const before = readFileSync(skillFile('claude', 'explain'))
   const lit = row('explain').getByRole('button', { name: 'Remove explain from Claude Code' })
-  const dashed = row('explain').getByRole('button', { name: 'Add explain to Claude Code' })
+  const missing = row('explain').getByRole('button', { name: 'Add explain to Claude Code' })
   await expect(lit.locator('svg').first()).toHaveCSS('color', 'rgb(217, 119, 87)')
   await lit.hover()
   await expect(page.getByText('Remove from Claude Code', { exact: true })).toBeVisible()
   await shot('remove-hover')
   await lit.click()
-  await expect(dashed).toBeVisible()
+  await expect(missing).toBeVisible()
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
   await expect(panel('explain')).toHaveCount(0) // the click is the logo's, not the row's
   expect(existsSync(skillFile('claude', 'explain'))).toBe(false)
@@ -254,11 +260,11 @@ test('a click on a lit logo removes, a click on it again copies, and each is und
 
   await page.mouse.move(0, 0)
   await lit.click()
-  await dashed.click()
+  await missing.click()
   await expect(lit).toBeVisible()
   expect(existsSync(skillFile('claude', 'explain'))).toBe(true)
   await toast('Added skill explain').getByRole('button', { name: 'Undo' }).click()
-  await expect(dashed).toBeVisible()
+  await expect(missing).toBeVisible()
   expect(existsSync(skillFile('claude', 'explain'))).toBe(false)
 })
 

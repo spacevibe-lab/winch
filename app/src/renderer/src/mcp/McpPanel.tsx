@@ -194,7 +194,7 @@ function AgentLine({ row, slot, projects, now, busy, names, onToggle, onEnabled 
     <li className="flex min-h-13 items-start gap-3 border-b py-2.5 last:border-b-0" data-agent={agent.id}>
       {/* A missing agent's line has its own Add button, so the logo is not a second stop for the Tab key. */}
       <span className="mt-0.5 flex">
-        {slot.state === 'notRead' ? <span className="size-6" /> : <AgentToggle slot={slot} item={row.name} busy={busy} tabbable={!copy} onToggle={onToggle} />}
+        <AgentToggle slot={slot} item={row.name} busy={busy} tabbable={!copy} onToggle={onToggle} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-center justify-between gap-3">
