@@ -165,7 +165,7 @@ The redesign of L21 to L38 replaces, once it ships, LP-R1's band shape, LP-R2's 
 | LP-A11 `node --test site/tests/*.test.mjs` passes with the facts test rewritten for the redesign (every band has a drawing and a line per CLI, no raw colour in a className, no figure twice). | LP-R13, LP-R9 |
 | LP-A12 At 320, 390, 768, 1024 and 1440 the built page matches the mock surface by surface (headless shots side by side), with no horizontal scroll; text contrast at least 4.5:1, links at least 24 px tall. | LP-R9 to LP-R15 |
 | LP-A13 `document.getAnimations()` is empty three seconds after load and after a full scroll; with reduced motion every figure reads its final value. | LP-R16 |
-| LP-A14 `AGENTS.md` names Space Grotesk as the one exception to "Inter is the only typeface", for `site/` only. | L32, L36 |
+| LP-A14 `AGENTS.md` names Space Grotesk as the one other bundled typeface beside Inter, for `site/` only. | L32, L36 |
 | LP-A15 At 1280 and 1440 a headless shot of the hero shows the window beside the render `skills-c-idle.png`, region by region; at 320, 390, 768 and 1024 the hero shows the list as before; no horizontal scroll at any of them; the facts test checks the window's description against its data. | LP-R17 |
 
 ## Traceability (W20)

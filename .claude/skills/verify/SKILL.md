@@ -21,7 +21,7 @@ Run everything in the background. No window on the owner's screen, no real confi
 | `core/` or `app/` | `scripts/test.sh` | exit 0, Vitest's `Tests N passed` and Playwright's `N passed`, each N above 0 |
 | the status line capture | `scripts/test-statusline.sh` | exit 0 and a `PASS:` line |
 | `site/` | `cd site && npm ci && npm run lint && npm run build && node --test tests/*.test.mjs` | exit 0 |
-| docs only | open each link you added; `git diff \| grep '^+' \| scripts/check-english.sh` | links resolve, exit 0 unless the line quotes the owner (B11, W20) |
+| docs only | open each link you added; after the commit, `git diff origin/main...HEAD \| grep '^+' \| scripts/check-english.sh` | links resolve, exit 0 unless the line quotes the owner (B11, W20) |
 
 - While fixing, run one test at a time (commands in [CLAUDE.md](../../../CLAUDE.md#running-one-test)), then `scripts/test.sh` once at the end. Playwright alone tests a stale `app/out` unless `npm run build` ran first (B2).
 - The core is a child process of the app, so a change in `core/` needs the app's tests too, not only `go test`.
@@ -38,9 +38,9 @@ tail -20 "$OUT.log"; ls "$OUT"   # <page key>.png, 1440x900
 
 - It builds the core and the app, writes a synthetic home, starts the real app hidden, opens each page and deletes the home. Without `SPACEVIBE_SHOT_SCREEN` it shoots every page.
 - Page keys: `inbox`, `hooks`, `rules`, `mcp`, `skills`, `subagents`, `limits`, `usage`, `activity`, `storage`, `agents`, `settings` ([`pages.ts`](../../../app/src/renderer/src/pages.ts)).
-- On Linux Electron needs a display: put `xvfb-run -a` before the script, here and for `scripts/test.sh`. `Missing X server or $DISPLAY` is that, not the change.
+- On Linux Electron needs a display: put `xvfb-run -a` before the script, here and for `scripts/test.sh` (`Missing X server or $DISPLAY`). Run the tests as a normal user: root can read every file, so the tests of unreadable files fail for it.
 - Open each PNG yourself and compare it with the page's decision in the [equipment pages spec](../../../docs/specs/2026-12-22-equipment-pages.md).
-- A shot shows a page as it opens. A panel, a dialog, hover, focus, a toast, or an empty, failed or loading state needs `scripts/ui-review.sh <page> <new empty folder>`, which draws every state listed in `app/test/ui-review/<page>.states.ts`. A visible change also goes through the [`ui-review` skill](../ui-review/SKILL.md) before the owner's eye.
+- A shot shows a page as it opens. A panel, a dialog, hover, focus, a toast, or an empty, failed or loading state needs `scripts/ui-review.sh <page> <new empty folder>`, which draws every state registered for the page in [`states.ts`](../../../app/test/ui-review/states.ts). A visible change also goes through the [`ui-review` skill](../ui-review/SKILL.md) before the owner's eye.
 - What a click does is proven by a Playwright test in `app/test/e2e`, not by a picture. Motion, speed and the real macOS window are proven by neither: say so in the report.
 
 ## 3. Ask the core directly
@@ -71,6 +71,6 @@ scripts/dev-fixture.sh --prepare   # builds the core, keeps the synthetic home, 
 
 - Per check: the command, pass or fail, what the picture or JSON showed, and what nothing here could prove.
 - Three fix rounds still failing → stop and report what was tried.
-- Do not edit the checks that judge this change (tests, goldens, approved pictures, this skill) to make it pass. A test whose expected behavior the change means to alter is updated in the same pull request and named there; a wrong check is fixed in its own change.
+- Do not edit the checks that judge this change (tests, goldens, approved pictures, this skill) to make it pass. The one exception: when the task or a cited decision asks for the new behavior, its test is updated in the same pull request, which names the old and the new expectation. Never the frozen goldens (SV5). A wrong check is fixed in its own change, named to the owner.
 - Pictures stay out of git, except the approved ones `ui-review.sh --approve` keeps after the owner's yes. Delete your output folder unless the report links to it.
 - Commit trailer: `Verified: <what ran>`, e.g. `Verified: scripts/test.sh + shots skills,rules`.
