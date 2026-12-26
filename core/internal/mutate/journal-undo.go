@@ -34,6 +34,7 @@ func (tx *Tx) RecordMutation(label string, ops []Op) (Entry, error) {
 // RollbackFailureMessage error (500) with cause kept behind it (G-fix.9; Swift dropped the original error).
 func (tx *Tx) afterRollback(ops []Op, cause error) error {
 	if failures := tx.rollbackMutation(ops); failures != nil {
+		tx.broken = true
 		return chain(coreerr.NewStatus(RollbackFailureMessage, coreerr.StatusInternalFailure), errors.Join(cause, failures))
 	}
 	return cause
@@ -51,6 +52,7 @@ func (tx *Tx) rollbackMutation(ops []Op) error {
 			failures = append(failures, err)
 		}
 	}
+	tx.dropEmptied()
 	return errors.Join(failures...)
 }
 
@@ -108,6 +110,9 @@ func (tx *Tx) Undo(id string) (string, error) {
 	}
 	entry := all[index]
 	if entry.Undone {
+		if tx.finished[id] {
+			return entry.Label, nil // the recovery of this same call ended the Undo a dead core had begun
+		}
 		return "", fail("This was already undone.", coreerr.StatusConflict)
 	}
 	for _, op := range entry.Ops {
@@ -121,6 +126,10 @@ func (tx *Tx) Undo(id string) (string, error) {
 		if err := guard.checkOp(op); err != nil {
 			return "", err
 		}
+	}
+
+	if err := tx.intendUndo(entry); err != nil {
+		return "", err
 	}
 
 	var rollbacks []putBack
@@ -170,10 +179,12 @@ func (tx *Tx) Undo(id string) (string, error) {
 			}
 		}
 		if len(failures) > 0 {
+			tx.broken = true
 			return "", chain(coreerr.NewStatus(PartlyUndoneMessage, coreerr.StatusInternalFailure), errors.Join(append([]error{err}, failures...)...))
 		}
 		return "", err
 	}
+	tx.dropEmptied()
 	return entry.Label, nil
 }
 
@@ -290,11 +301,19 @@ func (tx *Tx) undoOp(op Op) (putBack, error) {
 }
 
 // undoFileEdit puts the old bytes of an edit back, only if the file still holds what the edit wrote.
-func (tx *Tx) undoFileEdit(op Op) (putBack, error) {
+func (tx *Tx) undoFileEdit(op Op) (back putBack, err error) {
 	file, err := opField(op, "file")
 	if err != nil {
 		return nil, err
 	}
+	err = tx.withFileLock(file, func() error {
+		back, err = tx.undoFileEditLocked(op, file)
+		return err
+	})
+	return back, err
+}
+
+func (tx *Tx) undoFileEditLocked(op Op, file string) (putBack, error) {
 	after, err := opField(op, "after")
 	if err != nil {
 		return nil, err
@@ -337,7 +356,16 @@ func (tx *Tx) undoFileEdit(op Op) (putBack, error) {
 	if err != nil {
 		return nil, err
 	}
-	return func() error { return fsx.AtomicWrite(file, now, mode, fsx.AtomicWriteOptions{}) }, nil
+	return func() error {
+		return tx.withFileLock(file, func() error {
+			return fsx.AtomicWrite(file, now, mode, fsx.AtomicWriteOptions{BeforeRename: func() error {
+				if !fsx.UnchangedSince(file, old) {
+					return fail(file+" changed while Winch was undoing, so it was left alone.", coreerr.StatusConflict)
+				}
+				return nil
+			}})
+		})
+	}, nil
 }
 
 // existsAgain refuses to put a file back where there is one: often a copy made since, whose own Undo clears the place.

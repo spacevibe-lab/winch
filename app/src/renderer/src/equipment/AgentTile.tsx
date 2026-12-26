@@ -1,8 +1,9 @@
+import type { CSSProperties } from 'react'
 import { Clock, Link2, Minus, Plus } from 'lucide-react'
 import { cn } from 'cn'
 import { AgentMark } from '@/components/agent-mark'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { holds, type Slot } from './item-rows'
+import { holds, logoPlaces, type Slot } from './item-rows'
 
 // What the logo needs of a slot; the Hooks page has slots of its own. `title` replaces the words for the state, and
 // `hint` is said after "Add to <agent>".
@@ -24,25 +25,23 @@ export function slotTitle(slot: TileSlot): string {
   }
 }
 
-// One agent's logo: in its own colour when it has the item, grey when not, empty when Winch cannot say. The frame, filled
-// or dashed, means a click does something; "?" keeps a dashed one.
+// One agent's logo: bright on a filled square when it has the item, dim when not (LB9), "?" when Winch cannot say, and a
+// short line where it does not look.
 export function AgentTile({ slot, className }: { slot: TileSlot; className?: string }) {
-  if (slot.state === 'notRead') return <span className={cn('size-6', className)} role="img" aria-label={slotTitle(slot)} />
   const has = holds(slot)
-  // A `look` is a state (turned off, waiting), so its solid outline stays also where a click does nothing.
-  const framed = slot.toggle.does !== 'none' || slot.state === 'unknown'
   return (
     <span
       role="img"
       aria-label={slotTitle(slot)}
       className={cn(
         'relative grid size-6 shrink-0 place-items-center rounded-md',
-        has ? 'text-foreground' : slot.state === 'unknown' ? 'text-muted-foreground' : 'text-muted-foreground/60',
-        slot.look ? 'border border-tile-line' : framed && (has ? 'bg-tile' : 'border border-dashed border-tile-line'),
+        has ? 'text-foreground' : slot.state === 'missing' ? 'text-muted-foreground/60' : 'text-muted-foreground',
+        // A `look` (turned off, waiting) has the item, but it does not run: an outline in place of the fill.
+        slot.look ? 'border border-tile-line bg-logo-missing' : has ? 'bg-logo' : 'bg-logo-missing group-hover/row:bg-logo-missing-hover group-aria-selected/row:bg-logo-missing-hover',
         className,
       )}
     >
-      {slot.state === 'unknown' ? <span aria-hidden>?</span> : <AgentMark id={slot.agent.id} name={slot.agent.name} plain={!has} />}
+      {slot.state === 'unknown' ? <span aria-hidden>?</span> : slot.state === 'notRead' ? <span className="h-px w-2 bg-muted-foreground" /> : <AgentMark id={slot.agent.id} name={slot.agent.name} plain={!has} />}
       {slot.look === 'waiting' && (
         <span className="absolute -right-0.5 -bottom-0.5 grid size-3 place-items-center rounded-full bg-card text-foreground ring-1 ring-hover-line">
           <Clock className="size-2" strokeWidth={2.25} aria-hidden />
@@ -67,8 +66,8 @@ function hint({ toggle, alsoReads = [], copyDrops, hint: more }: TileSlot): stri
 
 // The logo as a switch, the one control every equipment page uses: a click gives the item to the agent or takes it away.
 // It turns into "+" or "−" under the pointer. `tabbable` is false in a list, where the detail panel is the keyboard path.
-// `state` says first what the logo means, on a page with no legend. With `invites`, a missing item's
-// logo carries a small "+" on its corner, and both light up while the pointer is on its row (a `group/row`).
+// `state` says first what the logo means, on a page with no legend. With `invites`, a missing item's logo lights up and
+// gets a small "+" on its corner while the pointer is on its row (a `group/row`).
 export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = false, state, invites = false, onToggle }: {
   slot: S
   item: string
@@ -79,7 +78,16 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
   onToggle: (slot: S) => void
 }) {
   const { agent, toggle } = slot
-  if (slot.state === 'notRead') return <AgentTile slot={slot} />
+  if (slot.state === 'notRead') {
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span className="size-6 shrink-0" />}>
+          <AgentTile slot={slot} />
+        </TooltipTrigger>
+        <TooltipContent>{slotTitle(slot)}</TooltipContent>
+      </Tooltip>
+    )
+  }
   if (toggle.does === 'none') {
     return (
       <Tooltip>
@@ -119,10 +127,10 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
       >
         <AgentTile
           slot={slot}
-          className={cn('group-hover/toggle:hidden', invites && adds && 'group-hover/row:border-solid group-hover/row:border-hover-line group-hover/row:bg-raised group-hover/row:text-foreground')}
+          className={cn('group-hover/toggle:hidden', invites && adds && 'group-hover/row:text-muted-foreground')}
         />
         {invites && adds && (
-          <span className="absolute -right-1 -bottom-1 grid size-3 place-items-center rounded-full bg-muted-foreground text-background group-hover/row:bg-foreground group-hover/toggle:hidden" aria-hidden>
+          <span className="absolute -right-0.5 -bottom-0.5 hidden size-3 place-items-center rounded-full bg-foreground text-background group-hover/row:grid group-hover/toggle:hidden" aria-hidden>
             <Plus className="size-2.5" strokeWidth={2.5} />
           </span>
         )}
@@ -142,5 +150,34 @@ export function AgentToggle<S extends TileSlot>({ slot, item, busy, tabbable = f
         </span>
       </TooltipContent>
     </Tooltip>
+  )
+}
+
+// Every agent of a row, always in the same order, so that one agent is one place in every row (LB9). At rest the logos
+// overlap a little and read as one group; while the pointer is on the row they stand apart, each a switch of its own. The
+// width is that of the logos apart, so that nothing beside them moves.
+export function AgentStrip<S extends TileSlot>({ slots, item, busy, stateOf, onToggle }: {
+  slots: S[]
+  item: string
+  busy: boolean
+  stateOf: (slot: S) => string | null
+  onToggle: (slot: S) => void
+}) {
+  const { width, step, tucked } = logoPlaces(slots.length)
+  return (
+    <span className="relative h-6 shrink-0" style={{ width }}>
+      {slots.map((slot, i) => (
+        <span
+          key={slot.agent.id}
+          className={cn(
+            'absolute top-0 flex rounded-md ring-1 ring-background transition-transform duration-150 group-hover/row:translate-x-0 group-hover/row:ring-card group-aria-selected/row:ring-card motion-reduce:transition-none -translate-x-(--tuck)',
+            (slot.state === 'via' || slot.look) && 'z-1', // the sign on its corner, or its outline, stays whole
+          )}
+          style={{ left: i * step, '--tuck': `${i * (step - tucked)}px` } as CSSProperties}
+        >
+          <AgentToggle slot={slot} item={item} busy={busy} state={stateOf(slot)} invites onToggle={onToggle} />
+        </span>
+      ))}
+    </span>
   )
 }

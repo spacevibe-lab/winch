@@ -78,16 +78,45 @@ func moveToTrash(r roots.Roots, path string) (Op, error) {
 	return Moved(path, destination), nil
 }
 
-// removePath removes a link without touching what it points at (the link text is kept for undo); anything else
-// goes to the trash.
-func removePath(r roots.Roots, path string) (Op, error) {
-	if target, err := os.Readlink(path); err == nil {
-		if err := fsx.RemoveFile(path); err != nil {
-			return Op{}, err
+// removePaths removes each path and returns one op per path. A link goes without touching what it points at (its text is
+// kept for undo); anything else goes to the trash. All ops are noted before the first step (pending.go), and a failed
+// step puts back the ones before it.
+func (tx *Tx) removePaths(paths []string) ([]Op, error) {
+	ops := make([]Op, len(paths))
+	for i, path := range paths {
+		if target, err := os.Readlink(path); err == nil {
+			ops[i] = LinkRemoved(path, target)
+			continue
 		}
-		return LinkRemoved(path, target), nil
+		destination, err := slot(tx.r, path)
+		if err != nil {
+			return nil, err
+		}
+		ops[i] = Moved(path, destination)
 	}
-	return moveToTrash(r, path)
+	if err := tx.intend(ops...); err != nil {
+		return nil, err
+	}
+	for i, op := range ops {
+		if err := removeAs(op); err != nil {
+			return nil, tx.afterRollback(ops[:i], err)
+		}
+	}
+	return ops, nil
+}
+
+// removeAs carries out one planned link-removed or moved op.
+func removeAs(op Op) error {
+	if to, ok := op.str("to"); ok {
+		from, _ := op.str("from")
+		return moveFile(from, to)
+	}
+	path, _ := op.str("path")
+	target, _ := op.str("target")
+	if now, err := os.Readlink(path); err != nil || now != target {
+		return fail(path+" changed while Winch was removing it, so it was left alone. Try again.", coreerr.StatusConflict)
+	}
+	return fsx.RemoveFile(path)
 }
 
 // trashSlotPattern is the name of a folder this package makes: <epoch ms>-<8 hex>. The sweep touches nothing else.

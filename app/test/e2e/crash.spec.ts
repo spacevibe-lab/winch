@@ -6,7 +6,9 @@ import { join } from 'node:path'
 import { makeFixtureHome, userDataDir } from '../fixture'
 import { launchApp } from '../launch'
 
-const systemReports = () => readdirSync(join(userInfo().homedir, 'Library', 'Logs', 'DiagnosticReports')).filter((f) => f.startsWith('Electron-'))
+// Only macOS has this folder, and only once something has crashed there.
+const REPORTS = join(userInfo().homedir, 'Library', 'Logs', 'DiagnosticReports')
+const systemReports = () => (existsSync(REPORTS) ? readdirSync(REPORTS).filter((f) => f.startsWith('Electron-')) : [])
 
 test('keeps its Chromium files in the synthetic home, and a crash fails the test without macOS', async () => {
   const before = systemReports()

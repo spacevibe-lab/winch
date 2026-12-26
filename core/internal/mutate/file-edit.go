@@ -59,6 +59,20 @@ func EditJSON(r roots.Roots, file, label string, validate func(*ojson.Document) 
 
 // Apply is the package function Apply with the lock already held.
 func (tx *Tx) Apply(file string, validate func(string) error, change TextChange) (*Op, error) {
+	return tx.applyAs(file, validate, change, nil)
+}
+
+// applyAs is Apply for an edit that the journal holds as other ops: as turns the edit into them, for the note of the
+// change (pending.go). It is asked after change ran.
+func (tx *Tx) applyAs(file string, validate func(string) error, change TextChange, as func(edit Op) []Op) (op *Op, err error) {
+	err = tx.withFileLock(file, func() error {
+		op, err = tx.applyLocked(file, validate, change, as)
+		return err
+	})
+	return op, err
+}
+
+func (tx *Tx) applyLocked(file string, validate func(string) error, change TextChange, as func(edit Op) []Op) (*Op, error) {
 	target, err := fsx.ResolveTarget(file)
 	if err != nil {
 		return nil, err
@@ -104,6 +118,17 @@ func (tx *Tx) Apply(file string, validate func(string) error, change TextChange)
 	} else if err := fsx.MkdirAll(filepath.Dir(target.Real), 0o755); err != nil {
 		return nil, err // names the folder; a write-guard refusal keeps its own sentence
 	}
+	op := FileEdited(target.Real, target.Existed, backup, hashes.SHA256Hex(next))
+	intended := []Op{op}
+	if as != nil {
+		intended = as(op)
+	}
+	if err := tx.intend(intended...); err != nil {
+		if backup != "" {
+			_ = fsx.RemoveTree(filepath.Dir(backup))
+		}
+		return nil, err
+	}
 
 	err = fsx.AtomicWrite(target.Real, next, target.Mode, fsx.AtomicWriteOptions{
 		Validate: func(written []byte) error {
@@ -130,13 +155,16 @@ func (tx *Tx) Apply(file string, validate func(string) error, change TextChange)
 		}
 		return nil, err
 	}
-	op := FileEdited(target.Real, target.Existed, backup, hashes.SHA256Hex(next))
 	return &op, nil
 }
 
 // ApplyJSON is the package function ApplyJSON with the lock already held.
 func (tx *Tx) ApplyJSON(file string, validate func(*ojson.Document) error, change JSONChange) (*Op, error) {
-	return tx.Apply(file,
+	return tx.applyJSONAs(file, validate, change, nil)
+}
+
+func (tx *Tx) applyJSONAs(file string, validate func(*ojson.Document) error, change JSONChange, as func(edit Op) []Op) (*Op, error) {
+	return tx.applyAs(file,
 		func(text string) error {
 			doc, err := ParseObject(text, file)
 			if err != nil {
@@ -169,7 +197,7 @@ func (tx *Tx) ApplyJSON(file string, validate func(*ojson.Document) error, chang
 			}
 			out := next.Text()
 			return &out, nil
-		})
+		}, as)
 }
 
 // Edit is the package function Edit with the lock already held.
@@ -177,6 +205,7 @@ func (tx *Tx) Edit(file, label string, validate func(string) error, change TextC
 	if err := tx.PrepareMutation(); err != nil {
 		return nil, err
 	}
+	tx.named(label)
 	op, err := tx.Apply(file, validate, change)
 	if err != nil || op == nil {
 		return nil, err
@@ -193,6 +222,7 @@ func (tx *Tx) EditJSON(file, label string, validate func(*ojson.Document) error,
 	if err := tx.PrepareMutation(); err != nil {
 		return nil, err
 	}
+	tx.named(label)
 	op, err := tx.ApplyJSON(file, validate, change)
 	if err != nil || op == nil {
 		return nil, err

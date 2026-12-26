@@ -76,6 +76,11 @@ func sameCommand(hook ojson.Value, command string, has bool) bool {
 // hasHook reports whether a group of the event with this matcher runs the command. No matcher and an empty one mean the
 // same to the CLI, so they count as the same here.
 func hasHook(doc *ojson.Document, event, matcher, command string) bool {
+	return countHooks(doc, event, matcher, command) > 0
+}
+
+func countHooks(doc *ojson.Document, event, matcher, command string) int {
+	n := 0
 	for _, group := range groupsOf(doc, event) {
 		own := ""
 		if m, ok := group.Member("matcher"); ok {
@@ -88,11 +93,11 @@ func hasHook(doc *ojson.Document, event, matcher, command string) bool {
 		items, _ := hooks.ArrayValue()
 		for _, h := range items {
 			if sameCommand(h, command, true) {
-				return true
+				n++
 			}
 		}
 	}
-	return false
+	return n
 }
 
 // hookAdding adds the hook to the first group with the same matcher that does not run this command yet, else as a

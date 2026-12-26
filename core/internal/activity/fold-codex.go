@@ -188,15 +188,24 @@ func codexReleaseHeld(st *logState, nowMs float64, all bool) {
 	}
 }
 
-func foldCodexLine(st *logState, line []byte) {
+// codexWanted is the byte search before the parse.
+func codexWanted(st *logState, line []byte) bool {
 	c := func(s string) bool { return textjs.Contains(line, s) }
-	wanted := c(`"type":"session_meta"`) || c(`"type":"turn_context"`) ||
-		(c(`"type":"event_msg"`) &&
-			(c(`"type":"task_started"`) || c(`"type":"task_complete"`) || c(`"type":"turn_aborted"`) || c(`"type":"token_count"`) ||
-				c(`"type":"item_completed"`) || c(`"type":"user_message"`)) &&
-			(!c(`"type":"item_completed"`) || c(`"type":"UserMessage"`) || c(`"type":"CommandExecution"`) || c(`"type":"FileChange"`))) ||
+	if c(`"type":"session_meta"`) || c(`"type":"turn_context"`) {
+		return true
+	}
+	if st.tokensOnly {
+		return c(`"type":"token_count"`) && c(`"type":"event_msg"`)
+	}
+	return (c(`"type":"event_msg"`) &&
+		(c(`"type":"task_started"`) || c(`"type":"task_complete"`) || c(`"type":"turn_aborted"`) || c(`"type":"token_count"`) ||
+			c(`"type":"item_completed"`) || c(`"type":"user_message"`)) &&
+		(!c(`"type":"item_completed"`) || c(`"type":"UserMessage"`) || c(`"type":"CommandExecution"`) || c(`"type":"FileChange"`))) ||
 		(c(`"type":"response_item"`) && (c(`"type":"function_call`) || c(`"type":"custom_tool_call`)))
-	if !wanted {
+}
+
+func foldCodexLine(st *logState, line []byte) {
+	if !codexWanted(st, line) {
 		return
 	}
 	r, ok := parseLine(line)

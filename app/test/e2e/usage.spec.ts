@@ -6,6 +6,7 @@ import { makeFixtureHome, type FixtureHome } from '../fixture'
 import { failedScanCore } from '../failed-scan-core'
 import { fiveAgentsCore } from '../five-agents-core'
 import { launchApp } from '../launch'
+import { slowScanCore } from '../slow-scan-core'
 import { clearLogs, writeClaudeUse, writeCodexUse } from '../usage-home'
 
 const HOUR = 3_600_000
@@ -93,6 +94,18 @@ test('keeps one column however many agents there are, and names the rest in the 
   await page.setViewportSize({ width: 960, height: 600 })
   await expect(first.locator('[data-agent]:visible')).toHaveCount(2)
   await expect(first.getByText('+3', { exact: true })).toBeVisible()
+})
+
+test('says how far the first read is, then shows the figures', async () => {
+  const [core, go] = [join(home.dir, 'slow-scan-core'), join(home.dir, 'go')]
+  writeFileSync(core, slowScanCore(go))
+  chmodSync(core, 0o755)
+  await open('Reading the session logs…', core)
+  const bar = page.getByRole('progressbar', { name: 'Logs read' })
+  await expect(bar).toHaveAttribute('aria-valuetext', '340 of 1,610 logs')
+  await expect(bar).toContainText('340 of 1,610 logs')
+  writeFileSync(go, '')
+  await expect(figure('Tokens: 3.5M')).toBeVisible()
 })
 
 test('shows no figure when the history is empty', async () => {
