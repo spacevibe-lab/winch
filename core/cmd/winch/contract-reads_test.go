@@ -198,6 +198,7 @@ func readCases(t *testing.T) {
 				Name     string          `json:"name"`
 				Supports map[string]bool `json:"supports"`
 			} `json:"clis"`
+			Found []struct{ State string } `json:"found"`
 		}
 		decodeInto(t, c.ok(c.call("1", "clis.registry", `{}`)), &res)
 		var order []string
@@ -209,6 +210,9 @@ func readCases(t *testing.T) {
 		}
 		if !slices.Equal(order, []string{"claude", "codex"}) {
 			t.Fatalf("order %v", order)
+		}
+		if len(res.Found) != 10 {
+			t.Errorf("%d agents looked for, want ten", len(res.Found))
 		}
 		c.wantError(c.call("2", "clis.registry", `{"all":true}`), -32602)
 		c.finish("clis_registry")

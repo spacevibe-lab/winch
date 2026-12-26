@@ -2,11 +2,12 @@
 // limits, the open sessions, the Keep list and, only while the page is open, the size of old logs and caches.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CoreFailure } from '@shared/methods'
-import type { ActivityReport, CleanScan, LimitsEntry, LimitsResult } from '@shared/wire'
+import type { ActivityReport, CleanScan, LimitsEntry, LimitsResult, RulesSnapshot } from '@shared/wire'
 import { missingSessions, sessionRows } from '../activity/activity-rows'
 import { coreText } from '../core-text'
 import { problemsOf } from '../equipment/page-parts'
 import type { Loadout } from '../loadout'
+import { activityWithout, idsOf, limitsWithout, storageWithout } from '../switched-off'
 import { buildLimits } from '../limits/limit-rows'
 import { buildFiles } from '../rules/rule-rows'
 import { useRules } from '../rules/use-rules'
@@ -20,6 +21,7 @@ interface Source<T> {
   at: number // when it was asked for: a slow answer must not move the moment a wait began
   error: string | null
 }
+const NO_FILES: RulesSnapshot[] = []
 const NOTHING = { data: null, at: 0, error: null }
 
 export interface Inbox {
@@ -60,12 +62,12 @@ function useSource<T>(read: () => Promise<T>): [Source<T>, () => Promise<void>, 
 }
 
 export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
-  const { rows, registry, busy, scanning, scanError, loadError, moves } = loadout
-  const rules = useRules(loadout)
+  const { rows, registry, off, busy, scanning, scanError, loadError, moves } = loadout
+  const readRules = useRules(loadout)
   const [kept, readKept] = useSource(async () => (await window.winch.call<{ kept: string[] }>('findings.kept')).kept)
-  const [limits, readLimits] = useSource<LimitsEntry[]>(async () => (await window.winch.call<LimitsResult>('limits.read')).limits)
-  const [activity, readActivity] = useSource(() => window.winch.call<ActivityReport>('activity.read'))
-  const [storage, readStorage, forgetStorage] = useSource(() => window.winch.call<CleanScan>('clean.scan'))
+  const [allLimits, readLimits] = useSource<LimitsEntry[]>(async () => (await window.winch.call<LimitsResult>('limits.read')).limits)
+  const [allActivity, readActivity] = useSource(() => window.winch.call<ActivityReport>('activity.read'))
+  const [allStorage, readStorage, forgetStorage] = useSource(() => window.winch.call<CleanScan>('clean.scan'))
   const [behind, setBehind] = useState(false)
   const scannedAt = useRef(0)
 
@@ -104,8 +106,15 @@ export function useInbox(loadout: Loadout, active: boolean, now: Date): Inbox {
     return () => clearInterval(timer)
   }, [active, readLimits, readActivity])
 
-  const claude = rows?.roots.claude
-  const files = useMemo(() => (claude && rules.snapshots ? buildFiles(rules.snapshots, `${claude}/settings.json`) : []), [claude, rules.snapshots])
+  const roots = rows?.roots
+  const claude = roots?.claude
+  const limits = useMemo(() => ({ ...allLimits, data: allLimits.data && limitsWithout(allLimits.data, idsOf(off)) }), [allLimits, off])
+  const activity = useMemo(() => ({ ...allActivity, data: allActivity.data && activityWithout(allActivity.data, idsOf(off)) }), [allActivity, off])
+  const storage = useMemo(() => ({ ...allStorage, data: allStorage.data && storageWithout(allStorage.data, idsOf(off), roots ?? {}) }), [allStorage, off, roots])
+  // The files with rules are Claude Code's.
+  const claudeOff = off.some((a) => a.id === 'claude')
+  const rules = claudeOff ? { ...readRules, snapshots: NO_FILES, error: null } : readRules
+  const files = useMemo(() => (claude && rules.snapshots?.length ? buildFiles(rules.snapshots, `${claude}/settings.json`) : []), [claude, rules.snapshots])
   const scanFailed = scanError !== null && !scanning
   const findings = useMemo(
     () =>

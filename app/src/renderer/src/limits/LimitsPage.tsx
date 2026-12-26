@@ -5,16 +5,19 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { Note } from '../equipment/page-parts'
+import type { RegistryAgent } from '@shared/wire'
+import { idsOf } from '../switched-off'
 import { LimitList } from './LimitList'
 import { NextResets } from './NextResets'
 import { ALL_MODELS, buildLimits, needsSeconds, shareText, tightest } from './limit-rows'
 import { useLimits } from './use-limits'
 
+const names = new Intl.ListFormat('en', { type: 'conjunction' })
 const seconds = () => Date.now() / 1000
 
 // The Limits page (LM1): the share left of every usage window, how it compares with the time left, and what is reset when.
-export function LimitsPage({ start = 'all' }: { start?: string }) {
-  const limits = useLimits()
+export function LimitsPage({ start = 'all', off }: { start?: string; off: RegistryAgent[] }) {
+  const limits = useLimits(idsOf(off).join(' '))
   const [now, setNow] = useState(seconds)
   const [filter, setFilter] = useState(start)
   const agents = useMemo(() => buildLimits(limits.entries ?? [], limits.registry, now), [limits.entries, limits.registry, now])
@@ -70,7 +73,7 @@ export function LimitsPage({ start = 'all' }: { start?: string }) {
               <Note title="Reading limits…" />
             )
           ) : agents.length === 0 ? (
-            <Note title="No limits yet" text="Winch shows how much of each usage window is left for Claude Code and Codex. It found neither on this Mac." />
+            <Note title="No limits yet" text={`Winch shows how much of each usage window is left for ${names.format(limits.registry.map((a) => a.name))}. It found ${limits.registry.length === 1 ? 'it not' : 'neither'} on this Mac.`} />
           ) : (
             <div className="flex flex-col gap-5">
               <div className="flex flex-col gap-1">

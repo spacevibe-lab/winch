@@ -27,6 +27,7 @@ const MethodCancel = "$/cancelRequest"
 var AllMethods = []string{
 	"initialize",
 	"clis.registry",
+	"clis.setOn",
 	"inventory.read",
 	"usage.scan",
 	"loadout.rows",

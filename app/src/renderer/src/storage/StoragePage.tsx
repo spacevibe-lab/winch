@@ -8,6 +8,7 @@ import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { Note, Problems, sentence } from '../equipment/page-parts'
 import { shortPath } from '../equipment/item-rows'
 import type { Loadout } from '../loadout'
+import { idsOf, storageWithout } from '../switched-off'
 import { CacheList, LogList } from './StorageLists'
 import {
   allOf,
@@ -38,12 +39,13 @@ const icon = (Icon: typeof Lock) => <Icon className="size-3.5 shrink-0" strokeWi
 // The Storage page (LB7): the old session logs and the caches the agents leave behind, and one move to the Trash with
 // Undo. What may be moved, and what is locked, is the core's answer; nothing is ticked until the person ticks it (RD41).
 export function StoragePage({ loadout, home, onOpenActivity }: { loadout: Loadout; home: string | null; onOpenActivity: () => void }) {
-  const { scan, scanning, error, progress, rescan, clearProgress } = useStorage(loadout.busy)
+  const { scan: whole, scanning, error, progress, rescan, clearProgress } = useStorage(loadout.busy)
   const [filter, setFilter] = useState<StorageFilter>('all')
   const [tried, setTried] = useState<string[]>([]) // the interrupted folders a put-back has answered for
   const [picked, setPicked] = useState<Picks>(NO_PICKS)
 
   const roots = loadout.rows?.roots ?? NO_ROOTS
+  const scan = useMemo(() => whole && storageWithout(whole, idsOf(loadout.off), roots), [whole, loadout.off, roots])
   const logs = useMemo(() => (scan ? logRows(scan, roots) : []), [scan, roots])
   const caches = useMemo(() => (scan ? cacheRows(scan) : []), [scan])
   const count = countStorage(logs, caches)

@@ -7,6 +7,24 @@ export interface RegistryAgent {
   supports: { skill: boolean; agent: boolean; hook: boolean; rule: boolean; logs: boolean; limits: boolean }
 }
 
+// What the core found on this Mac of each agent Winch is built for. A folder with no program can be left over from an
+// agent that was removed, so it is not said to be here.
+export interface FoundAgent {
+  id: string
+  name: string
+  state: 'program' | 'folderOnly' | 'commandOnly' | 'absent'
+  program?: string
+  folder?: string
+}
+
+export interface Registry {
+  clis: RegistryAgent[]
+  found: FoundAgent[]
+  foundProblems: string[] // the folders the core could not look into
+  off: string[] // the agents of `clis` the person turned off
+  offProblem?: string // why that list could not be read; nothing is off then
+}
+
 // A skill's or subagent's cell: `counted` carries sessions. A hook's counts runs (HookCell).
 export type ItemCell =
   | { state: 'counted'; sessions: number; days: string[]; last: string | null; note?: string }

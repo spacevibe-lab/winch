@@ -46,6 +46,10 @@ esac
 
 echo "==> synthetic home ${FIX}"
 node scripts/fixture-home.mjs "${FIX}" >/dev/null
+# Empty programs, so the Agents page finds both agents. Winch only looks whether they are there.
+mkdir -p "${FIX}/.local/bin"
+install -m 755 /dev/null "${FIX}/.local/bin/claude"
+install -m 755 /dev/null "${FIX}/.local/bin/codex"
 
 export HOME="${FIX}"
 export CLAUDE_CONFIG_DIR="${FIX}/.claude"

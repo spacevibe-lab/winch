@@ -63,8 +63,8 @@ export interface Usage {
 }
 
 // `today` and `scans` are not sent: a new day or a finished scan asks again. `reload` asks for the period that is chosen
-// when it runs, also from a handler of an earlier render.
-export function useUsage(days: number, today: string, scans: number): Usage {
+// when it runs, also from a handler of an earlier render. `off` holds the ids of the agents to leave out, joined by a space.
+export function useUsage(days: number, today: string, scans: number, off: string): Usage {
   const [result, setResult] = useState<TokensQueryResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [asked, setAsked] = useState(0)
@@ -74,14 +74,14 @@ export function useUsage(days: number, today: string, scans: number): Usage {
     const turn = ++latest.current
     try {
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
-      const answer = await window.winch.call<TokensQueryResult>('tokens.query', { days, timeZone })
+      const answer = await window.winch.call<TokensQueryResult>('tokens.query', { days, timeZone, without: off ? off.split(' ') : [] })
       if (turn !== latest.current) return // an older answer must not replace a newer one
       setResult(answer)
       setError(null)
     } catch (failure) {
       if (turn === latest.current) setError(messageOf(failure))
     }
-  }, [days])
+  }, [days, off])
   useEffect(() => {
     void ask()
     return () => void latest.current++

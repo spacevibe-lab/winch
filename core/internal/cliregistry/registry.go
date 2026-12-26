@@ -47,7 +47,7 @@ type CLI struct {
 	Supports Supports `json:"supports"`
 }
 
-// Result is the `clis.registry` result: every CLI, in the fixed order.
+// Result is the `clis` member of the `clis.registry` result: every CLI, in the fixed order.
 type Result struct {
 	CLIs []CLI `json:"clis"`
 }
@@ -65,7 +65,7 @@ func All() []CLI {
 	return out
 }
 
-// Read is the `clis.registry` result. It reads nothing: the registry is part of the binary.
+// Read is that member. It reads nothing: the registry is part of the binary.
 func Read() Result { return Result{CLIs: All()} }
 
 // Lookup is the entry of one id; false for an id the registry does not hold.

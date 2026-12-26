@@ -18,6 +18,7 @@ const (
 	envUserHome        = "HOME"
 	envClaudeConfigDir = "CLAUDE_CONFIG_DIR"
 	envCodexHome       = "CODEX_HOME"
+	envPath            = "PATH"
 	// envProcFixture is the same name as proc.EnvProcFixture; config cannot import proc (proc imports config).
 	envProcFixture = identity.EnvPrefix + "PROC_FIXTURE"
 )
@@ -35,6 +36,8 @@ type Config struct {
 	ClaudeConfigDir string
 	// CodexHome is CODEX_HOME, as given (empty counts as unset).
 	CodexHome string
+	// Path is PATH, as given. It only says where to look for the agents' programs (internal/detect); none is started.
+	Path string
 	// ProcFixture is SPACEVIBE_PROC_FIXTURE, a process-list fixture file for dev runs (empty counts as unset).
 	// internal/proc takes it as an argument and never reads the environment.
 	ProcFixture string
@@ -71,5 +74,6 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		*folder.into = v
 	}
 	c.ProcFixture = getenv(envProcFixture)
+	c.Path = getenv(envPath)
 	return c, nil
 }
