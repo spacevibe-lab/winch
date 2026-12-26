@@ -29,6 +29,9 @@ async function shot(name: string) {
 // The app opens on the Inbox.
 const goToSkills = () => page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('Skills', { exact: true }) }).click()
 
+// The open tooltip only: when rows move under the pointer, one that is fading out can say the same.
+const hint = () => page.locator('[data-slot="tooltip-content"][data-open]')
+
 async function open(core?: string) {
   app = await launchApp(home.env, { core })
   page = await app.firstWindow()
@@ -186,7 +189,7 @@ test('says where a skill comes from and what its logos mean without a legend', a
   await row('skill-creator').getByText('New', { exact: true }).hover()
   await expect(page.locator('[data-slot="tooltip-content"][data-open]')).toHaveText(/^Added recently/)
   await row('neon-postgres').getByRole('img', { name: 'Read-only' }).hover()
-  await expect(page.getByText('Belongs to a plugin: no Add or Remove')).toBeVisible()
+  await expect(hint().getByText('Belongs to a plugin: no Add or Remove')).toBeVisible()
   await row('impeccable').click(NAME)
   await shot('selected')
 
@@ -246,7 +249,7 @@ test('a click on a lit logo removes, a click on it again copies, and each is und
   const missing = row('explain').getByRole('button', { name: 'Add explain to Claude Code' })
   await expect(lit.locator('svg').first()).toHaveCSS('color', 'rgb(217, 119, 87)')
   await lit.hover()
-  await expect(page.getByText('Remove from Claude Code', { exact: true })).toBeVisible()
+  await expect(hint().getByText('Remove from Claude Code', { exact: true })).toBeVisible()
   await shot('remove-hover')
   await lit.click()
   await expect(missing).toBeVisible()
@@ -389,7 +392,7 @@ test('asks before the last agent loses a skill', async () => {
   await open()
   const last = row('tdd').getByRole('button', { name: 'Remove tdd from Claude Code…' })
   await last.hover()
-  await expect(page.getByText('no other agent has it')).toBeVisible()
+  await expect(hint().getByText('no other agent has it')).toBeVisible()
   await last.click()
   const dialog = page.getByRole('alertdialog')
   await expect(dialog).toContainText('Claude Code will no longer have it.')
@@ -584,7 +587,7 @@ test('offers no write on plugin and project skills', async () => {
     await expect(panel(name).getByRole('button', { name: /Add|Remove/ })).toHaveCount(0)
     await expect(row(name).getByRole('button')).toHaveCount(0)
     await row(name).getByRole('img', { name: 'Claude Code: has it' }).hover()
-    await expect(page.getByText(`Read-only: ${why}`, { exact: true })).toBeVisible()
+    await expect(hint().getByText(`Read-only: ${why}`, { exact: true })).toBeVisible()
     await shot(name)
   }
 })
@@ -599,7 +602,7 @@ test('says a folder could not be read instead of calling its skills missing', as
     await expect(page.getByRole('list', { name: 'Could not be read' })).toContainText('~/.codex/skills')
     await expect(row('tdd').getByRole('button')).toHaveCount(1) // Claude Code's; nothing can be done for Codex
     await row('tdd').getByRole('button', { name: 'Remove tdd from Claude Code…' }).hover()
-    await expect(page.getByText('no other agent is known to have it')).toBeVisible()
+    await expect(hint().getByText('no other agent is known to have it')).toBeVisible()
     await shot('unreadable')
   } finally {
     chmodSync(locked, 0o755)

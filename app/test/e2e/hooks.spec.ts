@@ -31,6 +31,9 @@ async function shot(name: string) {
   await page.screenshot({ path: join(dir, `hooks-${name}.png`) })
 }
 
+// The open tooltip only: when rows move under the pointer, one that is fading out can say the same.
+const hint = () => page.locator('[data-slot="tooltip-content"][data-open]')
+
 async function open() {
   app = await launchApp(home.env)
   page = await app.firstWindow()
@@ -141,7 +144,7 @@ test('copies a Codex hook into Claude Code from the logo, and Undo takes it away
   await page.keyboard.press('Escape')
   const tile = row('codex-banner.sh').getByRole('button', { name: 'Add codex-banner.sh to Claude Code' })
   await tile.hover()
-  await expect(page.getByText('Add to Claude Code · ~/.claude/settings.json · some fields are dropped')).toBeVisible()
+  await expect(hint().getByText('Add to Claude Code · ~/.claude/settings.json · some fields are dropped')).toBeVisible()
   await shot('copy-hover')
   await tile.click()
   await expect(toast('Added SessionStart hook to Claude Code')).toBeVisible()

@@ -27,6 +27,9 @@ async function shot(name: string) {
   await page.screenshot({ path: join(dir, `subagents-${name}.png`) })
 }
 
+// The open tooltip only: when rows move under the pointer, one that is fading out can say the same.
+const hint = () => page.locator('[data-slot="tooltip-content"][data-open]')
+
 async function open() {
   app = await launchApp(home.env)
   page = await app.firstWindow()
@@ -57,7 +60,7 @@ test('lists, filters and sorts the subagents of both agents', async () => {
   await expect(page.getByRole('button', { name: 'Missing in Codex: 4, can be added' })).toBeVisible()
   await expect(page.getByText(/^Usage from logs since .+ sessions scanned$/)).toBeVisible()
   await row('code-explorer').getByRole('img', { name: 'Read-only' }).hover()
-  await expect(page.getByText('Belongs to a plugin: no Add or Remove')).toBeVisible()
+  await expect(hint().getByText('Belongs to a plugin: no Add or Remove')).toBeVisible()
   await expect(row('architect')).toContainText('Never ran')
   await expect(row('code-explorer')).toContainText('Maps a codebase before a change')
   await expect(row('code-explorer').getByText('neon plugin · ')).toBeVisible()
@@ -110,7 +113,7 @@ test('copies from Codex to Claude Code as an .md file from the tile, and Undo ta
   await open()
   const tile = row('test-writer').getByRole('button', { name: 'Add test-writer to Claude Code' })
   await tile.hover()
-  await expect(page.getByText('Add to Claude Code · some fields are dropped')).toBeVisible()
+  await expect(hint().getByText('Add to Claude Code · some fields are dropped')).toBeVisible()
   await shot('copy-hover')
   await tile.click()
   await expect(row('test-writer').getByRole('button', { name: 'Remove test-writer from Claude Code' })).toBeVisible()
@@ -179,7 +182,7 @@ test('says before "off" that a new copy is the other version, and a refused Undo
   const off = row('security-reviewer').getByRole('button', { name: 'Remove security-reviewer from Claude Code' })
   await expect(page.getByText('Logs scanned just now')).toBeVisible()
   await off.hover()
-  await expect(page.getByText("Remove from Claude Code · only Undo brings this version back, adding it again uses Codex's")).toBeVisible()
+  await expect(hint().getByText("Remove from Claude Code · only Undo brings this version back, adding it again uses Codex's")).toBeVisible()
   await shot('off-hover')
   await off.click()
   await row('security-reviewer').getByRole('button', { name: 'Add security-reviewer to Claude Code' }).click()
