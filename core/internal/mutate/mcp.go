@@ -407,15 +407,12 @@ func mcpOp(agent usage.CLI, change string, path []string, restore Op, more ...oj
 }
 
 // undoMCP puts the file back byte for byte while it still holds what the edit wrote. Claude Code rewrites ~/.claude.json
-// all the time, so after that only this one change is reversed, and only when the server is still as the edit left it.
+// all the time, so after that only this one change is reversed, and only when the server is still as the edit left it. Undo of
+// a copy never takes the last copy: Remove asks about that one first (AT3).
 func (tx *Tx) undoMCP(op Op) (putBack, error) {
 	restore, ok := op.restoreOp()
 	if !ok {
 		return nil, fail(unknownEntryMessage, coreerr.StatusBadRequest)
-	}
-	back, err := tx.undoFileEdit(restore)
-	if err == nil || statusOf(err) != coreerr.StatusConflict || tx.stateBusy {
-		return back, err
 	}
 	pathValue, _ := op.JSON.Member("path")
 	items, _ := pathValue.ArrayValue()
@@ -430,6 +427,29 @@ func (tx *Tx) undoMCP(op Op) (putBack, error) {
 	if !mcpPath(agent, change, path) {
 		return nil, fail(unknownEntryMessage, coreerr.StatusBadRequest)
 	}
+	edited, err := opField(restore, "file")
+	if err != nil {
+		return nil, err
+	}
+	var back putBack
+	var last error
+	// Asked once the lock is held, because the other agent's file can change during the wait for it.
+	notLast := func() error {
+		if change == mcpAdded {
+			last = tx.refuseLastMCP(agent, path[1])
+		}
+		return last
+	}
+	err = tx.withFileLock(edited, func() error {
+		if err := notLast(); err != nil {
+			return err
+		}
+		back, err = tx.undoFileEditLocked(restore, edited)
+		return err
+	})
+	if err == nil || last != nil || statusOf(err) != coreerr.StatusConflict || tx.stateBusy {
+		return back, err
+	}
 	savedCopy := func() ([]byte, error) {
 		data, err := readRegular(backup, -1)
 		if err != nil {
@@ -443,12 +463,47 @@ func (tx *Tx) undoMCP(op Op) (putBack, error) {
 	}
 	return tx.reversible(func() (*Op, error) {
 		if agent == string(usage.Codex) {
+			if err := notLast(); err != nil {
+				return nil, err
+			}
 			return tx.applyTOMLUndo(op, change, path, savedCopy)
 		}
 		return tx.ApplyJSON(file, nil, func(doc *ojson.Document) (*ojson.Document, error) {
+			if err := notLast(); err != nil {
+				return nil, err
+			}
 			return undoMCPJSON(doc, op, change, path, savedCopy)
 		})
 	})
+}
+
+// refuseLastMCP refuses when the agent has the server and the other one does not. A file that cannot be read may hold it or
+// not, so it counts as the worse case: Undo has no limit on the size of a file, the read of the servers has one.
+func (tx *Tx) refuseLastMCP(agent, name string) error {
+	snap, err := mcp.Read(context.Background(), tx.r, nil)
+	if err != nil {
+		return err
+	}
+	server, _ := snap.Find(mcp.Server{Source: mcp.User, Name: name}.ID())
+	cli := usage.CLI(agent)
+	own, ownRead, other, otherRead := server.Claude, snap.ClaudeKnown, server.Codex, snap.CodexKnown
+	if cli == usage.Codex {
+		own, ownRead, other, otherRead = other, otherRead, own, ownRead
+	}
+	if other != nil || (own == nil && ownRead) {
+		return nil
+	}
+	const instead = " To take it out all the same, use Remove on the MCP servers page."
+	unread := func(cli usage.CLI, next string) error {
+		return fail("Winch could not read whether "+label(cli)+" still has "+name+", so Undo could take its last copy."+next, coreerr.StatusConflict)
+	}
+	switch {
+	case own == nil: // the page has no row to remove it from
+		return unread(cli, " Undo again when its file can be read.")
+	case !otherRead:
+		return unread(cli.Other(), instead)
+	}
+	return fail("Only "+label(cli)+" has "+name+" now, so Undo would take its last copy."+instead, coreerr.StatusConflict)
 }
 
 // mcpPath: a journal is a file anyone can edit, so Undo edits only the places these writes touch.
