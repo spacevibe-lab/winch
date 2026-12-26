@@ -2,33 +2,43 @@
 // and after a scan.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CoreFailure } from '@shared/methods'
-import type { LoadoutRows, McpRows } from '@shared/wire'
+import type { McpRows } from '@shared/wire'
 import type { Loadout } from '../loadout'
 
-export function useMcp(loadout: Loadout) {
-  const [state, setState] = useState<{ data: McpRows | null; error: string | null; after: LoadoutRows | null }>({ data: null, error: null, after: null })
+export function useMcp({ rows, busy }: Loadout) {
+  const [state, setState] = useState<{ data: McpRows | null; error: string | null }>({ data: null, error: null })
+  const [behind, setBehind] = useState(false)
   const latest = useRef(0)
+  const writing = useRef(false)
 
-  const read = useCallback(async (after: LoadoutRows | null) => {
+  const reload = useCallback(async () => {
     const turn = ++latest.current
     try {
       const data = await window.winch.call<McpRows>('mcp.rows')
       // An older answer that arrives late must not replace a newer one.
-      if (turn === latest.current) setState({ data, error: null, after })
+      if (turn !== latest.current) return
+      setState({ data, error: null })
     } catch (error) {
+      if (turn !== latest.current) return
       const message = (error as Partial<CoreFailure>)?.message ?? 'Winch could not reach its core.'
-      if (turn === latest.current) setState((s) => ({ data: s.data, error: message, after }))
+      setState((s) => ({ data: s.data, error: message }))
     }
+    if (!writing.current) setBehind(false) // a read that ends while a write runs is not the one after it
   }, [])
 
+  // A read alone turns no button off, or the one with the focus would lose it each time the person comes back to the window.
+  // The core refuses a removal, a copy or a switch that the files no longer fit, so an older list does no harm.
   useEffect(() => {
-    void read(loadout.rows)
-  }, [loadout.rows, read])
+    writing.current = busy
+    if (!busy) return void reload()
+    latest.current++ // a read that began before the write must not pass for its result
+    setBehind(true)
+  }, [rows, busy, reload])
 
   return {
     data: state.data,
     error: state.error,
-    stale: state.after !== loadout.rows, // the list is older than the last write or read: hold further writes
-    reload: () => read(loadout.rows),
+    busy: busy || behind, // a write runs, or its result is not on the page yet
+    reload,
   }
 }

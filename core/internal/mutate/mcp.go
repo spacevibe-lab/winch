@@ -40,8 +40,15 @@ type MCPCopyParams struct {
 
 // MCPRemoveParams is the params of mcp.remove.
 type MCPRemoveParams struct {
-	ID     string      `json:"id"`
-	Agents []usage.CLI `json:"agents"`
+	ID     string            `json:"id"`
+	Agents []usage.CLI       `json:"agents"`
+	Expect *MCPRemovalExpect `json:"expect,omitempty"`
+}
+
+// MCPRemovalExpect is what the person was shown before a removal: the agents that keep the server. The files change outside
+// Winch, so a removal that would leave it with others, or with none, is refused (409) instead of done unasked.
+type MCPRemovalExpect struct {
+	StillHave []string `json:"stillHave"`
 }
 
 // MCPEnabledParams is the params of mcp.setEnabled. Project is needed for Claude Code and refused for Codex.
@@ -59,7 +66,7 @@ func (s *Service) MCPCopy(ctx context.Context, p MCPCopyParams) (EntryResult, er
 
 // MCPRemove is mcp.remove.
 func (s *Service) MCPRemove(ctx context.Context, p MCPRemoveParams) (EntryResult, error) {
-	return s.mcpWrite(ctx, p.Agents, func(tx *Tx) (Entry, error) { return tx.removeMCP(ctx, p.ID, dedupe(p.Agents)) })
+	return s.mcpWrite(ctx, p.Agents, func(tx *Tx) (Entry, error) { return tx.removeMCP(ctx, p.ID, dedupe(p.Agents), p.Expect) })
 }
 
 // MCPSetEnabled is mcp.setEnabled.
@@ -165,13 +172,24 @@ func (tx *Tx) copyMCP(ctx context.Context, id string, to usage.CLI) (Entry, erro
 	return tx.RecordMutation(text, as(*edit))
 }
 
-func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI) (Entry, error) {
+func (tx *Tx) removeMCP(ctx context.Context, id string, agents []usage.CLI, expect *MCPRemovalExpect) (Entry, error) {
 	server, _, err := tx.findMCP(ctx, id)
 	if err != nil {
 		return Entry{}, err
 	}
 	if server.Source != mcp.User && server.Source != mcp.Local {
 		return Entry{}, fail("Winch does not remove the MCP servers of a plugin or a shared project file.", coreerr.StatusForbidden)
+	}
+	if expect != nil {
+		kept := []string{}
+		for agent, entry := range map[usage.CLI]*mcp.Entry{usage.Claude: server.Claude, usage.Codex: server.Codex} {
+			if entry != nil && !slices.Contains(agents, agent) {
+				kept = append(kept, string(agent))
+			}
+		}
+		if !sameSet(expect.StillHave, kept) {
+			return Entry{}, fail(server.Name+" changed since the list was read, so nothing was removed. Look at it again first.", coreerr.StatusConflict)
+		}
 	}
 	text := "Removed the MCP server " + server.Name + " from " + labels(agents)
 	tx.named(text)

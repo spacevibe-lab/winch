@@ -34,8 +34,8 @@ async function undo(text: string) {
   await expect(page.locator('[data-sonner-toast]').filter({ hasText: `Undone: ${text}` })).toBeVisible()
 }
 
-async function open() {
-  app = await launchApp(home.env)
+async function open(core?: string) {
+  app = await launchApp(home.env, { core })
   page = await app.firstWindow()
   await page.setViewportSize({ width: 1280, height: 1024 })
   await page.locator('[data-slot="sidebar-menu-button"]').filter({ has: page.getByText('MCP servers', { exact: true }) }).click()
@@ -175,6 +175,55 @@ test("turns Codex's server on, and Undo turns it off again", async () => {
   await undo('Turned on the MCP server playwright in Codex')
   await expect(toggle).not.toBeChecked()
   await expect.poll(contents).toEqual(before)
+})
+
+test('removes nothing when the last copy would go and the list on the page did not say so', async () => {
+  await open()
+  const { claude, codex } = mcpPaths(home)
+  const before = readFileSync(claude, 'utf8')
+  const logo = row('github').getByRole('button', { name: /^Remove github from Claude Code/ })
+  await expect(logo).toHaveAccessibleName('Remove github from Claude Code') // at once: Codex has it too
+  writeFileSync(codex, readFileSync(codex, 'utf8').replace(/\[mcp_servers\.github\]\n(?:[^[\n].*\n)+/, ''))
+  await logo.click()
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'github changed since the list was read, so nothing was removed.' })).toBeVisible()
+  expect(readFileSync(claude, 'utf8')).toBe(before)
+  await expect(logo).toHaveAccessibleName('Remove github from Claude Code…') // the list is new: now it asks
+  await logo.click()
+  await expect(dialog()).toContainText('github')
+  await dialog().getByRole('button', { name: 'Remove' }).click()
+  await expect(row('github')).toHaveCount(0)
+  await undo('Removed the MCP server github from Claude Code')
+  await expect.poll(() => readFileSync(claude, 'utf8')).toBe(before)
+})
+
+test('a read of the list leaves the focus on its button, and a write holds the buttons until the list is new', async () => {
+  const slow = join(home.dir, 'slow-core') // each read of the servers takes a second
+  writeFileSync(slow, `#!/bin/sh\nwhile IFS= read -r line; do\n  case "$line" in *'"mcp.rows"'*) sleep 1 ;; esac\n  printf '%s\\n' "$line"\ndone | '${coreBinary()}' "$@"\n`)
+  chmodSync(slow, 0o755)
+  await open(slow)
+  await row('linear').click({ position: { x: 40, y: 20 } })
+  await page.mouse.move(5, 5) // a new row waits for the pointer to leave the list
+  const add = panel('linear').getByRole('button', { name: 'Add to Codex' })
+  await add.focus()
+  // Every time the button is turned on or off, in order.
+  await add.evaluate((button) => {
+    const seen: string[] = ((window as unknown as { seen: string[] }).seen = [])
+    new MutationObserver(() => seen.push((button as HTMLButtonElement).disabled ? 'off' : 'on')).observe(button, { attributes: true, attributeFilter: ['disabled'] })
+  })
+  const seen = () => page.evaluate(() => (window as unknown as { seen: string[] }).seen)
+  const claude = claudeJson()
+  claude.mcpServers.later = claude.mcpServers.linear
+  writeFileSync(mcpPaths(home).claude, JSON.stringify(claude))
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await expect(row('later')).toBeVisible()
+  expect(await seen()).toEqual([])
+  await expect(add).toBeFocused()
+
+  await add.press('Enter')
+  await expect(toast('Added')).toBeVisible()
+  await expect(add).toHaveCount(0) // the list is new: Codex has it
+  expect(await seen()).toEqual(['off'])
+  await expect(panel('linear')).toBeFocused()
 })
 
 test('keeps the rows in place under a still pointer, and the panel on a row that left the filter', async () => {

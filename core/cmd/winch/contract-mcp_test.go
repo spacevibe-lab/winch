@@ -47,6 +47,7 @@ func mcpCases(t *testing.T) {
 			{"mcp.copy", `{"id":"` + ids["sv-shared"] + `","to":"codex"}`, 403},
 			{"mcp.remove", `{"id":"` + ids["sv-both"] + `","agents":[]}`, 400},
 			{"mcp.setEnabled", `{"id":"` + ids["sv-both"] + `","agent":"claude","project":"/etc","enabled":false}`, 404},
+			{"mcp.remove", `{"id":"` + ids["sv-both"] + `","agents":["claude"],"expect":{"stillHave":[]}}`, 409},
 		} {
 			if got := c.status(c.call(itoaID(10+i), refusal.method, refusal.params)); got != refusal.status {
 				t.Errorf("%s %s: status %d, want %d", refusal.method, refusal.params, got, refusal.status)
@@ -54,7 +55,7 @@ func mcpCases(t *testing.T) {
 		}
 		for i, write := range []struct{ method, params, label string }{
 			{"mcp.copy", `{"id":"` + ids["sv-remote"] + `","to":"codex"}`, "Copied the MCP server sv-remote to Codex"},
-			{"mcp.remove", `{"id":"` + ids["sv-both"] + `","agents":["claude","codex"]}`, "Removed the MCP server sv-both from Claude Code and Codex"},
+			{"mcp.remove", `{"id":"` + ids["sv-both"] + `","agents":["claude","codex"],"expect":{"stillHave":[]}}`, "Removed the MCP server sv-both from Claude Code and Codex"},
 			{"mcp.setEnabled", `{"id":"` + ids["sv-remote"] + `","agent":"claude","project":"` + web + `","enabled":false}`, "Turned off the MCP server sv-remote in sv-web"},
 			{"mcp.setEnabled", `{"id":"` + ids["sv-both"] + `","agent":"codex","enabled":false}`, "Turned off the MCP server sv-both in Codex"},
 		} {

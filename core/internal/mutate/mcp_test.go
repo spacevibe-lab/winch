@@ -194,10 +194,10 @@ func TestMCPRefusals(t *testing.T) {
 			return h.s.MCPCopy(ctx, MCPCopyParams{h.id(mcp.Local, "mine"), usage.Codex})
 		}},
 		{"remove a shared server", coreerr.StatusForbidden, func() (EntryResult, error) {
-			return h.s.MCPRemove(ctx, MCPRemoveParams{h.id(mcp.Shared, "shared"), []usage.CLI{usage.Claude}})
+			return h.s.MCPRemove(ctx, MCPRemoveParams{ID: h.id(mcp.Shared, "shared"), Agents: []usage.CLI{usage.Claude}})
 		}},
 		{"one agent of two does not have it", coreerr.StatusConflict, func() (EntryResult, error) {
-			return h.s.MCPRemove(ctx, MCPRemoveParams{h.id(mcp.User, "linear"), []usage.CLI{usage.Claude, usage.Codex}})
+			return h.s.MCPRemove(ctx, MCPRemoveParams{ID: h.id(mcp.User, "linear"), Agents: []usage.CLI{usage.Claude, usage.Codex}})
 		}},
 		{"an unknown project", coreerr.StatusNotFound, func() (EntryResult, error) {
 			return h.s.MCPSetEnabled(ctx, MCPEnabledParams{h.id(mcp.User, "linear"), usage.Claude, "/nowhere", on(false)})
@@ -206,7 +206,7 @@ func TestMCPRefusals(t *testing.T) {
 			return h.s.MCPSetEnabled(ctx, MCPEnabledParams{h.id(mcp.User, "linear"), usage.Claude, h.web, on(true)})
 		}},
 		{"gone", coreerr.StatusConflict, func() (EntryResult, error) {
-			return h.s.MCPRemove(ctx, MCPRemoveParams{"mcp:user:x", []usage.CLI{usage.Claude}})
+			return h.s.MCPRemove(ctx, MCPRemoveParams{ID: "mcp:user:x", Agents: []usage.CLI{usage.Claude}})
 		}},
 		{"no agent", coreerr.StatusBadRequest, func() (EntryResult, error) { return h.s.MCPRemove(ctx, MCPRemoveParams{ID: "x"}) }},
 		{"another agent", coreerr.StatusBadRequest, func() (EntryResult, error) { return h.s.MCPCopy(ctx, MCPCopyParams{"x", "cursor"}) }},
@@ -222,6 +222,45 @@ func TestMCPRefusals(t *testing.T) {
 	}
 	if h.read(claudeState) != claude || h.read(".codex/config.toml") != codex || h.read("work/web/.mcp.json") != shared {
 		t.Error("a refused write changed a file")
+	}
+}
+
+// A removal that would leave the server with other agents than the person was shown is refused, and nothing changes.
+func TestMCPRemoveRefusesWhatWasNotShown(t *testing.T) {
+	claude, codex := []usage.CLI{usage.Claude}, []usage.CLI{usage.Codex}
+	for _, tt := range []struct {
+		name, server string
+		agents       []usage.CLI
+		shown        []string
+		ok           bool
+	}{
+		{"the other one keeps it", "memory", claude, []string{"codex"}, true},
+		{"the last one, and shown as that", "linear", claude, []string{}, true},
+		{"both", "memory", []usage.CLI{usage.Claude, usage.Codex}, nil, true},
+		{"the last one, shown with another", "linear", claude, []string{"codex"}, false},
+		{"the last one in Codex, shown with another", "exa", codex, []string{"claude"}, false},
+		{"another one has it too by now", "memory", codex, []string{}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newMCPHome(t)
+			before := []string{h.read(claudeState), h.read(".codex/config.toml")}
+			_, err := h.s.MCPRemove(t.Context(), MCPRemoveParams{ID: h.id(mcp.User, tt.server), Agents: tt.agents, Expect: &MCPRemovalExpect{StillHave: tt.shown}})
+			if tt.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("not refused")
+			}
+			if got := wantErr(t, err, coreerr.StatusConflict); got != tt.server+" changed since the list was read, so nothing was removed. Look at it again first." {
+				t.Errorf("message %q", got)
+			}
+			if h.read(claudeState) != before[0] || h.read(".codex/config.toml") != before[1] {
+				t.Error("a refused removal changed a file")
+			}
+		})
 	}
 }
 
@@ -303,7 +342,7 @@ func TestMCPKeepsALinkedConfigAndItsMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.symlink(h.path("dotfiles/claude.json"), claudeState)
-	res := must(h.s.MCPRemove(t.Context(), MCPRemoveParams{h.id(mcp.User, "linear"), []usage.CLI{usage.Claude}}))
+	res := must(h.s.MCPRemove(t.Context(), MCPRemoveParams{ID: h.id(mcp.User, "linear"), Agents: []usage.CLI{usage.Claude}}))
 	if info, _ := os.Lstat(h.path(claudeState)); info.Mode()&os.ModeSymlink == 0 {
 		t.Error("the link became a file")
 	}
