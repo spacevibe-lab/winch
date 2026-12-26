@@ -165,9 +165,10 @@ func read(ctx context.Context, r roots.Roots) (Snapshot, []string, error) {
 			config, status := readJSON(file)
 			if status == jsonValue {
 				hooks = append(hooks, parseHooks(config, Claude, nil, file, &project, &problems, &otherHooks)...)
-				settings = slices.Insert(settings, 0, settingsFile{file, config})
+				settings = slices.Insert(settings, 0, settingsFile{path: file, settings: config})
 			} else if reason := unusableReason(status); reason != "" {
 				problems = append(problems, file+" "+reason+", so its hooks cannot be shown.")
+				settings = slices.Insert(settings, 0, settingsFile{path: file, unread: true})
 			}
 		}
 		off := claudeOff.project(path, settings)

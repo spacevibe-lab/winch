@@ -121,7 +121,7 @@ export function HookPanel({ row, since, busy, short, onClose, onToggle, onRemove
         </Field>
         <Field label="Command">
           <dd className="font-mono text-xs wrap-anywhere whitespace-pre-wrap"><Words text={short(row.command)} /></dd>
-          {row.hides.includes('code') && <dd className="text-xs text-warn-text">Something that may run is hidden with a password, where the … is. Read the whole command in {short(row.file)}.</dd>}
+          {row.hides.includes('code') && <dd className="text-xs text-warn-text">Winch masked something that may run together with a password, where ⟨…⟩ stands. Read the whole command in {short(row.file)}.</dd>}
           {row.hides.includes('chars') && <dd className="text-xs text-warn-text">It holds characters that do not show or that move the others. They are written as their codes, such as ⟨U+202E⟩.</dd>}
         </Field>
         {row.missingScripts.length > 0 && (

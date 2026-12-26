@@ -70,7 +70,7 @@ export function HooksPage({ start = null, loadout, now, home }: { start?: string
     { key: 'errors', label: 'Errors', value: known('errors'), hint: 'in 7 days', icon: <TriangleAlert className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
     { key: 'scriptMissing', label: 'Script missing', short: 'Missing', value: known('scriptMissing'), icon: <FileX className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
     // Rare, so the figure stands there only when it says something.
-    ...(counts.notRunning > 0 || filter.kind === 'notRunning' ? [{ key: 'notRunning', label: 'Not running', short: 'Off', value: known('notRunning'), icon: <Power className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> }] : []),
+    ...(counts.notRunning > 0 || filter.kind === 'notRunning' ? [{ key: 'notRunning', label: 'Not running', short: 'Inactive', value: known('notRunning'), icon: <Power className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> }] : []),
     { key: 'neverRan', label: 'Never ran', short: 'Never', value: known('neverRan'), icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
     { key: 'addedRecently', label: 'Added recently', short: 'New', value: known('addedRecently'), icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
   ]

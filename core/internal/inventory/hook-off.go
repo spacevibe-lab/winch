@@ -59,6 +59,9 @@ type claudeHooksOff struct {
 // project is what turns the hooks of one project off, nil when they run. files are its settings from the nearest on, by path.
 func (c *claudeHooksOff) project(path string, files []settingsFile) *HookOff {
 	for _, f := range files {
+		if f.unread {
+			return nil
+		}
 		off := disablesHooks(f.settings)
 		switch {
 		case off == nil:
@@ -80,6 +83,7 @@ func (c *claudeHooksOff) project(path string, files []settingsFile) *HookOff {
 type settingsFile struct {
 	path     string
 	settings ojson.Value
+	unread   bool // it is there but could not be read, so it may turn hooks on or off
 }
 
 // Codex.
@@ -94,6 +98,9 @@ func codexHooksOff(hooks []Hook, global codexConfig, nearest ...codexConfig) {
 				all = &HookOff{Why: OffAll, File: config.file}
 			}
 			break
+		}
+		if config.reason != "" || config.doc.SkippedLines > 0 {
+			break // it may say so in what was not read
 		}
 	}
 	table, complete := tableOfTOML(global.doc, "hooks")

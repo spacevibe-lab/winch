@@ -10,16 +10,12 @@ import (
 	"strings"
 )
 
-// Mark replaces a masked value. A sign follows it when something that may run was hidden with the value (signOf).
+// Mark replaces a masked value.
 const Mark = "•••"
 
 // rule is a pattern with three groups: the text kept before the value, the value, and the text kept after it. A value
 // that matches keep, or does not match need, is not a credential and stays.
-type rule struct {
-	re, keep, need *regexp.Regexp
-	// quote is the quote the value stands in, for a rule that finds the value inside one.
-	quote byte
-}
+type rule struct{ re, keep, need *regexp.Regexp }
 
 // quotedValue is a quoted value (the quotes go with it) and what is joined to it, as in 'a'b or "a"'b'. value is that or
 // a run that stops at white space and quotes; a backslash carries it over a space.
@@ -56,8 +52,8 @@ const (
 
 var rules = []rule{
 	// A quoted Authorization header, to its closing quote: some schemes take several parts (Token token="value").
-	{re: regexp.MustCompile(`(?i)(` + headerFlag + `\\?"(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inDouble + `)()`), quote: '"'},
-	{re: regexp.MustCompile(`(?i)(` + headerFlag + `'(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inSingle + `)()`), quote: '\''},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `\\?"(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `'(?:proxy-)?authorization:\s*(?:[a-z][a-z0-9._-]*\s+)?)(` + inSingle + `)()`)},
 	// Authorization: <scheme> <value>, also as a JSON or shell assignment.
 	{re: regexp.MustCompile(`(?i)(\bauthorization["']?\s*[:=]\s*["']?(?:[a-z][a-z0-9._-]*\s+)?)([^\s"'` + "`" + `]+)()`)},
 	// A bare Bearer <value>.
@@ -66,8 +62,8 @@ var rules = []rule{
 	// after a single dash.
 	{re: regexp.MustCompile(`(?i)((?:^|\s)(?:--(?:token|password|passwd|passphrase|pass|secret|api-key|apikey|access-token|auth|oauth2-bearer|bearer|authtoken|auth-?key|account-key|secret_key|secret-string|requirepass|masterauth|password[12])|-(?:token|password|passwd|passphrase|storepass|keypass|newPassword|oldPassword|adminPassword))(?:=|(?:\\?\s)+))(` + quotedValue + `|[^\s"'` + "`" + `-](?:\\ |[^\s"'` + "`" + `])*)()`)},
 	// A whole NAME=value in quotes behind a flag that takes one: docker run -e "DB_PASSWORD=a b".
-	{re: regexp.MustCompile(`(?i)(` + pairFlag + `"` + pairName + `=)(` + inDouble + `)()`), quote: '"'},
-	{re: regexp.MustCompile(`(?i)(` + pairFlag + `'` + pairName + `=)(` + inSingle + `)()`), quote: '\''},
+	{re: regexp.MustCompile(`(?i)(` + pairFlag + `"` + pairName + `=)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + pairFlag + `'` + pairName + `=)(` + inSingle + `)()`)},
 	// NAME=value where the environment-style NAME holds a secret word.
 	{re: regexp.MustCompile(`((?:^|[^A-Za-z0-9_])[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)[A-Z0-9_]*=)(` + value + `)()`)},
 	// scheme://user:password@host
@@ -82,14 +78,14 @@ var rules = []rule{
 	{re: regexp.MustCompile(`(?i)((?:\b|_)pass=)(` + quotedValue + `|[^\s"'` + "`" + `&=][^\s"'` + "`" + `&]*)()`), keep: count},
 	{re: regexp.MustCompile(`(?i)([;?&]\s*pwd=)([^\s"'` + "`" + `&;/~.][^\s"'` + "`" + `&;]*)()`)},
 	// curl -H "X-API-Key: value", --header and joined short flags (-sSH); then the same without quotes.
-	{re: regexp.MustCompile(`(?i)(` + headerFlag + `\\?"` + headerName + `:\s*` + scheme + `)(` + inDouble + `)()`), quote: '"'},
-	{re: regexp.MustCompile(`(?i)(` + headerFlag + `'` + headerName + `:\s*` + scheme + `)(` + inSingle + `)()`), quote: '\''},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `\\?"` + headerName + `:\s*` + scheme + `)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)(` + headerFlag + `'` + headerName + `:\s*` + scheme + `)(` + inSingle + `)()`)},
 	{re: regexp.MustCompile(`(?i)(` + headerFlag + headerName + `:)([^\s"'` + "`" + `]+)()`)},
 	// X-API-Key:value as an argument of its own, as HTTPie takes it.
 	{re: regexp.MustCompile(`(?i)((?:^|[\s"'])x-` + headerName + `:\s*` + scheme + `)([^\s"'` + "`" + `]+)()`)},
 	// "api_key": "value", also with the quotes escaped inside a double-quoted argument.
-	{re: regexp.MustCompile(`(?i)("[a-z0-9_.-]*` + memberName + `\\?"\s*:\s*\\?"` + scheme + `)(` + inDouble + `)()`), quote: '"'},
-	{re: regexp.MustCompile(`(?i)('[a-z0-9_.-]*` + memberName + `'\s*:\s*')(` + inSingle + `)()`), quote: '\''},
+	{re: regexp.MustCompile(`(?i)("[a-z0-9_.-]*` + memberName + `\\?"\s*:\s*\\?"` + scheme + `)(` + inDouble + `)()`)},
+	{re: regexp.MustCompile(`(?i)('[a-z0-9_.-]*` + memberName + `'\s*:\s*')(` + inSingle + `)()`)},
 	// api_key=value in any case: a query parameter, a form field, a setting or a flag such as --client-secret=value.
 	{re: regexp.MustCompile(`(?i)(` + secretName + `=)(` + quotedValue + `|[^\s"'` + "`" + `&=][^\s"'` + "`" + `&]*)()`)},
 	// --client-secret value; a value that starts with - is the next flag.
@@ -126,39 +122,34 @@ var (
 var userinfoRule = rule{re: regexp.MustCompile(userinfo)}
 
 // Command masks the credentials in a command line or a line of error output.
-func Command(text string) string {
-	text = maskTools(text)
+func Command(text string) string { return maskCommand(text).text }
+
+func maskCommand(text string) masked {
+	m := masked{text: text}
+	maskTools(&m)
 	for _, r := range rules {
-		text = r.apply(text)
+		r.apply(&m)
 	}
-	return text
+	return m
 }
 
 // Userinfo masks only the password of scheme://user:password@host, for a setting value that is not a command.
-func Userinfo(text string) string { return userinfoRule.apply(text) }
+func Userinfo(text string) string {
+	m := masked{text: text}
+	userinfoRule.apply(&m)
+	return m.text
+}
 
-func (r rule) apply(text string) string {
-	if text == "" {
-		return text
-	}
-	matches := r.re.FindAllStringSubmatchIndex(text, -1)
-	if matches == nil {
-		return text
-	}
-	var b strings.Builder
-	last := 0
-	for _, m := range matches {
-		v := text[m[4]:m[5]]
+func (r rule) apply(m *masked) {
+	var spans []span
+	for _, at := range r.re.FindAllStringSubmatchIndex(m.text, -1) {
+		v := m.text[at[4]:at[5]]
 		if holdsNoSecret(v) || r.keep != nil && r.keep.MatchString(v) || r.need != nil && !r.need.MatchString(v) {
 			continue
 		}
-		b.WriteString(text[last:m[4]])
-		b.WriteString(Mark)
-		b.WriteString(signOf(text, m[4], m[5], r.quote))
-		last = m[5]
+		spans = append(spans, span{at[4], at[5]})
 	}
-	b.WriteString(text[last:])
-	return b.String()
+	m.mask(spans)
 }
 
 // quotedVariable is a value that is one shell variable in double quotes; defaultValue a variable with a literal to use

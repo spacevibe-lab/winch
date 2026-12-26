@@ -108,8 +108,8 @@ func (h Hook) MarshalJSON() ([]byte, error) {
 		paths = []string{}
 	}
 	var hides []string
-	masked := redact.Command(h.Command)
-	if redact.HidesCode(masked) {
+	masked, code := redact.ShownCommand(h.Command)
+	if code {
 		hides = append(hides, hidesCode)
 	}
 	changed := false

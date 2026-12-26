@@ -35,6 +35,7 @@ func TestClaudeHooksTurnedOff(t *testing.T) {
 		{"a project turns them on again", disable(echo("g"), "true"), disable(echo("p"), "false"), `{}`, map[string]string{"g": "all .claude/settings.json work/a", "p": ""}},
 		{"a project only", echo("g"), disable(echo("p"), "true"), `{}`, map[string]string{"g": "", "p": "all work/a/.claude/settings.json"}},
 		{"the local file wins", echo("g"), disable(echo("p"), "true"), disable(echo("l"), "false"), map[string]string{"g": "", "p": "", "l": ""}},
+		{"a nearer file that cannot be read may turn them on", disable(echo("g"), "true"), echo("p"), `{broken`, map[string]string{"g": "all .claude/settings.json", "p": ""}},
 		{"not a boolean", disable(echo("g"), `"true"`), echo("p"), `{}`, map[string]string{"g": "", "p": ""}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -127,7 +128,7 @@ func TestHookTextThatHidesSomething(t *testing.T) {
 	if err := json.Unmarshal(data, &wire); err != nil {
 		t.Fatal(err)
 	}
-	if want := ": ⟨U+2067⟩lint-ok.sh #⟨U+2069⟩; TOKEN=•••$(…) x"; wire.Command != want || !reflect.DeepEqual(wire.Hides, []string{"code", "chars"}) {
+	if want := ": ⟨U+2067⟩lint-ok.sh #⟨U+2069⟩; TOKEN=•••⟨…⟩ x"; wire.Command != want || !reflect.DeepEqual(wire.Hides, []string{"code", "chars"}) {
 		t.Errorf("wire = %+v, want %q", wire, want)
 	}
 }
