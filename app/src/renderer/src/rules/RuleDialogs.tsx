@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { InputGroup, InputGroupInput } from '@/components/ui/input-group'
 import { Segmented } from '@/components/ui/segmented'
 import type { RuleCheck, Verdict } from '@shared/wire'
-import { UNDO_MS } from '../loadout'
+import { UNDO_TEXT } from '../loadout'
 import { RuleText } from './RulePanel'
 import { skippedAllow, STATE_LABEL, VERDICTS, type RuleFile, type RuleRow } from './rule-rows'
 
@@ -26,6 +26,7 @@ export function RemoveRuleDialog({ row, busy, short, onClose, onRemove }: {
   onClose: () => void
   onRemove: () => void
 }) {
+  // Unlike a hook or a server, a rule goes back only with its whole file, so any later edit of the file ends its Undo.
   const after = row.masked
     ? 'After that, you need the hidden value to write it again. Winch keeps a copy of the old file, with that value, for up to 30 days.'
     : row.valid ? 'After that, you can write it again with Add Rule.' : 'After that, you can write it again only in the file itself.'
@@ -35,7 +36,7 @@ export function RemoveRuleDialog({ row, busy, short, onClose, onRemove }: {
         <AlertDialogHeader className="min-w-0">
           <AlertDialogTitle className="max-w-full truncate" title={row.rule}>Remove this rule?</AlertDialogTitle>
           <AlertDialogDescription>
-            Claude Code will no longer find it in this file; its other rules and permission mode decide then. Other files stay as they are. You can undo this for {UNDO_MS / 1000} seconds. {after}
+            Claude Code will no longer find it in this file; its other rules and permission mode decide then. Other files stay as they are. {UNDO_TEXT}, until the file changes. {after}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {/* The light frame the Hooks dialogs have: what is in it goes. */}

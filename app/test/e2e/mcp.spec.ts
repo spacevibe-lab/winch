@@ -133,7 +133,7 @@ test('removes a server from one agent at once, and from both after asking', asyn
   await expect(dialog().getByRole('button', { name: 'Remove' })).toBeDisabled()
   await dialog().getByRole('checkbox', { name: 'Claude Code' }).click()
   await dialog().getByRole('checkbox', { name: 'Codex' }).click()
-  await expect(dialog()).toContainText('Claude Code and Codex will no longer have it. Its hidden values go with it. You can undo this for 10 seconds. After that, Winch cannot bring it back.')
+  await expect(dialog()).toContainText('Claude Code and Codex will no longer have it. Its hidden values go with it. You can undo this for 10 seconds, and in Settings for up to 30 days.')
   await expect(dialog()).toContainText('Entries to remove (2)')
   await expect(dialog().getByRole('listitem')).toHaveCount(2)
   await shot('remove')

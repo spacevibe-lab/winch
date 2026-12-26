@@ -4,7 +4,9 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { app, BrowserWindow, ipcMain, shell, session } from 'electron'
 import { CoreConnection } from './core/connection'
+import { readLoginItem, setLoginItem } from './login-item'
 import { isCoreMethod, CORE_NOTIFICATIONS, type CoreFailure } from '../shared/methods'
+import type { LoginItem } from '../shared/login-item'
 
 // The core sits in the app's resources when packaged (EL-R7). SPACEVIBE_CORE_BINARY is honored only in an unpackaged
 // development run, as the Swift shell honored it only in a development build.
@@ -59,6 +61,20 @@ ipcMain.handle('core:identity', async (): Promise<Reply> => {
   } catch (error) {
     return { ok: false, failure: toFailure(error) }
   }
+})
+
+// Open at login is macOS's own setting, so it goes past the core and has no journal entry.
+function loginItemReply(run: () => LoginItem): Reply {
+  try {
+    return { ok: true, result: run() }
+  } catch {
+    return { ok: false, failure: { code: -32603, message: 'Winch could not ask macOS about its login items.' } }
+  }
+}
+ipcMain.handle('login-item:read', (): Reply => loginItemReply(() => readLoginItem(app)))
+ipcMain.handle('login-item:set', (_event, on: unknown): Reply => {
+  if (typeof on !== 'boolean') return { ok: false, failure: { code: -32602, message: 'Params must be true or false.' } }
+  return loginItemReply(() => setLoginItem(app, on))
 })
 
 function createWindow(): BrowserWindow {
