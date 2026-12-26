@@ -518,25 +518,21 @@ func (t tool) find(text string) []span {
 	return out
 }
 
-func maskTools(text string) string {
+func maskTools(m *masked) {
 	for _, t := range tools {
-		if !slices.ContainsFunc(t.names, func(name string) bool { return strings.Contains(text, name) }) {
+		if !slices.ContainsFunc(t.names, func(name string) bool { return strings.Contains(m.text, name) }) {
 			continue
 		}
-		spans := t.find(text)
-		slices.SortFunc(spans, func(a, b span) int { return a.from - b.from })
-		var b strings.Builder
-		last := 0
-		for i := 0; i < len(spans); {
-			from, to := spans[i].from, spans[i].to
-			for i++; i < len(spans) && spans[i].from <= to; i++ {
-				to = max(to, spans[i].to)
+		found := t.find(m.text)
+		slices.SortFunc(found, func(a, b span) int { return a.from - b.from })
+		var spans []span
+		for _, s := range found {
+			if last := len(spans) - 1; last >= 0 && s.from <= spans[last].to {
+				spans[last].to = max(spans[last].to, s.to)
+				continue
 			}
-			b.WriteString(text[last:from])
-			b.WriteString(Mark)
-			last = to
+			spans = append(spans, s)
 		}
-		text = b.String() + text[last:]
+		m.mask(spans)
 	}
-	return text
 }

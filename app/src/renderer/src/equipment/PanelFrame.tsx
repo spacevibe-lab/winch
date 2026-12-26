@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
+import { LITERAL } from './cells'
 
 export const readOnlyText = (readOnly: 'plugin' | 'project' | null, why: string) =>
   readOnly ? `Read-only: it belongs to a ${readOnly}.` : `Cannot be removed: ${why}`
@@ -39,7 +40,7 @@ export function PanelFrame({ name, mono = false, removeBlocked, busy, onClose, o
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
       <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b pr-3 pl-5">
-        <h2 className={cn('truncate', mono ? 'font-mono font-medium' : 'text-lg font-medium')} title={name}>{name}</h2>
+        <h2 className={cn('truncate', mono ? cn(LITERAL, 'font-mono font-medium') : 'text-lg font-medium')} title={name}>{name}</h2>
         <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}>
           <X className="size-3.5" strokeWidth={1.75} />
         </Button>

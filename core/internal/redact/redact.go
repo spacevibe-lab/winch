@@ -122,38 +122,34 @@ var (
 var userinfoRule = rule{re: regexp.MustCompile(userinfo)}
 
 // Command masks the credentials in a command line or a line of error output.
-func Command(text string) string {
-	text = maskTools(text)
+func Command(text string) string { return maskCommand(text).text }
+
+func maskCommand(text string) masked {
+	m := masked{text: text}
+	maskTools(&m)
 	for _, r := range rules {
-		text = r.apply(text)
+		r.apply(&m)
 	}
-	return text
+	return m
 }
 
 // Userinfo masks only the password of scheme://user:password@host, for a setting value that is not a command.
-func Userinfo(text string) string { return userinfoRule.apply(text) }
+func Userinfo(text string) string {
+	m := masked{text: text}
+	userinfoRule.apply(&m)
+	return m.text
+}
 
-func (r rule) apply(text string) string {
-	if text == "" {
-		return text
-	}
-	matches := r.re.FindAllStringSubmatchIndex(text, -1)
-	if matches == nil {
-		return text
-	}
-	var b strings.Builder
-	last := 0
-	for _, m := range matches {
-		v := text[m[4]:m[5]]
+func (r rule) apply(m *masked) {
+	var spans []span
+	for _, at := range r.re.FindAllStringSubmatchIndex(m.text, -1) {
+		v := m.text[at[4]:at[5]]
 		if holdsNoSecret(v) || r.keep != nil && r.keep.MatchString(v) || r.need != nil && !r.need.MatchString(v) {
 			continue
 		}
-		b.WriteString(text[last:m[4]])
-		b.WriteString(Mark)
-		last = m[5]
+		spans = append(spans, span{at[4], at[5]})
 	}
-	b.WriteString(text[last:])
-	return b.String()
+	m.mask(spans)
 }
 
 // quotedVariable is a value that is one shell variable in double quotes; defaultValue a variable with a literal to use

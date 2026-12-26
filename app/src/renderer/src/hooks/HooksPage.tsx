@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { CalendarPlus, Clock, FileX, Search, TriangleAlert } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CalendarPlus, Clock, FileX, Power, Search, TriangleAlert } from 'lucide-react'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/chip'
@@ -9,6 +9,7 @@ import { MetricTabs, type Metric } from '../equipment/MetricTabs'
 import { shortPath } from '../equipment/item-rows'
 import { dayText, NoMatch, Note, Notices, problemsOf } from '../equipment/page-parts'
 import type { Loadout } from '../loadout'
+import { useHeldRows } from '../mcp/use-held-rows'
 import { HookList } from './HookList'
 import { HookPanel } from './HookPanel'
 import { RemoveDeadDialog, RemoveHookDialog } from './HookDialogs'
@@ -33,12 +34,21 @@ export function HooksPage({ start = null, loadout, now, home }: { start?: string
     return rows.map((r) => ({ ...r, slots: r.slots.map((s) => (s.copyTo ? { ...s, hint: hint(s.copyTo) } : s)) }))
   }, [loadout.rows, loadout.registry, scanFailed, home])
   const counts = useMemo(() => countHooks(all, now), [all, now])
-  const rows = useMemo(() => filterHooks(all, filter, query, now), [all, filter, query, now])
+  const matching = useMemo(() => filterHooks(all, filter, query, now), [all, filter, query, now])
+  const view = JSON.stringify([filter, query])
+  const { rows, track } = useHeldRows(matching, all, view)
   const agents = loadout.rows ? hookAgents(loadout.rows, loadout.registry) : []
-  const row = rows.find((r) => r.key === selected) ?? null
+  // The panel stays on a row that a write took out of the filter; a filter picked later that hides the row closes it.
+  const seenIn = useRef<string | null>(null)
+  const listed = rows.some((r) => r.key === selected)
+  useEffect(() => {
+    if (listed) seenIn.current = view
+    else if (seenIn.current !== view) seenIn.current = null // back in the first filter, it must not open by itself
+  }, [listed, view])
+  const row = (listed || seenIn.current === view ? all.find((r) => r.key === selected) : null) ?? null
   const dead = removableDead(all)
-  // A row, or the last hook without a script, can leave the list under an open dialog; the dialog must not come back later.
-  const dialogRow = rows.find((r) => r.key === removing?.key) ?? null
+  // A row, or the last hook without a script, can go away under an open dialog; the dialog must not come back later.
+  const dialogRow = all.find((r) => r.key === removing?.key) ?? null
   const askDead = removingDead && dead.length > 0
   useEffect(() => {
     if (removing && !dialogRow) setRemoving(null)
@@ -59,7 +69,9 @@ export function HooksPage({ start = null, loadout, now, home }: { start?: string
     { key: 'all', label: 'All hooks', value: all.length, hint: `${counts.global} global` },
     { key: 'errors', label: 'Errors', value: known('errors'), hint: 'in 7 days', icon: <TriangleAlert className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
     { key: 'scriptMissing', label: 'Script missing', short: 'Missing', value: known('scriptMissing'), icon: <FileX className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
-    { key: 'neverRan', label: 'Never ran', value: known('neverRan'), icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
+    // Rare, so the figure stands there only when it says something.
+    ...(counts.notRunning > 0 || filter.kind === 'notRunning' ? [{ key: 'notRunning', label: 'Not running', short: 'Inactive', value: known('notRunning'), icon: <Power className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> }] : []),
+    { key: 'neverRan', label: 'Never ran', short: 'Never', value: known('neverRan'), icon: <Clock className="size-3.5 shrink-0 text-warn" strokeWidth={1.75} aria-hidden /> },
     { key: 'addedRecently', label: 'Added recently', short: 'New', value: known('addedRecently'), icon: <CalendarPlus className="size-3.5 shrink-0" strokeWidth={1.75} aria-hidden /> },
   ]
   const files = (loadout.rows?.folders ?? []).filter((f) => f.kind === 'hook' && f.copyTarget && !loadout.off.some((a) => a.id === f.ownedBy)).flatMap((f) => (f.ownedBy === 'codex' ? [f.path, f.path.replace(/[^/]+$/, 'config.toml')] : [f.path])).map(short)
@@ -148,7 +160,9 @@ export function HooksPage({ start = null, loadout, now, home }: { start?: string
                       </div>
                     )}
                     {rows.length > 0 ? (
-                      <HookList rows={rows} selected={selected} now={now} busy={loadout.busy} short={short} onSelect={setSelected} onToggle={toggle} onRemove={(r) => setRemoving({ key: r.key, agents: [] })} />
+                      <div ref={track}>
+                        <HookList rows={rows} selected={selected} now={now} busy={loadout.busy} short={short} onSelect={setSelected} onToggle={toggle} onRemove={(r) => setRemoving({ key: r.key, agents: [] })} />
+                      </div>
                     ) : (
                       <NoMatch
                         noun="hook"

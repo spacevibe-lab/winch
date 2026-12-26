@@ -507,6 +507,10 @@ func TestCodableRoundTrip(t *testing.T) {
 	// carries them).
 	wire := inv
 	wire.folders, wire.shared, wire.sharedProblems = nil, nil, nil
+	wire.Hooks = slices.Clone(wire.Hooks)
+	for i := range wire.Hooks { // for loadout.rows and the reader only
+		wire.Hooks[i].off, wire.Hooks[i].place = nil, nil
+	}
 	if !reflect.DeepEqual(decoded, wire) {
 		t.Error("decoded snapshot differs from the original")
 	}

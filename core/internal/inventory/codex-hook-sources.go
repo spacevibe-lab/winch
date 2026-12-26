@@ -47,14 +47,18 @@ func codexProjectHooks(ctx context.Context, root string, config codexConfig, pro
 			continue
 		}
 		file := textjs.JoinPath(dir, "hooks.json")
-		found, status := readJSON(file)
+		content, status := readJSON(file)
+		var fromFile []Hook
 		if status == jsonValue {
-			out = append(out, codexHookFile(found, nil, file, &project, problems, otherTypes)...)
+			fromFile = codexHookFile(content, nil, file, &project, problems, otherTypes)
 		} else if reason := unusableReason(status); reason != "" {
 			*problems = append(*problems, file+" "+reason+", so its hooks cannot be shown.")
 		}
-		inline, _ := codexInlineHooks(readCodexConfig(dir), &project, problems, otherTypes)
-		out = append(out, inline...)
+		own := readCodexConfig(dir)
+		inline, _ := codexInlineHooks(own, &project, problems, otherTypes)
+		found := append(fromFile, inline...)
+		codexHooksOff(found, config, own)
+		out = append(out, found...)
 	}
 	return out, nil
 }
@@ -231,8 +235,13 @@ func codexPluginHooks(root string, config codexConfig, problems *[]string, other
 		if version == "" {
 			continue
 		}
-		add := func(found ojson.Value, file string) {
-			out = append(out, readOnlyHooks(codexHookFile(found, &name, file, nil, problems, otherTypes))...)
+		// source is what Codex calls the file in [hooks.state], "" when that is not known.
+		add := func(found ojson.Value, file, source string) {
+			hooks := readOnlyHooks(codexHookFile(found, &name, file, nil, problems, otherTypes))
+			for i := range hooks {
+				hooks[i].place.source = source
+			}
+			out = append(out, hooks...)
 		}
 		unusable := func(file string, status jsonStatus) {
 			if reason := unusableReason(status); reason != "" {
@@ -251,13 +260,13 @@ func codexPluginHooks(root string, config codexConfig, problems *[]string, other
 			files = []string{defaultPluginHooks}
 		}
 		for _, hooks := range inline {
-			add(hooks, manifestFile)
+			add(hooks, manifestFile, "")
 		}
 		for _, rel := range files {
 			file := textjs.JoinPath(dir, rel)
 			found, status := readJSON(file)
 			if status == jsonValue {
-				add(found, file)
+				add(found, file, entry.Key+":"+rel)
 			}
 			unusable(file, status)
 		}

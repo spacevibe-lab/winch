@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { ChevronRight, FileX, Trash2, TriangleAlert } from 'lucide-react'
+import { ChevronRight, ClipboardCheck, EyeOff, FileX, Power, Trash2, TriangleAlert } from 'lucide-react'
 import { cn } from 'cn'
-import { AgentCell, COLUMN, compact, GROUP_TITLE, LastUsedCell, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
+import { AgentMark } from '@/components/agent-mark'
+import { AgentCell, COLUMN, compact, GROUP_TITLE, LastUsedCell, LITERAL, ReadOnlyLock, ROW, ROW_ACTIONS, RowAction, Short } from '../equipment/cells'
 import { holds } from '../equipment/item-rows'
 import { readOnlyText } from '../equipment/PanelFrame'
 import { SourceIcon } from '../equipment/SourceIcon'
-import { canRemoveHook, CONFIG_READ_ONLY, countedCell, eventText, hookSource, lastRun, weekErrors, weekRuns, type HookRow, type HookSlot } from './hook-rows'
+import { canRemoveHook, CONFIG_READ_ONLY, countedCell, eventText, hookSource, lastRun, offSlots, oneLine, weekErrors, weekRuns, whyOff, type HookRow, type HookSlot } from './hook-rows'
 
 export const errorText = (n: number) => `${n} ${n === 1 ? 'error' : 'errors'}`
 
@@ -25,15 +26,27 @@ const RUNS = 'w-28 shrink-0 @[880px]/list:w-40'
 const PROBLEMS = 'w-20 shrink-0 @[880px]/list:w-32'
 const ACTIONS = 'hidden w-14 shrink-0 @[880px]/list:flex'
 
-function ProblemsCell({ row }: { row: HookRow }) {
+export const HIDES = {
+  code: 'Winch masked something that may run together with a password',
+  chars: 'It holds characters that do not show, written here as their codes',
+}
+
+function ProblemsCell({ row, short }: { row: HookRow; short: (text: string) => string }) {
   const errors = weekErrors(row)
   const scanning = row.slots.some((s) => holds(s) && s.cell.state === 'scanning')
   const gone = row.missingScripts.length > 0
+  const off = offSlots(row)
+  const waiting = off.length > 0 && off.every((s) => s.look === 'waiting')
+  // Where another agent still runs the hook, the word needs the logo of the one it is about.
+  const partly = row.slots.some((s) => holds(s) && !s.off)
+  const offIcon = partly ? off.map((s) => <AgentMark key={s.agent.id} id={s.agent.id} name={s.agent.name} />) : waiting ? <ClipboardCheck className="text-warn" /> : <Power className="text-warn" />
   return (
     <span className={cn(PROBLEMS, 'flex flex-wrap items-center gap-x-3')}>
       {errors > 0 && <Short icon={<TriangleAlert className="text-warn" />} hint={`${errorText(errors)} in ${weekRuns(row)} runs, last 7 days`}>{`${compact.format(errors)} / ${compact.format(weekRuns(row))}`}</Short>}
       {gone && <Short icon={<FileX className="text-warn" />} hint={row.missingScripts.length === 1 ? 'Its script is missing' : 'Its scripts are missing'}>Missing</Short>}
-      {errors === 0 && !gone && (scanning ? <Short hint="Scanning the session logs" muted>…</Short> : countedCell(row) ? <Short hint="No errors in 7 days" muted>0</Short> : <Short hint="Errors are unmeasurable" muted>n/a</Short>)}
+      {row.hides.length > 0 && <Short icon={<EyeOff className="text-warn" />} hint={row.hides.map((h) => HIDES[h]).join('. ')}>Hidden</Short>}
+      {off.length > 0 && <Short icon={offIcon} hint={off.map((s) => whyOff(s.agent.name, s.off!, short)).join('. ')}>{waiting ? 'Review' : 'Off'}</Short>}
+      {errors === 0 && !gone && off.length === 0 && row.hides.length === 0 && (scanning ? <Short hint="Scanning the session logs" muted>…</Short> : countedCell(row) ? <Short hint="No errors in 7 days" muted>0</Short> : <Short hint="Errors are unmeasurable" muted>n/a</Short>)}
     </span>
   )
 }
@@ -97,7 +110,7 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
             {own.map((row) => {
               const i = rows.indexOf(row)
               const from = originText(row)
-              const command = short(row.command)
+              const command = short(oneLine(row.command))
               return (
                 <div
                   key={row.key}
@@ -111,25 +124,25 @@ export function HookList({ rows, selected, now, busy, short, onSelect, onToggle,
                 >
                   <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="flex items-center gap-2">
-                      <span className="truncate font-mono text-xs" title={row.name}>{row.name}</span>
+                      <span className={cn(LITERAL, 'truncate font-mono text-xs')} title={row.name}>{row.name}</span>
                       {row.matcher && (
                         <span className={cn('flex h-5 items-center rounded-sm border border-input px-1.5 font-mono text-2xs text-muted-foreground', row.matcher.length > 6 ? 'min-w-12 shrink-[20]' : 'shrink-0')} title={`Matcher: ${row.matcher}`}>
-                          <span className="truncate">{row.matcher}</span>
+                          <span className={cn(LITERAL, 'truncate')}>{row.matcher}</span>
                         </span>
                       )}
                       {row.readOnly && <ReadOnlyLock hint={row.readOnly === 'config' ? CONFIG_READ_ONLY : readOnlyText(row.readOnly, '')} />}
                     </span>
                     <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                       {from && <SourceIcon source={hookSource(row)} className="size-3" />}
-                      <span className="truncate" title={command}>{[from, command !== row.name && command].filter(Boolean).join(' · ') || 'Global'}</span>
+                      <span className={cn(LITERAL, 'truncate')} title={command}>{[from, command !== row.name && command].filter(Boolean).join(' · ') || 'Global'}</span>
                     </span>
                   </span>
                   <span className={cn(RUNS, 'flex items-center gap-2')}>
                     {shownSlots(row).map((slot, i) => (
-                      <AgentCell key={slot.agent.id} slot={slot} column={i === 0 ? 'w-18 shrink-0' : 'shrink-0'} bare={i > 0} count={slot.cell.state === 'counted' ? slot.cell.runs : null} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
+                      <AgentCell key={slot.agent.id} slot={slot} stateText={slot.look && (slot.look === 'off' ? 'Turned off' : 'Waiting for your review')} column={i === 0 ? 'w-18 shrink-0' : 'shrink-0'} bare={i > 0} count={slot.cell.state === 'counted' ? slot.cell.runs : null} item={row.name} busy={busy} onToggle={(s) => onToggle(row, s)} />
                     ))}
                   </span>
-                  <ProblemsCell row={row} />
+                  <ProblemsCell row={row} short={short} />
                   <LastUsedCell used={lastRun(row, now)} verb="ran" now={now} />
                   <span className={cn(ACTIONS, ROW_ACTIONS)}>
                     {canRemoveHook(row) && <RowAction label={`Remove ${row.name}…`} hint="Remove…" icon={<Trash2 />} busy={busy} onClick={() => onRemove(row)} />}

@@ -10,8 +10,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Checkbox } from '@/components/ui/checkbox'
+import { LITERAL } from '../equipment/cells'
 import { UNDO_TEXT } from '../loadout'
-import { removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
+import { oneLine, removalsByFile, runsText, whenText, type HookRow, type HookSlot, type Removal } from './hook-rows'
 
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
 
@@ -22,7 +23,8 @@ const keepsText = (slot: HookSlot, it: string, short: (path: string) => string) 
 function stopsText(slots: HookSlot[], stops: (own: HookSlot[]) => string, it: (own: HookSlot[]) => string): string {
   const named = (own: HookSlot[]) => list.format(new Set(own.map((s) => s.agent.name)))
   const [known, partly] = [slots.filter((s) => !s.keeps && !s.partlyRead), slots.filter((s) => !s.keeps && s.partlyRead)]
-  return sentences(known.length > 0 && `${named(known)} ${stops(known)}.`, partly.length > 0 && `${named(partly)} may still have ${it(partly)}, because some of its hook files could not be read.`)
+  const [runs, off] = [known.filter((s) => !s.off), known.filter((s) => s.off)]
+  return sentences(runs.length > 0 && `${named(runs)} ${stops(runs)}.`, off.length > 0 && `${named(off)} will no longer have ${it(off)}, and ${new Set(off.map((s) => s.agent.id)).size === 1 ? 'does' : 'do'} not run ${it(off)} now.`, partly.length > 0 && `${named(partly)} may still have ${it(partly)}, because some of its hook files could not be read.`)
 }
 // An agent that is turned off in Winch still runs its hooks, so it is named when it loses one.
 const offText = (slots: HookSlot[], it: string) => {
@@ -46,9 +48,9 @@ function RemovalList({ going, short }: { going: Removal[]; short: (path: string)
             <ul className="rounded-lg border" aria-label={`From ${short(file)}`}>
               {own.map((removal) => (
                 <li key={removal.row.key} className="flex flex-col gap-0.5 border-b px-3 py-2 wrap-anywhere last:border-b-0">
-                  <span className="font-mono text-foreground">{removal.row.name}</span>
+                  <span className={`${LITERAL} font-mono text-foreground`}>{removal.row.name}</span>
                   <span>{runsText(removal)}</span>
-                  {twins.has(removal.row) && <span className="font-mono">{short(removal.row.command)}</span>}
+                  {twins.has(removal.row) && <span className={`${LITERAL} font-mono`}>{short(oneLine(removal.row.command))}</span>}
                 </li>
               ))}
             </ul>

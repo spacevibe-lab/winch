@@ -1,7 +1,7 @@
 // The rows of the approved Hooks mock (HK1) the fixture home has no hook for: Codex only, a plugin's, an event Codex
 // lacks, a credential in a command.
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { FixtureHome } from './fixture'
 
 // Hooks of Codex's config.toml: one that stands in hooks.json too, one of its own on an event Codex got later.
@@ -19,6 +19,15 @@ command = ${JSON.stringify(notify)}
 hooks = [{ type = "command", command = "~/.codex/save-notes.sh" }]
 `,
   )
+  reviewCodexHooks(home, 'config.toml', ['stop:0:0', 'pre_compact:0:0'])
+}
+
+// Codex runs a hook only after its review, which it keeps by the place the hook stands at.
+export function reviewCodexHooks(home: FixtureHome, file: string, places: string[]): void {
+  const config = join(home.dir, '.codex', 'config.toml')
+  const before = readFileSync(config, 'utf8')
+  const headers = places.map((at) => `[hooks.state.${JSON.stringify(`${resolve(home.dir, '.codex', file)}:${at}`)}]`)
+  appendFileSync(config, headers.filter((h) => !before.includes(h)).map((h) => `\n${h}\ntrusted_hash = "sha256:0"\n`).join(''))
 }
 
 export function addMockHooks(home: FixtureHome): void {
@@ -31,6 +40,7 @@ export function addMockHooks(home: FixtureHome): void {
   const codex = JSON.parse(readFileSync(codexHooks, 'utf8'))
   codex.hooks.SessionStart = [{ matcher: 'startup', hooks: [{ type: 'command', command: '~/.codex/codex-banner.sh', timeout: 5, async: true }] }]
   writeFileSync(codexHooks, JSON.stringify(codex))
+  reviewCodexHooks(home, 'hooks.json', ['session_start:0:0', 'stop:0:0'])
   const plugin = join(home.dir, '.claude', 'plugins', 'cache', 'neon', 'hooks')
   mkdirSync(plugin)
   writeFileSync(join(plugin, 'hooks.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Edit|Write|MultiEdit', hooks: [{ type: 'command', command: 'python3 "${CLAUDE_PLUGIN_ROOT}/hooks/security_reminder.py"' }] }] } }))

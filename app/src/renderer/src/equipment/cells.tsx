@@ -23,6 +23,9 @@ export { compact } from './item-rows'
 
 const STATE_WORDS: Partial<Record<SlotState, string>> = { has: 'Has it', via: "Reads another agent's folder", missing: 'Missing', unknown: 'Not known' }
 
+// A command or a name out of a file in the order of its characters: letters written from right to left would move the rest.
+export const LITERAL = '[direction:ltr] [unicode-bidi:bidi-override]'
+
 // An icon with a figure or one word right beside it, and the full words in a hint.
 export function Short({ icon, hint, muted = false, children }: { icon?: ReactNode; hint: string; muted?: boolean; children: string }) {
   return (
@@ -45,8 +48,9 @@ export function Short({ icon, hint, muted = false, children }: { icon?: ReactNod
 
 // `count` is what the agent's cell counts; null when it counts nothing. `column` is its width. `bare` leaves out the word
 // for a figure that agent never has.
-export function AgentCell<S extends TileSlot & { cell: HookCell }>({ slot, count, column, bare = false, item, busy, onToggle }: {
+export function AgentCell<S extends TileSlot & { cell: HookCell }>({ slot, stateText = STATE_WORDS[slot.state], count, column, bare = false, item, busy, onToggle }: {
   slot: S
+  stateText?: string // what the logo means
   count: number | null
   column: string
   bare?: boolean
@@ -57,7 +61,7 @@ export function AgentCell<S extends TileSlot & { cell: HookCell }>({ slot, count
   const { cell } = slot
   return (
     <span className={cn('flex items-center gap-2', column)}>
-      <AgentToggle slot={slot} item={item} busy={busy} state={STATE_WORDS[slot.state]} invites onToggle={onToggle} />
+      <AgentToggle slot={slot} item={item} busy={busy} state={stateText} invites onToggle={onToggle} />
       {holds(slot) && count !== null && <span className={cn('tabular-nums', count === 0 && 'text-muted-foreground')}>{compact.format(count)}</span>}
       {holds(slot) && count === null && !bare && (
         <Short hint={cell.state === 'scanning' ? 'Scanning the session logs' : `Unmeasurable${cell.state === 'unmeasurable' ? `: ${cell.reason}` : ''}`} muted>

@@ -1,10 +1,12 @@
 // Turns the hooks of `loadout.rows` into the rows of the Hooks page (HK1). Pure.
-import type { HookCell, HookDay, InventoryHook, ItemCell, LoadoutRows, RegistryAgent } from '../../../shared/wire'
+import type { HookCell, HookDay, HookOff, InventoryHook, ItemCell, LoadoutRows, RegistryAgent } from '../../../shared/wire'
 import type { Rows } from '../switched-off'
 import { holds, lastSeen, measuredCount, type LastUsed, type SlotState, type Source, type Toggle } from '../equipment/item-rows'
 
 export interface HookSlot {
   agent: RegistryAgent
+  look?: 'off' | 'waiting' // it has the hook but does not run it: turned off, or Codex waits for a review
+  off: HookOff | null // why
   state: SlotState // `notRead` is the empty slot: no such event, or a project hook of another agent
   title?: string // says which of the two an empty slot is
   file: string | null // where the agent has it
@@ -27,6 +29,7 @@ export interface HookRow {
   event: string
   matcher: string | null
   command: string
+  hides: NonNullable<InventoryHook['hides']> // what the command does not show as it is
   owner: string
   project: string | null
   readOnly: 'plugin' | 'project' | 'config' | null // config: only in Codex's config.toml
@@ -41,7 +44,7 @@ export interface HookRow {
 }
 
 export type HookFilter =
-  | { kind: 'all' | 'errors' | 'scriptMissing' | 'neverRan' | 'addedRecently' }
+  | { kind: 'all' | 'errors' | 'scriptMissing' | 'notRunning' | 'neverRan' | 'addedRecently' }
   | { kind: 'event'; event: string }
 
 const EVENT_TEXT: Record<string, string> = {
@@ -87,9 +90,11 @@ export function eventOrder(events: Record<string, string[]>): string[] {
 
 // The core lists only absolute script paths; `~/x.sh` and `${CLAUDE_PLUGIN_ROOT}/x.py` are found in the text.
 const SCRIPT = /(?:^|[\s'"=/])([^\s'"/;|&()]+\.(?:sh|bash|zsh|js|mjs|cjs|ts|py|rb))(?=$|[\s'";|&)])/
+// A line break ends a command, so it must not look like a space where the text stands on one line.
+export const oneLine = (text: string) => text.trim().replace(/[ \t]*\n\s*/g, ' ↵ ')
 const baseName = (path: string) => path.split('/').at(-1)!
 export const hookName = (hook: Pick<InventoryHook, 'command' | 'paths'>): string =>
-  (hook.paths[0] && baseName(hook.paths[0])) || SCRIPT.exec(hook.command)?.[1] || hook.command
+  (hook.paths[0] && baseName(hook.paths[0])) || SCRIPT.exec(hook.command)?.[1] || oneLine(hook.command)
 
 export function hookAgents(loadout: LoadoutRows, registry: RegistryAgent[]): RegistryAgent[] {
   return registry.filter(
@@ -124,14 +129,17 @@ export function buildHookRows(loadout: Rows, registry: RegistryAgent[], scanFail
       const own = members.filter((m) => m.cli === agent.id)
       const reported = first.cliCells[agent.id] ?? { state: 'missing' }
       const cell: HookCell = scanFailed && reported.state === 'scanning' ? { state: 'unmeasurable', reason: 'The logs could not be scanned' } : reported
-      const base = { agent, cell, file: null, removable: false, keeps: null, partlyRead: false, copies: own.length, sameFile: [], offToo: [], copyTo: null, copyDrops: null }
+      const base = { agent, cell, off: null, file: null, removable: false, keeps: null, partlyRead: false, copies: own.length, sameFile: [], offToo: [], copyTo: null, copyDrops: null }
       if (own.length > 0) {
         const removable = own.filter((m) => m.removable)
         const at = removable[0] ?? own[0]
+        const notRun = own.every((m) => m.off) ? own[0].off! : null // another copy of it may run
         const sameFile = members.filter((m) => m.cli !== agent.id && realFile[m.file] === realFile[at.file]).map((m) => m.cli)
         return {
           ...base,
           state: 'has',
+          off: notRun,
+          look: notRun ? (notRun.why === 'untrusted' ? 'waiting' : 'off') : undefined,
           file: at.file,
           removable: removable.length > 0,
           keeps: own.find((m) => isOwn(m) && !m.removable)?.file ?? null,
@@ -154,6 +162,7 @@ export function buildHookRows(loadout: Rows, registry: RegistryAgent[], scanFail
       event: first.event,
       matcher: first.matcher || null,
       command: first.command,
+      hides: first.hides ?? [],
       owner: first.owner,
       project: first.project,
       readOnly,
@@ -230,6 +239,15 @@ export function lastRun(row: HookRow, now: Date): LastUsed {
   return lastSeen(cells, now)
 }
 
+// The agents that have the hook and do not run it.
+export const offSlots = (row: HookRow) => row.slots.filter((s) => s.off)
+// Why an agent does not run a hook it has.
+export function whyOff(agent: string, { why, file, runsIn = [] }: HookOff, short: (path: string) => string): string {
+  if (why === 'untrusted') return `${agent} does not run it until you review it with /hooks in ${agent}`
+  if (why === 'hook') return `Turned off in ${agent}, in ${short(file)}`
+  return `Every ${agent} hook is turned off in ${short(file)}${runsIn.length > 0 ? `, but not in ${new Intl.ListFormat('en', { type: 'conjunction' }).format(runsIn.map(short))}` : ''}`
+}
+
 function matches(row: HookRow, filter: HookFilter, now: Date): boolean {
   switch (filter.kind) {
     case 'all':
@@ -238,6 +256,8 @@ function matches(row: HookRow, filter: HookFilter, now: Date): boolean {
       return weekErrors(row) > 0
     case 'scriptMissing':
       return row.missingScripts.length > 0
+    case 'notRunning':
+      return offSlots(row).length > 0
     case 'event':
       return row.event === filter.event
     default:
@@ -251,6 +271,7 @@ export function countHooks(rows: HookRow[], now: Date) {
     global: rows.filter((r) => hookSource(r) === 'global').length,
     errors: count('errors'),
     scriptMissing: count('scriptMissing'),
+    notRunning: count('notRunning'),
     neverRan: count('neverRan'),
     addedRecently: count('addedRecently'),
     events: [...Map.groupBy(rows, (r) => r.event)].map(([event, own]) => ({ event, count: own.length })),
@@ -261,7 +282,7 @@ export function countHooks(rows: HookRow[], now: Date) {
 // logs and nothing was measured. Only Claude Code's runs are counted, so another agent's hooks change no figure of runs.
 export function knownCount(kind: Exclude<HookFilter['kind'], 'all' | 'event'>, count: number, rows: HookRow[], unreadable: LoadoutRows['unreadable'] = {}): number | null {
   const unread = Object.keys(unreadable).filter((id) => unreadable[id].includes('hook'))
-  if (kind === 'scriptMissing') return count === 0 && unread.length > 0 ? null : count
+  if (kind === 'scriptMissing' || kind === 'notRunning') return count === 0 && unread.length > 0 ? null : count
   return measuredCount(count, rows.flatMap((r) => r.slots.filter(holds).map((s) => s.cell)), unread.includes('claude'))
 }
 
