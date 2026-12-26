@@ -116,7 +116,8 @@ test('an agent that is turned off is on no other page, and Undo brings it back',
   await shows('Codex').click()
   await expect(shows('Codex')).toBeChecked()
   await shows('Codex').click()
-  await toast('Turned off Codex').last().getByRole('button', { name: 'Undo' }).click()
+  // The offer of the first switch can still be there, under the new one.
+  await toast('Turned off Codex').and(page.locator('[data-front="true"]')).getByRole('button', { name: 'Undo' }).click()
   await expect(shows('Codex')).toBeChecked()
   await goTo('Skills')
   await expect(page.locator('main')).toContainText('Missing in Codex')
